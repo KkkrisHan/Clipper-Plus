@@ -334,9 +334,7 @@ def format_markdown(metadata, segments):
         lines.extend(["## Original clipping", "", str(metadata["markdown"]), ""])
     lines.extend(["## Transcript", ""])
     for segment in segment_transcript(segments):
-        # Only source-provided speaker labels are accepted by this formatter.
-        speaker = f"{segment['speaker']}: " if segment.get("speaker") else ""
-        lines.extend([f"[{_timestamp(segment['start'])}] {speaker}{segment['text']}", ""])
+        lines.extend([f"[{_timestamp(segment['start'])}] {segment['text']}", ""])
     return "\n".join(lines).rstrip() + "\n"
 
 
