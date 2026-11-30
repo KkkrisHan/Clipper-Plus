@@ -172,6 +172,18 @@ class PipelineTests(unittest.TestCase):
                 workflow.process_video("https://example.com/v", {}, {}, Mock(), threading.Event(), root)
             self.assertEqual(list(Path(root).iterdir()), [])
 
+    def test_unconfirmed_worker_exit_keeps_task_files(self):
+        def stop_failed(target, arguments, *args, **kwargs):
+            (Path(arguments[1]) / "audio.webm.part").write_bytes(b"unfinished download")
+            raise workflow._WorkerCleanupError()
+
+        with tempfile.TemporaryDirectory() as root, patch.object(workflow, "_run_child", side_effect=stop_failed):
+            with self.assertRaises(AppError) as caught:
+                workflow.process_video("https://example.com/v", {}, {}, Mock(), threading.Event(), root)
+            self.assertEqual(caught.exception.code, "VIDEO_WORKER_FAILED")
+            audio, = Path(root).glob("videomind-*/audio.webm.part")
+            self.assertEqual(audio.read_bytes(), b"unfinished download")
+
     def test_cancelled_task_never_starts_download(self):
         event = threading.Event()
         event.set()
@@ -326,7 +338,7 @@ class SpawnTests(unittest.TestCase):
             with self.assertRaises(AppError) as caught:
                 workflow._run_child(descendant_worker, (), event, progress, timeout=15)
             self.assertEqual(caught.exception.code, "CANCELLED")
-            self.assertEqual(win32event.WaitForSingleObject(handles[0], 3000), win32event.WAIT_OBJECT_0)
+            self.assertEqual(win32event.WaitForSingleObject(handles[0], 0), win32event.WAIT_OBJECT_0)
         finally:
             for handle in handles:
                 handle.Close()

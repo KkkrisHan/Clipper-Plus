@@ -1,4 +1,6 @@
 """Run the cancellable video workflow and own its subprocesses and temporary files."""
+from contextlib import ExitStack
+import math
 import multiprocessing as mp
 import os
 from pathlib import Path
@@ -9,9 +11,14 @@ import threading
 import time
 
 from .downloader import _download_worker, _validate_url
-from .errors import AppError, _diagnostic_log, _safe_diagnostic, _safe_error
+from .errors import AppError, _diagnostic_log, _log_exception, _safe_diagnostic, _safe_error
 from .get_result import get_result
 from .transcription import _whisper_worker
+
+
+class _WorkerCleanupError(AppError):
+    def __init__(self):
+        super().__init__("VIDEO_WORKER_FAILED", "Could not confirm that all video workers stopped.", True)
 
 
 def _cancelled(event):
@@ -42,6 +49,48 @@ def _attach_job(pid):
         if job is not None:
             job.Close()
         raise AppError("SETUP_REQUIRED", "Windows process isolation is unavailable. Install pywin32 and restart the background engine.") from None
+
+
+def _finish_windows_job(job):
+    import pywintypes
+    import win32api
+    import win32con
+    import win32event
+    import win32job
+    import winerror
+
+    try:
+        with ExitStack() as handles:
+            # Seal the job before taking the snapshot of processes to wait on.
+            limits = win32job.QueryInformationJobObject(job, win32job.JobObjectExtendedLimitInformation)
+            basic = limits["BasicLimitInformation"]
+            basic["LimitFlags"] |= win32job.JOB_OBJECT_LIMIT_ACTIVE_PROCESS
+            basic["ActiveProcessLimit"] = 0
+            win32job.SetInformationJobObject(job, win32job.JobObjectExtendedLimitInformation, limits)
+            process_handles = []
+            for pid in win32job.QueryInformationJobObject(job, win32job.JobObjectBasicProcessIdList):
+                try:
+                    handle = win32api.OpenProcess(win32con.SYNCHRONIZE | win32con.PROCESS_QUERY_LIMITED_INFORMATION,
+                                                  False, pid)
+                except pywintypes.error as exc:
+                    if exc.winerror != winerror.ERROR_INVALID_PARAMETER:
+                        raise
+                    continue
+                handles.callback(handle.Close)
+                if win32job.IsProcessInJob(handle, job):
+                    process_handles.append(handle)
+
+            win32job.TerminateJobObject(job, 1)
+            deadline = time.monotonic() + 5
+            for handle in process_handles:
+                remaining_ms = max(0, math.ceil((deadline - time.monotonic()) * 1000))
+                if win32event.WaitForSingleObject(handle, remaining_ms) != win32event.WAIT_OBJECT_0:
+                    raise TimeoutError("A video worker process did not exit.")
+    except (pywintypes.error, TimeoutError) as exc:
+        _log_exception("video_worker_cleanup", exc)
+        raise _WorkerCleanupError() from None
+    finally:
+        job.Close()  # Retain kill-on-close even if the explicit teardown fails.
 
 
 def _child_entry(connection, ready, target, arguments):
@@ -101,23 +150,29 @@ def _run_child(target, arguments, cancel_event, on_progress=None, timeout=90):
             elif not child.is_alive():
                 raise AppError("VIDEO_WORKER_FAILED", "The video processing worker stopped unexpectedly.", True)
     finally:
-        if job is not None:
-            job.Close()  # Terminates child and all descendants, including FFmpeg.
-        elif child.pid and child.is_alive():
-            if os.name != "nt":
-                try:
-                    os.killpg(child.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-            child.terminate()
-        if child.pid:
-            child.join(timeout=5)
-            if child.is_alive():
-                child.kill()
-                child.join(timeout=5)
-            child.close()
-        receive.close()
-        send.close()
+        try:
+            if job is not None:
+                _finish_windows_job(job)
+            elif child.pid and child.is_alive():
+                if os.name != "nt":
+                    try:
+                        os.killpg(child.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                child.terminate()
+        finally:
+            try:
+                if child.pid:
+                    child.join(timeout=5)
+                    if child.is_alive():
+                        child.kill()
+                        child.join(timeout=5)
+                    if child.is_alive():
+                        raise _WorkerCleanupError()
+                    child.close()
+            finally:
+                receive.close()
+                send.close()
 
 
 def process_video(url: str, page_metadata: dict, whisper_config: dict,
@@ -132,7 +187,8 @@ def process_video(url: str, page_metadata: dict, whisper_config: dict,
     try:
         if temp_root is not None:
             Path(temp_root).mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(prefix="videomind-", dir=temp_root) as directory:
+        directory = tempfile.mkdtemp(prefix="videomind-", dir=temp_root)
+        try:
             if shutil.disk_usage(directory).free < 256 * 1024 * 1024:
                 raise AppError("INSUFFICIENT_DISK_SPACE", "At least 256 MB of free space is required to start processing.")
             on_progress("DOWNLOADING", 0.01, "Downloading audio.")
@@ -145,5 +201,11 @@ def process_video(url: str, page_metadata: dict, whisper_config: dict,
                 raise AppError("NO_SPEECH_DETECTED", "No speech was detected in this video.")
             on_progress("GENERATING_MARKDOWN", 0.95, "Preparing the original Markdown.")
             return get_result(url, page_metadata, downloaded["metadata"], segments)
+        except _WorkerCleanupError:
+            directory = None
+            raise
+        finally:
+            if directory is not None:
+                shutil.rmtree(directory)
     except OSError as exc:
         raise _safe_error(exc, "download") from None
