@@ -44,33 +44,64 @@ def ask(label, default=""):
     return response or default
 
 
+
 def select_whisper_model(current, read_key=None):
     if read_key is None:
         import msvcrt
-
         if not sys.stdin.isatty():
             raise AppError("CONSOLE_REQUIRED", "Run Setup in an interactive Windows console to select a Whisper model.")
         read_key = msvcrt.getwch
+
     options = model_options(current)
     selected = next(index for index, item in enumerate(options) if item["id"] == current)
-    while True:
-        print("\nSelect a Whisper model:")
-        for index, item in enumerate(options):
-            model = item["id"]
-            description = MODELS[model][1] if model in MODELS else "Current configured model"
-            print(f" {'>' if index == selected else ' '} {model:<9} - {description}")
-        print("Use Up/Down arrow keys to select. Press Enter to confirm.", flush=True)
+
+    print("\nSelect a Whisper model:")
+    for index, item in enumerate(options):
+        model = item["id"]
+        description = MODELS[model][1] if model in MODELS else "Current configured model"
+        print(f" {'>' if index == selected else ' '} {model:<9} - {description}")
+
+    print("Use Up/Down arrow keys to select. Press Enter to confirm.", flush=True)
+
+    def update_pointer(index, pointer):
+        offset = len(options) - index + 1
+        return f"\033[{offset}A\r\033[1C{pointer}\033[{offset}B\r"
+
+    try:
+        sys.stdout.write("\033[?25l")
+        sys.stdout.flush()
+
         while True:
             key = read_key()
+
             if key == "\r":
+                offset = len(options) - selected + 1
+                sys.stdout.write(
+                    f"\033[{offset}A\r\033[1C \033[{offset}B\r"
+                )
+                print(f"Selected: {options[selected]['id']}", flush=True)
                 return options[selected]["id"]
+
             if key in {"\x1b", "\x03"}:
                 raise KeyboardInterrupt
+
             if key in {"\x00", "\xe0"}:
                 direction = {"H": -1, "P": 1}.get(read_key())
+
                 if direction:
+                    previous = selected
                     selected = (selected + direction) % len(options)
-                    break
+
+                    sys.stdout.write(
+                        update_pointer(previous, " ")
+                        + update_pointer(selected, ">")
+                    )
+                    sys.stdout.flush()
+
+    finally:
+        sys.stdout.write("\033[?25h")
+        sys.stdout.flush()
+
 
 
 def discover_chrome_extensions(user_data=None):
