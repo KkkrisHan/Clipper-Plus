@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NativeError, request } from './protocol';
-import { initializeWhisperModelSetting } from './whisper-settings';
+import { initializeWhisperModelSetting } from './video-processing-settings';
 
 vi.mock('../utils/i18n', () => ({ getMessage: (key: string) => key }));
 vi.mock('./protocol', { spy: true });

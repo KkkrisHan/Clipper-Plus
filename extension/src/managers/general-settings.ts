@@ -1,4 +1,4 @@
-import { initializeWhisperModelSetting } from '../videomind/whisper-settings';
+import { initializeWhisperModelSetting, initializeDiarizationSetting } from '../videomind/video-processing-settings';
 import { handleDragStart, handleDragOver, handleDrop, handleDragEnd } from '../utils/drag-and-drop';
 import { initializeIcons } from '../icons/icons';
 import { getCommands } from '../utils/hotkeys';
@@ -142,6 +142,7 @@ export async function setShortcutInstructions() {
 
 export function initializeGeneralSettings(): void {
 	initializeWhisperModelSetting();
+	initializeDiarizationSetting();
 	loadSettings().then(async () => {
 		await setupLanguageAndDirection();
 

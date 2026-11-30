@@ -4,7 +4,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .config import load_config, save_whisper_model
+from .config import load_config, save_whisper_model, save_diarization
 from .contracts import PROTOCOL_VERSION, COMMANDS, encode_message, required_text, validate_request
 from .errors import AppError
 from .jobs import JobManager
@@ -49,6 +49,13 @@ class Application:
                 model = config["whisper"]["model"]
                 data = {"language": "en", "protocol_version": PROTOCOL_VERSION,
                         "whisper": {"model": model, "options": model_options(model), "switch": model_switch}}
+                data["IsDiarization"] = config.get("IsDiarization", False)
+            elif command == "SET_DIARIZATION":
+                enabled = payload.get("enabled")
+                if type(enabled) is not bool:
+                    raise AppError("INVALID_REQUEST", "Invalid diarization setting.")
+                save_diarization(enabled)
+                data = {"IsDiarization": enabled}
             elif command == "SWITCH_WHISPER_MODEL":
                 model = required_text(payload, "model", 32)
                 if model not in MODELS:

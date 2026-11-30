@@ -1127,5 +1127,11 @@
 	},
 	"whisperModelBusy": {
 		"message": "已有 Whisper 模型正在准备。"
+	},
+	"speakerDiarization": {
+		"message": "说话人分离"
+	},
+	"speakerDiarizationDescription": {
+		"message": "识别并标记视频转录文本中的不同说话人。"
 	}
 }

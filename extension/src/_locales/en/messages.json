@@ -1127,5 +1127,11 @@
 	},
 	"whisperModelBusy": {
 		"message": "A Whisper model is already being prepared."
+	},
+	"speakerDiarization": {
+		"message": "Speaker diarization"
+	},
+	"speakerDiarizationDescription": {
+		"message": "Identify and label different speakers in video transcripts."
 	}
 }

@@ -62,6 +62,8 @@ def validate_config(value):
 
     if not isinstance(value, dict) or type(value.get("version")) is not int or value["version"] not in {1, 2}:
         invalid()
+    if "IsDiarization" in value and type(value["IsDiarization"]) is not bool:
+        invalid()
     if value["version"] == 1 and value.get("language") not in {"en", "zh-CN", "ja"}:
         invalid()
     def scan(node):
@@ -118,6 +120,14 @@ def save_whisper_model(model, previous):
         if config["whisper"]["model"] != previous:
             raise AppError("WHISPER_CONFIGURATION_CHANGED", "The Whisper model configuration changed. Choose a model again.", True)
         config["whisper"]["model"] = model
+        write_config(target, config)
+
+
+def save_diarization(enabled):
+    target = config_path()
+    with migration_lock(runtime_paths()):
+        config = load_config(target)
+        config["IsDiarization"] = enabled
         write_config(target, config)
 
 

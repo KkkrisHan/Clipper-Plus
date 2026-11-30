@@ -92,3 +92,54 @@ export function initializeWhisperModelSetting(): void {
  window.addEventListener('focus', () => void refresh());
  void refresh();
 }
+
+export function initializeDiarizationSetting(): void {
+ const toggle = document.querySelector<HTMLInputElement>('#diarization-toggle');
+ const status = document.getElementById('diarization-status');
+ if (!toggle || !status) return;
+ let configured = false;
+ let busy = false;
+
+ const refresh = async () => {
+  if (busy) return;
+  busy = toggle.disabled = true;
+  try {
+   const configuration = await request<Configuration>('GET_CONFIGURATION');
+   configured = configuration.IsDiarization === true;
+   toggle.checked = configured;
+   toggle.closest('.checkbox-container')?.classList.toggle('is-enabled', configured);
+   status.textContent = '';
+  } catch (error) {
+   toggle.checked = configured;
+   toggle.closest('.checkbox-container')?.classList.toggle('is-enabled', configured);
+   status.textContent = error instanceof NativeError ? error.message : getMessage('whisperModelUnavailable');
+  } finally {
+   busy = false;
+   toggle.disabled = false;
+  }
+ };
+
+ toggle.addEventListener('change', async () => {
+  if (busy) return;
+  const requested = toggle.checked;
+  toggle.checked = configured;
+  toggle.closest('.checkbox-container')?.classList.toggle('is-enabled', configured);
+  busy = toggle.disabled = true;
+  status.textContent = '';
+  try {
+   const result = await request<{ IsDiarization: boolean }>('SET_DIARIZATION', { enabled: requested });
+   configured = result.IsDiarization === true;
+   toggle.checked = configured;
+   toggle.closest('.checkbox-container')?.classList.toggle('is-enabled', configured);
+  } catch (error) {
+   toggle.checked = configured;
+   toggle.closest('.checkbox-container')?.classList.toggle('is-enabled', configured);
+   status.textContent = error instanceof NativeError ? error.message : getMessage('whisperModelUnavailable');
+  } finally {
+   busy = false;
+   toggle.disabled = false;
+  }
+ });
+ window.addEventListener('focus', () => void refresh());
+ void refresh();
+}

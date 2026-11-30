@@ -555,10 +555,12 @@ def install(extension_id_override=None):
     if config is None:
         extension_id = select_extension_id(supplied=extension_id_override)
         config = {"version": 2, "storage": {"original_dir": str(paths.originals)},
+                  "IsDiarization": False,
                   "whisper": {"model": DEFAULT_MODEL, "device": "cpu", "compute_type": "int8", "language": "auto"},
                   "service": {"pipe_name": f"VideoMind-{current_sid()}", "extension_id": extension_id}}
     else:
         config = dict(config)
+        config.setdefault("IsDiarization", False)
         config["version"] = 2
         config.pop("language", None)
         config.pop("ai", None)
@@ -611,7 +613,13 @@ def install(extension_id_override=None):
     print(f"[OK] Dependencies: yt-dlp {versions[0]}, yt-dlp-ejs {versions[1]}, Deno {deno[1]}.")
     prepare_model(python, selected_model)
     if _select_option("Install speaker diarization?", {"Yes": "Yes", "No": "No"}, "Yes") == "Yes":
+        config["IsDiarization"] = False
+        with migration_lock(paths):
+            write_config(paths.auth, config)
         run([python, SETUP / "load_diarization.py", paths.root / "diarization"])
+        config["IsDiarization"] = True
+    else:
+        config["IsDiarization"] = False
     config["whisper"]["model"] = selected_model
     config["storage"]["original_dir"] = str(paths.originals)
     with migration_lock(paths):
