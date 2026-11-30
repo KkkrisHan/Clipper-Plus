@@ -24,7 +24,8 @@ from videomind.engine_lifecycle import ensure_engine_ready
 from videomind.errors import AppError
 from videomind.ipc import call_engine
 from videomind.runtime import atomic_json, ensure_runtime, migrate_legacy_data, runtime_paths
-from environment import ensure_python_environment, inspect_python_dependencies, inspect_system
+from environment import (YTDLP_VERSION, ensure_python_environment, inspect_python_dependencies,
+                         inspect_system, ytdlp_version_key)
 from obsidian_migration import discover_vaults, stage_settings_migration
 from windows_integration import (configure_logon_task, query_logon_task,
                                  register_native_host, stop_engine_process_tree, task_configuration, task_name)
@@ -286,9 +287,31 @@ def verify_ytdlp_install(python, deno_path):
     result = subprocess.run([str(python), "-c", code, str(deno_path)], capture_output=True,
                             text=True, timeout=20, check=False)
     lines = result.stdout.splitlines()
-    if result.returncode or len(lines) < 4 or lines[0] != "2026.10.26" or not lines[1]:
+    if (result.returncode or len(lines) < 4 or
+            ytdlp_version_key(lines[0]) < ytdlp_version_key(YTDLP_VERSION) or not lines[1]):
         raise AppError("YTDLP_RUNTIME_INVALID", "yt-dlp, yt-dlp-ejs, or the configured JavaScript runtime could not be verified.")
     return lines[0], lines[1]
+
+
+def configure_ytdlp_version(python, setup_dir, current_version):
+    if not current_version or ytdlp_version_key(current_version) <= ytdlp_version_key(YTDLP_VERSION):
+        return False
+    print(f"Recommended yt-dlp version: {YTDLP_VERSION}. Current version: {current_version}.")
+    print("  1. Keep the current version")
+    print(f"  2. Uninstall the current version, then install {YTDLP_VERSION}")
+    print(f"  3. Install {YTDLP_VERSION} directly")
+    choice = ask("Choose yt-dlp version [1/2/3]", "1")
+    if choice not in {"1", "2", "3"}:
+        raise AppError("INVALID_CONFIGURATION", "Choose 1, 2, or 3 for the yt-dlp version.")
+    if choice == "1":
+        return True
+    pip_cache = Path(setup_dir).parent / "runtime" / "cache" / "pip"
+    pip_cache.mkdir(parents=True, exist_ok=True)
+    prefix = [python, "-m", "pip", "--cache-dir", pip_cache]
+    if choice == "2":
+        run(prefix + ["uninstall", "-y", "yt-dlp"])
+    run(prefix + ["install", "--upgrade", f"yt-dlp[default]=={YTDLP_VERSION}"])
+    return False
 
 
 def build_native_host(python, host_dir):
@@ -343,6 +366,9 @@ def check_environment():
         dependencies = inspect_python_dependencies(python)
         dependencies_ready = not dependencies["missing"] and dependencies["pip_check"]
         print(f"[{'OK' if dependencies_ready else 'REPAIR'}] Python environment: {environment}")
+        current_ytdlp = dependencies.get("versions", {}).get("yt-dlp")
+        if current_ytdlp and ytdlp_version_key(current_ytdlp) > ytdlp_version_key(YTDLP_VERSION):
+            print(f"[RECOMMENDED] yt-dlp {YTDLP_VERSION}; current version is {current_ytdlp}. Setup offers version choices during repair.")
         for package in dependencies["missing"]:
             print(f"[MISSING] {package}")
         if not dependencies["pip_check"]:
@@ -467,13 +493,17 @@ def install(extension_id_override=None):
     print(f"Project Runtime: {paths.root}")
     print(f"Python environment: {SETUP / '.build' / 'venv'}")
     print("Setup preserves the current Whisper, Deno, output-directory and Extension settings. Missing dependencies only will be repaired.")
-    if ask("Apply installation or repair? Type yes", "no").lower() != "yes":
+    if ask("Apply installation or repair? Type yes or no", "yes").lower() != "yes":
         print("Setup cancelled. No changes applied.")
         return 0
 
     active_state = _active_task_state()
     if active_state and active_state not in {"COMPLETED", "FAILED", "CANCELLED"}:
         raise AppError("ACTIVE_TASK", "A video task is still running. Let it finish before Setup updates the background environment.")
+
+    python = SETUP / ".build" / "venv" / "Scripts" / "python.exe"
+    health = inspect_python_dependencies(python)
+    current_ytdlp = health.get("versions", {}).get("yt-dlp")
 
     login_task = query_logon_task()
     _, old_python, old_pythonw = (SETUP / ".build" / "venv", SETUP / ".build" / "venv" / "Scripts" / "python.exe",
@@ -488,8 +518,9 @@ def install(extension_id_override=None):
                 seen.add(str(candidate.resolve()).casefold())
                 stop_engine_process_tree(old_pythonw, candidate)
 
+    preserve_ytdlp = configure_ytdlp_version(python, SETUP, current_ytdlp)
     paths = ensure_runtime(paths)
-    environment = ensure_python_environment(SETUP, run)
+    environment = ensure_python_environment(SETUP, run, preserve_ytdlp=preserve_ytdlp)
     python, pythonw = environment["python"], environment["pythonw"]
     deno = _valid_deno(config)
     if not deno:

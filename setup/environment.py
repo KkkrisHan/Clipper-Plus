@@ -4,9 +4,20 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tempfile
 import venv
 
 from videomind.errors import AppError
+
+YTDLP_VERSION = "2026.11.23"
+
+
+def ytdlp_version_key(version):
+    try:
+        parts = tuple(int(part) for part in version.split("."))
+        return parts if len(parts) >= 3 else ()
+    except (AttributeError, ValueError):
+        return ()
 
 
 def python_environment(setup_dir):
@@ -68,8 +79,8 @@ def inspect_python_dependencies(python):
                 missing.append("av<19")
         except ValueError:
             missing.append("av<19")
-    if versions.get("yt-dlp") and versions["yt-dlp"] != "2026.10.26":
-        missing.append("yt-dlp==2026.10.26")
+    if versions.get("yt-dlp") and ytdlp_version_key(versions["yt-dlp"]) < ytdlp_version_key(YTDLP_VERSION):
+        missing.append(f"yt-dlp=={YTDLP_VERSION}")
     if versions.get("faster-whisper") and versions["faster-whisper"] != "1.2.1":
         missing.append("faster-whisper==1.2.1")
     try:
@@ -77,15 +88,31 @@ def inspect_python_dependencies(python):
                                    timeout=30, check=False).returncode == 0
     except (OSError, subprocess.TimeoutExpired):
         pip_check = False
-    return {"environment": "present", "pip_check": pip_check, "missing": sorted(set(missing))}
+    return {"environment": "present", "pip_check": pip_check, "missing": sorted(set(missing)),
+            "versions": versions}
 
 
-def install_requirements(python, setup_dir, run_command):
+def install_requirements(python, setup_dir, run_command, *, preserve_ytdlp=False):
     root = Path(setup_dir)
     pip_cache = root.parent / "runtime" / "cache" / "pip"
     pip_cache.mkdir(parents=True, exist_ok=True)
-    run_command([python, "-m", "pip", "--cache-dir", pip_cache, "install", "-r", root / "requirements.txt",
-                 "-r", root / "requirements-build.txt", "-e", root / "engine"])
+    requirements = root / "requirements.txt"
+    temporary_requirements = None
+    if preserve_ytdlp:
+        build_dir = root / ".build"
+        build_dir.mkdir(parents=True, exist_ok=True)
+        descriptor, temporary_name = tempfile.mkstemp(prefix="requirements-", suffix=".txt", dir=build_dir)
+        temporary_requirements = Path(temporary_name)
+        with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as stream:
+            stream.writelines(line for line in requirements.read_text(encoding="utf-8").splitlines(keepends=True)
+                              if not line.strip().startswith("yt-dlp[default]=="))
+        requirements = temporary_requirements
+    try:
+        run_command([python, "-m", "pip", "--cache-dir", pip_cache, "install", "-r", requirements,
+                     "-r", root / "requirements-build.txt", "-e", root / "engine"])
+    finally:
+        if temporary_requirements:
+            temporary_requirements.unlink(missing_ok=True)
     result = inspect_python_dependencies(python)
     if not result["pip_check"] or result["missing"]:
         raise AppError("DEPENDENCY_VERIFICATION_FAILED",
@@ -93,12 +120,12 @@ def install_requirements(python, setup_dir, run_command):
     return result
 
 
-def ensure_python_environment(setup_dir, run_command):
+def ensure_python_environment(setup_dir, run_command, *, preserve_ytdlp=False):
     environment, python, pythonw = python_environment(setup_dir)
     if not python.exists():
         venv.EnvBuilder(with_pip=True).create(environment)
     health = inspect_python_dependencies(python)
     if health["missing"] or not health["pip_check"]:
-        install_requirements(python, setup_dir, run_command)
+        install_requirements(python, setup_dir, run_command, preserve_ytdlp=preserve_ytdlp)
     return {"environment": environment, "python": python, "pythonw": pythonw,
             "dependencies_installed": bool(health["missing"] or not health["pip_check"])}

@@ -14,7 +14,8 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 from videomind.config import legacy_config_path
-from environment import install_requirements
+from environment import (YTDLP_VERSION, inspect_python_dependencies, install_requirements,
+                         ytdlp_version_key)
 
 SETUP_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SETUP_DIR))
@@ -137,6 +138,7 @@ class LegacyExtensionMigrationTests(unittest.TestCase):
                 if label.startswith("Current Clipper Plus Chrome Extension ID"):
                     return default
                 if label.startswith("Apply installation or repair"):
+                    self.assertEqual(default, "yes")
                     return "yes"
                 self.fail(f"Unexpected Setup prompt: {label}")
 
@@ -153,7 +155,7 @@ class LegacyExtensionMigrationTests(unittest.TestCase):
                         "python": project / "python.exe", "pythonw": project / "pythonw.exe"}), \
                     patch.object(setup, "_valid_deno", return_value=("C:/deno.exe", "2.9.8")), \
                     patch.object(setup, "migrate_legacy_data", return_value={"copied": []}), \
-                    patch.object(setup, "verify_ytdlp_install", return_value=("2026.10.26", "0.8.0")), \
+                    patch.object(setup, "verify_ytdlp_install", return_value=(YTDLP_VERSION, "0.8.0")), \
                     patch.object(setup, "register_native_host") as register, \
                     patch.object(setup, "ensure_engine_ready", return_value={"state": "READY"}), \
                     patch.object(setup, "_set_login_startup"), \
@@ -267,6 +269,58 @@ class SchedulerTests(unittest.TestCase):
 
 
 class EnvironmentTests(unittest.TestCase):
+    def test_ytdlp_version_check_accepts_releases_after_recommended_version(self):
+        self.assertGreater(ytdlp_version_key("2026.12.01"), ytdlp_version_key(YTDLP_VERSION))
+        with tempfile.TemporaryDirectory() as root:
+            python = Path(root) / "python.exe"
+            python.touch()
+            packages = {"faster-whisper": "1.2.1", "yt-dlp": "2026.12.01",
+                        "yt-dlp-ejs": "0.8.0", "av": "18.1.1", "pywin32": "311",
+                        "pyinstaller": "6.22.3"}
+            modules = {"faster_whisper": True, "yt_dlp": True, "yt_dlp_ejs": True,
+                       "av": True, "win32pipe": True, "PyInstaller": True}
+            probe = subprocess.CompletedProcess([], 0, json.dumps({"python": [3, 13, 0], "pip": True,
+                                      "modules": modules, "versions": packages}), "")
+            pip_check = subprocess.CompletedProcess([], 0, "No broken requirements found.", "")
+            with patch("environment.subprocess.run", side_effect=[probe, pip_check]):
+                result = inspect_python_dependencies(python)
+        self.assertEqual(result["missing"], [])
+        self.assertEqual(result["versions"]["yt-dlp"], "2026.12.01")
+
+    def test_ytdlp_version_check_repairs_releases_before_recommended_version(self):
+        with tempfile.TemporaryDirectory() as root:
+            python = Path(root) / "python.exe"
+            python.touch()
+            packages = {"faster-whisper": "1.2.1", "yt-dlp": "2026.10.26",
+                        "yt-dlp-ejs": "0.8.0", "av": "18.1.1", "pywin32": "311",
+                        "pyinstaller": "6.22.3"}
+            modules = {"faster_whisper": True, "yt_dlp": True, "yt_dlp_ejs": True,
+                       "av": True, "win32pipe": True, "PyInstaller": True}
+            probe = subprocess.CompletedProcess([], 0, json.dumps({"python": [3, 13, 0], "pip": True,
+                                      "modules": modules, "versions": packages}), "")
+            pip_check = subprocess.CompletedProcess([], 0, "No broken requirements found.", "")
+            with patch("environment.subprocess.run", side_effect=[probe, pip_check]):
+                result = inspect_python_dependencies(python)
+        self.assertIn(f"yt-dlp=={YTDLP_VERSION}", result["missing"])
+
+    def test_higher_ytdlp_user_choices_preserve_or_install_recommended_version(self):
+        python = Path("python.exe")
+        with patch.object(setup, "ask", return_value="1"), patch.object(setup, "run") as run:
+            self.assertTrue(setup.configure_ytdlp_version(python, Path("C:/Clipper/setup"), "2026.12.01"))
+        run.assert_not_called()
+
+        with tempfile.TemporaryDirectory() as root:
+            setup_dir = Path(root) / "setup"
+            setup_dir.mkdir()
+            for choice, commands in (("2", 2), ("3", 1)):
+                with self.subTest(choice=choice), patch.object(setup, "ask", return_value=choice), \
+                        patch.object(setup, "run") as run:
+                    self.assertFalse(setup.configure_ytdlp_version(python, setup_dir, "2026.12.01"))
+                    self.assertEqual(run.call_count, commands)
+                    if choice == "2":
+                        self.assertEqual(run.call_args_list[0].args[0][-3:], ["uninstall", "-y", "yt-dlp"])
+                    self.assertIn(f"yt-dlp[default]=={YTDLP_VERSION}", run.call_args_list[-1].args[0])
+
     def test_read_only_check_does_not_repair_environment(self):
         with tempfile.TemporaryDirectory() as root:
             setup_dir = Path(root) / "setup"
@@ -296,6 +350,26 @@ class EnvironmentTests(unittest.TestCase):
             command = commands[0]
             cache_index = command.index("--cache-dir")
             self.assertEqual(Path(command[cache_index + 1]), Path(root) / "runtime" / "cache" / "pip")
+
+    def test_dependency_repair_can_leave_a_newer_ytdlp_installed(self):
+        with tempfile.TemporaryDirectory() as root:
+            setup_dir = Path(root) / "setup"
+            setup_dir.mkdir()
+            (setup_dir / "requirements.txt").write_text(
+                f"yt-dlp[default]=={YTDLP_VERSION}\nfaster-whisper==1.2.1\n", encoding="utf-8")
+            (setup_dir / "requirements-build.txt").write_text("pyinstaller==6.22.3\n", encoding="utf-8")
+            healthy = {"environment": "present", "pip_check": True, "missing": []}
+            seen_requirements = []
+
+            def run(command):
+                requirements = Path(command[command.index("-r") + 1])
+                seen_requirements.append(requirements.read_text(encoding="utf-8"))
+
+            with patch("environment.inspect_python_dependencies", return_value=healthy):
+                install_requirements("python.exe", setup_dir, run, preserve_ytdlp=True)
+            self.assertEqual(len(seen_requirements), 1)
+            self.assertNotIn("yt-dlp", seen_requirements[0])
+            self.assertIn(f"yt-dlp[default]=={YTDLP_VERSION}", (setup_dir / "requirements.txt").read_text())
 
 
 class DenoBootstrapTests(unittest.TestCase):
