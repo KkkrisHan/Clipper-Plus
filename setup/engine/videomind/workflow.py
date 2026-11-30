@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import shutil
 import signal
+import stat
 import tempfile
 import threading
 import time
@@ -24,6 +25,19 @@ class _WorkerCleanupError(AppError):
 def _cancelled(event):
     if event.is_set():
         raise AppError("CANCELLED", "Task cancelled.")
+
+
+def _remove_readonly_file(remove, path, error_info):
+    error = error_info[1]
+    if os.name != "nt" or remove is not os.unlink or not isinstance(error, PermissionError):
+        raise error
+    info = os.lstat(path)
+    attributes = info.st_file_attributes
+    if (not stat.S_ISREG(info.st_mode) or attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT
+            or not attributes & stat.FILE_ATTRIBUTE_READONLY):
+        raise error
+    os.chmod(path, stat.S_IWRITE)
+    remove(path)
 
 
 def _attach_job(pid):
@@ -202,6 +216,6 @@ def process_video(url: str, page_metadata: dict, whisper_config: dict,
             raise
         finally:
             if directory is not None:
-                shutil.rmtree(directory)
+                shutil.rmtree(directory, onerror=_remove_readonly_file)
     except OSError as exc:
         raise _safe_error(exc, "download") from None

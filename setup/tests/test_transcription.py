@@ -4,6 +4,7 @@ import multiprocessing
 import os
 from pathlib import Path
 import socket
+import stat
 import subprocess
 import sys
 import tempfile
@@ -190,6 +191,21 @@ class PipelineTests(unittest.TestCase):
             self.assertEqual(caught.exception.code, "VIDEO_WORKER_FAILED")
             audio, = Path(root).glob("videomind-*/audio.webm.part")
             self.assertEqual(audio.read_bytes(), b"unfinished download")
+
+    @unittest.skipUnless(os.name == "nt", "Windows file attributes")
+    def test_completed_workflow_removes_readonly_audio(self):
+        def run(target, arguments, *args, **kwargs):
+            if target == downloader._download_worker:
+                audio = Path(arguments[1]) / "audio.webm"
+                audio.write_bytes(b"downloaded audio")
+                audio.chmod(stat.S_IREAD)
+                return {"audio": str(audio), "metadata": {}}
+            return [{"start": 0, "end": 2, "text": "Complete."}]
+
+        with tempfile.TemporaryDirectory() as root, patch.object(workflow, "_run_child", side_effect=run):
+            result = workflow.process_video("https://example.com/v", {}, {}, Mock(), threading.Event(), root)
+            self.assertIn("[00:00:00] Complete.", result["markdown"])
+            self.assertEqual(list(Path(root).iterdir()), [])
 
     def test_cancelled_task_never_starts_download(self):
         event = threading.Event()
