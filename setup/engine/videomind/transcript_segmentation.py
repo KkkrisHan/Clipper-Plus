@@ -60,11 +60,11 @@ def _is_cjk(char: str) -> bool:
             or 0x3040 <= code <= 0x30FF or 0xAC00 <= code <= 0xD7AF)
 
 
-def _opens_phrase(text: str, index: int) -> bool:
+def _opens_phrase(text: str, index: int, double_quote_open: bool = False) -> bool:
     char = text[index]
     if char in _OPENERS:
         return True
-    if char not in "\"'" or (char == '"' and text.count(char, 0, index) % 2):
+    if char not in "\"'" or (char == '"' and (text.count(char, 0, index) + double_quote_open) % 2):
         return False
     before = text[index - 1] if index else " "
     after = text[index + 1:index + 2]
@@ -74,7 +74,8 @@ def _opens_phrase(text: str, index: int) -> bool:
             or (_is_cjk(before) and after.isalnum()))
 
 
-def _word_pieces(text: str, words: list[dict], speaker: str | None) -> list[_Piece]:
+def _word_pieces(text: str, words: list[dict], speaker: str | None,
+                 double_quote_open: bool) -> list[_Piece]:
     tokens = []
     for word in words:
         spelling = "".join(str(word.get("text", "")).split())
@@ -107,8 +108,9 @@ def _word_pieces(text: str, words: list[dict], speaker: str | None) -> list[_Pie
         else:
             cut = positions[consumed - 1] + 1
             next_index = positions[consumed]
-            if (cut in inside_token or _opens_phrase(text, cut - 1)
-                    or (text[next_index] in _ATTACHED_PUNCTUATION and not _opens_phrase(text, next_index))):
+            if (cut in inside_token or _opens_phrase(text, cut - 1, double_quote_open)
+                    or (text[next_index] in _ATTACHED_PUNCTUATION
+                        and not _opens_phrase(text, next_index, double_quote_open))):
                 continue
         pieces.append(_Piece(piece_start, piece_end, text[offset:cut], speaker))
         offset = cut
@@ -122,15 +124,18 @@ def segment_transcript(segments: list[dict], *, weak_pause: float = 0.25,
     """Prefer sentence endings and word gaps, then use the nearest safe timed boundary."""
     pieces = []
     ends_open = False
-    previous_aligned = False
+    double_quote_open = False
+    previous_word_has_leading_space = False
     for segment in segments:
         text = str(segment.get("text", ""))
         trimmed = text.rstrip()
         if not trimmed:
             continue
         speaker = segment.get("speaker") or None
+        if pieces and pieces[-1].speaker != speaker:
+            double_quote_open = False
         words = segment.get("words") or []
-        aligned = _word_pieces(text, words, speaker)
+        aligned = _word_pieces(text, words, speaker, double_quote_open)
         has_word_times = bool(aligned)
         if not has_word_times:
             start, end = segment.get("start"), segment.get("end")
@@ -148,10 +153,10 @@ def segment_transcript(segments: list[dict], *, weak_pause: float = 0.25,
                             and combined_end - previous.start <= soft_max_seconds)
             first_text = first.text.strip()
             closing = (all(char in _ATTACHED_PUNCTUATION for char in first_text)
-                       and not _opens_phrase(first_text, 0))
-            # Whisper can split a word at a source seam. Its leading spaces and
-            # a directly adjacent word time distinguish the usual word boundary.
-            continuation = (previous_aligned and has_word_times and first.start == previous.end
+                       and not _opens_phrase(first_text, 0, double_quote_open))
+            # Require evidence of Whisper's word spaces on the left, since some
+            # callers supply trimmed word strings at every source boundary.
+            continuation = (previous_word_has_leading_space and has_word_times and first.start == previous.end
                             and _LATIN_SEAM.fullmatch(previous.text[-1] + first.text[0])
                             and str(words[0].get("text", ""))[:1].isalnum())
             if (close_enough and (ends_open or closing)) or continuation:
@@ -160,8 +165,10 @@ def segment_transcript(segments: list[dict], *, weak_pause: float = 0.25,
                 previous.source_end = first.source_end
                 del aligned[0]
         pieces.extend(aligned)
-        ends_open = _opens_phrase(trimmed, len(trimmed) - 1)
-        previous_aligned = has_word_times
+        ends_open = _opens_phrase(trimmed, len(trimmed) - 1, double_quote_open)
+        double_quote_open ^= bool(text.count('"') % 2)
+        previous_word_has_leading_space = (bool(aligned) and has_word_times
+                                           and str(words[-1].get("text", ""))[:1].isspace())
 
     result = []
     left = 0

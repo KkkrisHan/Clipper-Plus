@@ -164,16 +164,20 @@ class TranscriptSegmentationTests(unittest.TestCase):
         self.assertEqual(segment_transcript(source), source)
 
     def test_closing_quote_at_source_edge_stays_with_its_sentence(self):
-        source = [
-            {"start": 0, "end": 19.9, "text": "“Hello!", "words": words([(0, 19.9, "“Hello!")])},
-            {"start": 19.9, "end": 25, "text": "” Goodbye.", "words": words([
-                (19.9, 20, "”"), (20, 25, " Goodbye."),
-            ])},
-        ]
-        self.assertEqual(segment_transcript(source), [
-            {"start": 0, "end": 20, "text": "“Hello!”"},
-            {"start": 20, "end": 25, "text": "Goodbye."},
-        ])
+        for opening, closing in (("“", "”"), ('"', '"')):
+            for following in (" Goodbye.", "Goodbye."):
+                with self.subTest(closing=closing, following=following):
+                    source = [
+                        {"start": 0, "end": 19.9, "text": opening + "Hello!",
+                         "words": words([(0, 19.9, opening + "Hello!")])},
+                        {"start": 19.9, "end": 25, "text": closing + following, "words": words([
+                            (19.9, 20, closing), (20, 25, following),
+                        ])},
+                    ]
+                    self.assertEqual(segment_transcript(source), [
+                        {"start": 0, "end": 20, "text": f"{opening}Hello!{closing}"},
+                        {"start": 20, "end": 25, "text": "Goodbye."},
+                    ])
 
     def test_word_pieces_without_space_or_pause_at_source_seam_stay_together(self):
         source = [
@@ -181,6 +185,14 @@ class TranscriptSegmentationTests(unittest.TestCase):
             {"start": 13, "end": 23, "text": "national", "words": words([(13, 23, "national")])},
         ]
         self.assertEqual(segment_transcript(source), [{"start": 0, "end": 23, "text": "international"}])
+
+    def test_adjacent_trimmed_words_keep_spaces_and_the_duration_cap(self):
+        tokens = ("hello", "world") * 451 + ("hello",)
+        source = [{"start": i, "end": i + 1, "text": word, "words": words([(i, i + 1, word)])}
+                  for i, word in enumerate(tokens)]
+        result = segment_transcript(source)
+        self.assertEqual(" ".join(r["text"] for r in result), " ".join(tokens))
+        self.assertTrue(all(r["end"] - r["start"] <= 20 for r in result))
 
     def test_explicit_cross_segment_spacing_is_preserved(self):
         source = [
