@@ -11,10 +11,17 @@ import threading
 import time
 import types
 import unittest
+import wave
 from unittest.mock import Mock, patch
 
 from videomind.errors import AppError
 from videomind import transcription as module
+
+
+def write_pcm(path):
+    with wave.open(str(path), "wb") as output:
+        output.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+        output.writeframes(b"\x00\x20" * 320)
 
 
 PUBLIC = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))]
@@ -70,11 +77,12 @@ class MarkdownTests(unittest.TestCase):
         self.assertEqual(result["author"], "Channel")
         self.assertEqual(result["description"], "Video description")
 
-    def test_formatter_handles_yaml_characters_timestamps_and_source_speakers(self):
+    def test_formatter_handles_yaml_characters_and_timestamps(self):
         markdown = module.format_markdown({"title": "A: \"quoted\"\nTitle", "url": "https://example.com/v", "author": "A\nB", "markdown": "Upstream content"},
                                           [{"start": 3661.9, "text": "Source words", "speaker": "Alice"}, {"start": 0, "text": "Unlabelled"}])
         self.assertIn('title: "A: \\"quoted\\" Title"', markdown)
-        self.assertIn("[01:01:01] Alice: Source words", markdown)
+        self.assertIn("[01:01:01] Source words", markdown)
+        self.assertNotIn("Alice:", markdown)
         self.assertIn("[00:00:00] Unlabelled", markdown)
         self.assertNotIn("Speaker 1", markdown)
         self.assertIn("Upstream content", markdown)
@@ -115,13 +123,13 @@ class DiagnosticTests(unittest.TestCase):
         self.assertNotIn("123", detail)
 
     def test_pyav_18_metadata_errors_decoder_regression(self):
-        import av
-        self.assertEqual(av.__version__, "18.1.0")
-        # Real WAV/MP3 integration and CPU INT8 decoding are exercised manually in
-        # this environment; this guards the deployed version bound in CI.
-        from pathlib import Path
-        requirements = Path(__file__).parents[1] / "requirements.txt"
-        self.assertIn("av>=11,<19", requirements.read_text(encoding="utf-8"))
+        from faster_whisper.audio import decode_audio
+        with tempfile.TemporaryDirectory() as directory:
+            audio = Path(directory) / "sample.wav"
+            write_pcm(audio)
+            samples = decode_audio(str(audio), sampling_rate=16000)
+        self.assertEqual(samples.shape, (320,))
+        self.assertTrue((samples == 0.25).all())
 
 
 class PipelineTests(unittest.TestCase):
@@ -136,7 +144,7 @@ class PipelineTests(unittest.TestCase):
     def test_pipeline_cleans_audio_and_produces_metadata_and_progress(self):
         def run(target, arguments, *rest, **kwargs):
             if target == module._download_worker:
-                audio = Path(arguments[1]) / "audio.mp3"
+                audio = Path(arguments[1]) / "audio.webm"
                 audio.write_bytes(b"fake audio")
                 return {"audio": str(audio), "metadata": {"title": "Video", "author": "Channel"}}
             return [{"start": 5, "end": 8, "text": "Transcribed sentence."}]
@@ -151,6 +159,7 @@ class PipelineTests(unittest.TestCase):
             self.assertEqual(list(Path(root).iterdir()), [])
         self.assertEqual(calls[0][0], module._download_worker)
         self.assertEqual(calls[0][1][2], service_config)
+        self.assertEqual(calls[1][1][0], str(Path(calls[0][1][1]) / "audio.webm"))
         self.assertEqual(result["title"], "Upstream title")
         self.assertIn("[00:00:05] Transcribed sentence.", result["markdown"])
         self.assertIn("Original page description", result["markdown"])
@@ -218,23 +227,40 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(caught.exception.code, "WHISPER_MODEL_FAILED")
         self.assertNotIn("secret", str(caught.exception))
 
-    def test_download_uses_audio_format_and_constant_output_template(self):
-        with tempfile.TemporaryDirectory() as directory:
-            fake = Mock()
+    def download_from_hook(self, root, *paths):
+        with patch("yt_dlp.YoutubeDL") as factory:
             def extract(url, download):
-                (Path(directory) / "audio.mp3").write_bytes(b"audio")
+                for path in paths:
+                    factory.call_args.args[0]["post_hooks"][0](str(path))
                 return {"title": "Downloaded"}
-            fake.extract_info.side_effect = extract
-            factory = Mock()
-            factory.return_value.__enter__ = Mock(return_value=fake)
-            factory.return_value.__exit__ = Mock(return_value=False)
-            with patch.dict("sys.modules", {"yt_dlp": types.SimpleNamespace(YoutubeDL=factory)}):
-                result = module._download_worker("https://example.com/v", directory, {}, Mock())
-            options = factory.call_args.args[0]
-            self.assertEqual(options["format"], "bestaudio/best")
-            self.assertEqual(Path(result["audio"]), Path(directory) / "audio.mp3")
-            self.assertEqual(options["postprocessors"][0]["preferredcodec"], "mp3")
-            self.assertNotIn("title", options["outtmpl"])
+            factory.return_value.__enter__.return_value.extract_info.side_effect = extract
+            result = module._download_worker("https://example.com/v", root, {}, Mock())
+        return result, factory.call_args.args[0]
+
+    def test_download_uses_final_hook_path_without_transcoding(self):
+        with tempfile.TemporaryDirectory(prefix="Media café ") as directory:
+            root = Path(directory).resolve()
+            audio = root / "completed.wav"
+            write_pcm(audio)
+            result, options = self.download_from_hook(root, audio)
+        self.assertEqual(result["audio"], str(audio))
+        self.assertEqual(result["metadata"]["title"], "Downloaded")
+        self.assertEqual(options["format"], "bestaudio/best")
+        self.assertEqual(Path(options["outtmpl"]), root / "audio.%(ext)s")
+        self.assertNotIn("postprocessors", options)
+
+    def test_download_rejects_incomplete_and_unreadable_media(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            partial = root / "audio.webm.part"
+            write_pcm(partial)
+            invalid = root / "audio.webm"
+            invalid.write_bytes(b"invalid media")
+            for paths, code in (((), "DOWNLOAD_FAILED"), ((partial,), "DOWNLOAD_FAILED"),
+                                ((invalid,), "VIDEO_FORMAT_UNAVAILABLE")):
+                with self.subTest(paths=paths), self.assertRaises(AppError) as caught:
+                    self.download_from_hook(root, *paths)
+                self.assertEqual(caught.exception.code, code)
 
 
 class SpawnTests(unittest.TestCase):

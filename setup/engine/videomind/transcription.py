@@ -1,9 +1,8 @@
 """Cancellable local speech recognition for video.
 
-yt-dlp integration follows YoutubeDL.extract_info(download=False), progress_hooks,
-and FFmpegExtractAudio from the upstream API. Heavy libraries are imported only
-inside worker processes. Windows job objects ensure cancellation also stops
-FFmpeg descendants, rather than leaving them writing into a deleted directory.
+yt-dlp supplies its final file through its post-download hook. Media and model
+libraries are imported inside worker processes. Windows job objects stop FFmpeg
+descendants on cancellation before the task directory is removed.
 """
 from __future__ import annotations
 
@@ -20,6 +19,7 @@ import re
 import shutil
 import signal
 import socket
+import stat
 import tempfile
 import threading
 import time
@@ -227,8 +227,11 @@ def _normalise_metadata(info, url):
 
 def _download_worker(url, directory, service_config, connection):
     try:
+        import av
         import yt_dlp
         options = yt_dlp_options(service_config)
+        task_root = Path(directory).resolve(strict=True)
+        completed_files: list[str] = []
         last = -1
 
         def progress(data):
@@ -240,23 +243,52 @@ def _download_worker(url, directory, service_config, connection):
                 last = percent
                 connection.send(("progress", ("DOWNLOADING", 0.05 + 0.4 * percent / 100, "Downloading audio.")))
 
-        options.update({"format": "bestaudio/best", "outtmpl": str(Path(directory) / "audio.%(ext)s"),
+        options.update({"format": "bestaudio/best", "outtmpl": str(task_root / "audio.%(ext)s"),
                         "progress_hooks": [progress], "restrictfilenames": True,
-                        "postprocessors": [{"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": "192"}]})
+                        "post_hooks": [completed_files.append]})
         with yt_dlp.YoutubeDL(options) as downloader:
             info = downloader.extract_info(url, download=True)
-        audio = Path(directory) / "audio.mp3"
-        if not audio.is_file() or audio.is_symlink():
-            raise AppError("DOWNLOAD_FAILED", "Audio conversion did not produce an MP3 file.")
+        audio = _downloaded_audio(task_root, completed_files)
+        try:
+            with av.open(str(audio), mode="r", metadata_errors="ignore") as media:
+                if not media.streams.audio:
+                    raise AppError("VIDEO_FORMAT_UNAVAILABLE", "The downloaded media has no audio stream.")
+        except av.error.FFmpegError:
+            raise AppError("VIDEO_FORMAT_UNAVAILABLE", "The downloaded audio is unreadable or uses an unsupported format.") from None
         return {"audio": str(audio), "metadata": _normalise_metadata(info, url)}
     except Exception as exc:
-        error = classify_download_error(exc, "download")
+        error = (_safe_error(exc, "download") if isinstance(exc, ImportError)
+                 else classify_download_error(exc, "download"))
         _log_exception(f"yt_dlp_download:{error.code}", exc)
+        if error is exc:
+            raise
         raise error from exc
+
+
+def _downloaded_audio(task_root: Path, completed_files: list[str]) -> Path:
+    invalid = AppError("DOWNLOAD_FAILED", "The downloader did not provide one valid completed audio file.", True)
+    if len(completed_files) != 1 or not isinstance(completed_files[0], str):
+        raise invalid
+    audio = Path(completed_files[0])
+    if audio.parent != task_root or (os.name == "nt" and ":" in audio.name):
+        raise invalid
+    suffixes = {suffix.casefold() for suffix in audio.suffixes}
+    excluded = {".part", ".ytdl", ".temp", ".tmp", ".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif"}
+    if suffixes & excluded or re.search(r"-frag\d+", audio.name, re.IGNORECASE):
+        raise invalid
+    try:
+        info = audio.lstat()
+    except (OSError, ValueError):
+        raise invalid from None
+    if (not stat.S_ISREG(info.st_mode) or info.st_size == 0 or info.st_nlink != 1
+            or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+        raise invalid
+    return audio
 
 
 def _whisper_worker(audio, config, connection):
     try:
+        from av.error import FFmpegError
         from faster_whisper import WhisperModel
         model = WhisperModel(config.get("model", "base"), device=config.get("device", "cpu"),
                              compute_type=config.get("compute_type", "int8"))
@@ -296,6 +328,9 @@ def _whisper_worker(audio, config, connection):
                 last = percent
                 connection.send(("progress", ("TRANSCRIBING", 0.5 + 0.4 * percent / 100, "Transcribing speech.")))
         return output
+    except FFmpegError as exc:
+        _log_exception("whisper_audio_decode", exc)
+        raise AppError("VIDEO_FORMAT_UNAVAILABLE", "The downloaded audio is unreadable or uses an unsupported format.") from None
     except Exception as exc:
         _log_exception("whisper_audio_transcription", exc)
         raise _safe_error(exc, "transcription") from None
