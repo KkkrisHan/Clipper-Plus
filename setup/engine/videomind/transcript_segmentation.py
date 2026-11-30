@@ -1,6 +1,8 @@
-"""Readable transcript grouping based on source text and word timing."""
+"""Group source transcript text into readable paragraphs with real timestamps."""
 from __future__ import annotations
 
+from dataclasses import dataclass
+import math
 import re
 
 
@@ -8,40 +10,41 @@ _ABBREVIATIONS = {
     "mr.", "mrs.", "ms.", "dr.", "prof.", "sr.", "jr.", "st.",
     "vs.", "etc.", "e.g.", "i.e.", "u.s.", "u.k.", "a.m.", "p.m.",
 }
-_CLOSERS = '”’\"\'»)]}'
+_CLOSERS = '”’"\'»)]}）】》」』'
+_SENTENCE_END = ".!?。！？…｡؟։។៕"
+_CLAUSE_END = ",;:，；：、"
+_ATTACHED_PUNCTUATION = ",.!?;:%)]}。！？、，；：…”’\"'»）】》」』"
+_LATIN_TOKEN = re.compile(r"[A-Za-z0-9]+(?:['’._-][A-Za-z0-9]+)*")
+_MAX_CHARACTERS = 240
+
+
+@dataclass(slots=True)
+class _Piece:
+    start: float
+    end: float
+    text: str
+    speaker: str | None
+    source_end: bool = False
 
 
 def _has_sentence_end(text: str) -> bool:
-    value = text.rstrip()
-    while value and value[-1] in _CLOSERS:
-        value = value[:-1].rstrip()
-    if not value or value[-1] not in ".!?。！？…｡؟։؛។៕":
+    value = text.rstrip().rstrip(_CLOSERS).rstrip()
+    if not value or value[-1] not in _SENTENCE_END:
         return False
-    if value.endswith("...") or value.endswith("…"):
-        return True
-    if value[-1] == ".":
-        token = re.search(r"(?:\b\w+\.)+$", value, re.UNICODE)
+    if value[-1] == "." and not value.endswith("..."):
+        token = re.search(r"(?:\b\w+\.)+$", value)
         if token and token.group(0).casefold() in _ABBREVIATIONS:
             return False
         if re.search(r"\b(?:[A-Z]\.){2,}$", value):
             return False
-        # A final period after a decimal's fractional digits is still sentence punctuation.
     return True
 
 
 def _join_text(left: str, right: str) -> str:
-    if not left:
-        return right.lstrip()
-    if not right:
-        return left
-    if right[0].isspace() or left[-1].isspace():
+    if right[0].isspace() or left[-1].isspace() or right[0] in _ATTACHED_PUNCTUATION:
         return left + right
-    if right[0] in ",.!?;:%)]}。！？、，；：…”’\"'»":
+    if _is_cjk(left[-1]) and _is_cjk(right[0]):
         return left + right
-    # Whisper word strings normally carry their own leading spaces. This fallback
-    # handles test/legacy segments without inserting spaces between CJK characters.
-    if _is_cjk(left[-1]) or _is_cjk(right[0]):
-        return left + (" " if _is_cjk(left[-1]) != _is_cjk(right[0]) else "") + right
     return left + " " + right
 
 
@@ -51,92 +54,113 @@ def _is_cjk(char: str) -> bool:
             or 0x3040 <= code <= 0x30FF or 0xAC00 <= code <= 0xD7AF)
 
 
-def _group_words(words: list[dict]) -> list[dict]:
-    result = []
-    text = ""
-    start = None
-    end = None
+def _word_pieces(text: str, words: list[dict], speaker: str | None) -> list[_Piece]:
+    tokens = []
     for word in words:
-        piece = str(word.get("text", ""))
-        if not piece:
+        spelling = "".join(str(word.get("text", "")).split())
+        if not spelling:
             continue
-        word_start = float(word.get("start", 0) or 0)
-        word_end = float(word.get("end", word_start) or word_start)
-        pause = max(0.0, word_start - end) if end is not None else 0.0
-        long_pause_boundary = (text and pause >= 1.2 and end is not None
-                               and end - start >= 20.0)
-        clause_pause_boundary = (text and pause >= 0.8
-                                 and re.search(r"[,;:，；：]\s*$", text))
-        if long_pause_boundary or clause_pause_boundary:
-            result.append({"start": start, "end": end, "text": text.strip()})
-            text, start, end = "", None, None
-        if start is None:
-            start = word_start
-        text = _join_text(text, piece)
-        end = word_end
-        if _has_sentence_end(text):
-            result.append({"start": start, "end": end, "text": text.strip()})
-            text, start, end = "", None, None
-    if text.strip():
-        result.append({"start": start or 0, "end": end or start or 0, "text": text.strip()})
-    return result
+        try:
+            start, end = float(word["start"]), float(word["end"])
+        except (KeyError, TypeError, ValueError):
+            return []
+        if not (0 <= start <= end < math.inf) or (tokens and start < tokens[-1][0]):
+            return []
+        tokens.append((start, end, spelling))
 
+    if "".join(spelling for _, _, spelling in tokens) != "".join(text.split()):
+        return []
 
-def segment_transcript(segments: list[dict], *, weak_pause: float = 0.8,
-                       strong_pause: float = 1.2, soft_max_seconds: float = 20.0) -> list[dict]:
-    """Combine Whisper fragments into sentences while retaining source timestamps.
-
-    Word-level timestamps are used to split a segment that contains multiple
-    sentences. Without them, a source segment is kept intact rather than assigning
-    fabricated start times to sentences inside it.
-    """
-    has_words_for_all_segments = bool(segments) and all(segment.get("words") for segment in segments)
-    word_stream = [word for segment in segments for word in (segment.get("words") or [])]
-    if has_words_for_all_segments:
-        sentences = _group_words(word_stream)
-        source_text = "".join(str(segment.get("text", "")) for segment in segments)
-        grouped_text = "".join(item["text"] for item in sentences)
-        if re.sub(r"\s+", "", source_text) != re.sub(r"\s+", "", grouped_text):
-            # Word alignment can occasionally omit/normalize a token. In that case
-            # the segment transcript is authoritative; never sacrifice its text.
-            has_words_for_all_segments = False
-    if not has_words_for_all_segments:
-        # Legacy/fallback mode: join source segments, retaining only timestamps
-        # actually present in the input. Sentence boundaries at source boundaries
-        # can be used, but text inside one source segment is never assigned a guess.
-        sentences = []
-        pending = None
-        for segment in segments:
-            text = str(segment.get("text", "")).strip()
-            if not text:
+    # Offsets preserve the segment's own spelling and spacing, including across tokens
+    # that would otherwise split an English word, abbreviation or number.
+    positions = [match.start() for match in re.finditer(r"\S", text)]
+    inside_token = {offset for match in _LATIN_TOKEN.finditer(text)
+                    for offset in range(match.start() + 1, match.end())}
+    pieces = []
+    offset = consumed = 0
+    piece_start, piece_end = tokens[0][:2]
+    for index, (_, end, spelling) in enumerate(tokens):
+        consumed += len(spelling)
+        piece_end = max(piece_end, end)
+        if consumed == len(positions):
+            cut = len(text)
+        else:
+            cut = positions[consumed - 1] + 1
+            if cut in inside_token or text[positions[consumed]] in _ATTACHED_PUNCTUATION:
                 continue
-            start = float(segment.get("start", 0) or 0)
-            end = float(segment.get("end", start) or start)
-            speaker = segment.get("speaker")
-            gap = 0.0
-            if pending is None:
-                pending = {"start": start, "end": end, "text": text}
-                if speaker:
-                    pending["speaker"] = speaker
-            else:
-                gap = max(0.0, start - pending["end"])
-                boundary = _has_sentence_end(pending["text"])
-                speaker_change = speaker != pending.get("speaker")
-                duration = pending["end"] - pending["start"]
-                clause_pause = (gap >= weak_pause and re.search(r"[,;:，；：]\s*$", pending["text"]))
-                long_pause = (gap >= strong_pause and duration >= soft_max_seconds)
-                if boundary or speaker_change or clause_pause or long_pause:
-                    sentences.append(pending)
-                    pending = {"start": start, "end": end, "text": text}
-                    if speaker:
-                        pending["speaker"] = speaker
-                else:
-                    pending["text"] = _join_text(pending["text"], text).strip()
-                    pending["end"] = end
-        if pending:
-            sentences.append(pending)
+        pieces.append(_Piece(piece_start, piece_end, text[offset:cut], speaker))
+        offset = cut
+        if index + 1 < len(tokens):
+            piece_start, piece_end = tokens[index + 1][:2]
+    return pieces
 
-    # When word timing is available, split at sentence marks. For long unpunctuated
-    # speech, do not cut arbitrary words; source-level pause boundaries are the only
-    # available safe option and are handled by fallback mode above.
-    return [item for item in sentences if item["text"]]
+
+def segment_transcript(segments: list[dict], *, weak_pause: float = 0.25,
+                       strong_pause: float = 1.2, soft_max_seconds: float = 20.0) -> list[dict]:
+    """Prefer sentence endings and word gaps, then use the nearest safe timed boundary."""
+    pieces = []
+    for segment in segments:
+        text = str(segment.get("text", "")).strip()
+        if not text:
+            continue
+        speaker = segment.get("speaker") or None
+        aligned = _word_pieces(text, segment.get("words") or [], speaker)
+        if not aligned:
+            start = float(segment["start"])
+            end = float(segment.get("end", start) or start)
+            aligned = [_Piece(start, end, text, speaker)]
+        aligned[-1].source_end = True
+        pieces.extend(aligned)
+
+    result = []
+    left = 0
+    minimum = min(5, soft_max_seconds / 2)
+    minimum_before_pause = min(2, minimum)
+    while left < len(pieces):
+        first = pieces[left]
+        right = preferred = left
+        end = preferred_end = first.end
+        size = len(first.text)
+        rank = 0
+        while right + 1 < len(pieces):
+            current, following = pieces[right], pieces[right + 1]
+            elapsed = end - first.start
+            gap = following.start - end
+            tail = current.text[-1]
+            sentence = (tail in _SENTENCE_END or tail in _CLOSERS) and _has_sentence_end(current.text)
+            if (current.speaker != following.speaker
+                    or (sentence and elapsed >= minimum)
+                    or (gap >= strong_pause and (sentence or elapsed >= minimum_before_pause))):
+                break
+
+            if elapsed >= soft_max_seconds / 2 or size >= _MAX_CHARACTERS / 2:
+                ending = current.text.rstrip(_CLOSERS).rstrip() if tail in _CLOSERS else tail
+                clause = bool(ending) and ending[-1] in _CLAUSE_END
+                priority = 2 if gap >= weak_pause or clause else int(current.source_end)
+                if priority and priority >= rank:
+                    preferred, preferred_end, rank = right, end, priority
+
+            # A source segment without aligned words can exceed the limit on its own.
+            if (max(end, following.end) - first.start > soft_max_seconds
+                    or size + len(following.text) > _MAX_CHARACTERS):
+                if rank:
+                    right, end = preferred, preferred_end
+                break
+            right += 1
+            end = max(end, following.end)
+            size += len(following.text)
+
+        paragraph = pieces[left:right + 1]
+        text = [first.text]
+        for current, following in zip(paragraph, paragraph[1:]):
+            piece_text = following.text
+            if current.source_end:
+                piece_text = _join_text(current.text[-1], piece_text)[1:]
+            text.append(piece_text)
+        item = {"start": first.start, "end": end, "text": "".join(text).strip()}
+        if first.speaker:
+            item["speaker"] = first.speaker
+        result.append(item)
+        left = right + 1
+
+    return result

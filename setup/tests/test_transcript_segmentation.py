@@ -18,12 +18,12 @@ class TranscriptSegmentationTests(unittest.TestCase):
         self.assertEqual(result, [{"start": 0, "end": 3, "text": "Today I want to introduce my new project."}])
 
     def test_two_sentences_in_segment_use_word_start_times(self):
-        result = segment_transcript([{"start": 0, "end": 5, "text": "Hello everyone. Today we will learn Python.", "words": words([
-            (0.0, .4, " Hello"), (.4, .8, " everyone."), (1.2, 1.5, " Today"),
-            (1.5, 1.7, " we"), (1.7, 2.0, " will"), (2.0, 2.4, " learn"), (2.4, 3.0, " Python."),
+        result = segment_transcript([{"start": 0, "end": 10, "text": "Hello everyone. Today we will learn Python.", "words": words([
+            (0.0, 1.0, " Hello"), (1.0, 5.1, " everyone."), (5.4, 5.8, " Today"),
+            (5.8, 6.0, " we"), (6.0, 6.4, " will"), (6.4, 7.0, " learn"), (7.0, 8.0, " Python."),
         ])}])
         self.assertEqual([(item["start"], item["text"]) for item in result], [
-            (0.0, "Hello everyone."), (1.2, "Today we will learn Python.")])
+            (0.0, "Hello everyone."), (5.4, "Today we will learn Python.")])
 
     def test_mixed_chinese_english_spacing(self):
         result = segment_transcript([
@@ -41,10 +41,10 @@ class TranscriptSegmentationTests(unittest.TestCase):
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0]["text"], "Dr. Smith explained version 3.14.")
 
-    def test_long_unpunctuated_phrase_is_never_cut_arbitrarily(self):
+    def test_indivisible_source_segment_retains_its_original_times(self):
         text = "a long continuous phrase without a reliable boundary"
         result = segment_transcript([{"start": 0, "end": 24, "text": text}])
-        self.assertEqual([item["text"] for item in result], [text])
+        self.assertEqual(result, [{"start": 0, "end": 24, "text": text}])
 
     def test_pause_threshold_and_sentence_boundary(self):
         fragments = [
@@ -54,6 +54,7 @@ class TranscriptSegmentationTests(unittest.TestCase):
         self.assertEqual(len(segment_transcript(fragments)), 1)  # weak pause does not fracture a clause
         fragments[0]["end"] = 21
         fragments[1]["start"] = 22.4
+        fragments[1]["end"] = 23
         self.assertEqual(len(segment_transcript(fragments)), 2)  # reliable long pause
 
     def test_text_order_and_content_are_preserved(self):
@@ -71,6 +72,67 @@ class TranscriptSegmentationTests(unittest.TestCase):
         markdown = format_markdown({"title": "Example", "url": "https://example.com/v"}, result)
         self.assertIn("[00:00:00] Hi.", markdown)
         self.assertIn("[00:00:02] There!", markdown)
+
+    def test_chinese_and_english_without_punctuation_split_on_real_word_boundaries(self):
+        for piece, separator in (("语句", ""), (" spoken", " ")):
+            with self.subTest(piece=piece):
+                timed = words((i, i + .9, piece) for i in range(180))
+                text = (piece * len(timed)).strip()
+                result = segment_transcript([{"start": 0, "end": 180, "text": text, "words": timed}])
+                self.assertEqual(separator.join(item["text"] for item in result), text)
+                self.assertTrue(all(10 < item["end"] - item["start"] <= 20 for item in result))
+                self.assertEqual([item["start"] for item in result], list(range(0, 180, 20)))
+
+    def test_weak_and_strong_pause_parameters_apply_with_words(self):
+        timed = words((i + (.6 if i >= 3 else 0), i + (.6 if i >= 3 else 0) + .9, f" w{i}")
+                      for i in range(7))
+        source = [{"start": 0, "end": 8, "text": " ".join(f"w{i}" for i in range(7)), "words": timed}]
+        self.assertEqual(segment_transcript(source, strong_pause=.65)[1]["start"], 3.6)
+        self.assertEqual(len(segment_transcript(source, strong_pause=.75)), 1)
+        self.assertEqual(segment_transcript(source, weak_pause=.65, soft_max_seconds=5)[1]["start"], 3.6)
+        self.assertEqual(segment_transcript(source, weak_pause=.75, soft_max_seconds=5)[1]["start"], 4.6)
+
+    def test_short_adjacent_sentences_merge_until_a_natural_boundary(self):
+        timed = words((i, i + .75, " Yes.") for i in range(8))
+        result = segment_transcript([{"start": 0, "end": 8, "text": " Yes." * 8, "words": timed}])
+        self.assertEqual([r["start"] for r in result], [0, 6])
+        self.assertEqual(" ".join(r["text"] for r in result), (" Yes." * 8).strip())
+
+    def test_mismatch_and_missing_word_time_are_local_to_one_source_segment(self):
+        first = {"start": 0, "end": 9, "text": "起头。 Second  part.", "words": words([
+            (0.2, 5.4, "起头。"), (6.5, 7, " Second"), (7, 8, " part."),
+        ])}
+        mismatch = {"start": 12.3, "end": 40, "text": "Keep the source exactly.", "words": words([
+            (17, 19, " Lost a different token."),
+        ])}
+        untimed = {"start": 42, "end": 80, "text": "Missing time.", "words": [{"text": "Missing time."}]}
+        result = segment_transcript([first, mismatch, untimed])
+        self.assertEqual([(r["start"], r["text"]) for r in result], [
+            (.2, "起头。"), (6.5, "Second  part."), (12.3, "Keep the source exactly."), (42, "Missing time."),
+        ])
+
+    def test_decimal_abbreviation_year_and_split_english_word_remain_intact(self):
+        text = "在2026-11年用 international，版本3.14由 Dr. Smith 提出"
+        timed = words((i, i + .9, piece) for i, piece in enumerate((
+            "在", "20", "26", "-", "11", "年", "用", " inter", "national", "，",
+            "版本", "3.", "14", "由", " Dr", ".", " Smith", " 提出",
+        )))
+        result = segment_transcript([{"start": 0, "end": 18, "text": text, "words": timed}],
+                                    soft_max_seconds=2.1)
+        self.assertEqual("".join("".join(r["text"].split()) for r in result), "".join(text.split()))
+        for token in ("2026-11", "international", "3.14", "Dr."):
+            self.assertTrue(any(token in r["text"] for r in result))
+
+    def test_speaker_change_preserves_real_labels_with_word_times(self):
+        result = segment_transcript([
+            {"start": 0, "end": 1, "text": "Hi", "speaker": "A", "words": words([(.1, 1, "Hi")])},
+            {"start": 1, "end": 2, "text": "Bye", "speaker": "B", "words": words([(1, 2, "Bye")])},
+        ])
+        self.assertEqual([(r["start"], r["speaker"]) for r in result], [(.1, "A"), (1, "B")])
+
+    def test_empty_input(self):
+        self.assertEqual(segment_transcript([]), [])
+        self.assertEqual(segment_transcript([{"start": 0, "text": "  "}]), [])
 
 
 if __name__ == "__main__":
