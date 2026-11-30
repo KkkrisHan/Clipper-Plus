@@ -289,9 +289,10 @@ def _downloaded_audio(task_root: Path, completed_files: list[str]) -> Path:
 def _whisper_worker(audio, config, connection):
     try:
         from av.error import FFmpegError
-        from faster_whisper import WhisperModel
-        model = WhisperModel(config.get("model", "base"), device=config.get("device", "cpu"),
-                             compute_type=config.get("compute_type", "int8"))
+        from faster_whisper import BatchedInferencePipeline, WhisperModel
+        model = WhisperModel(config.get("model", "base"), device="cpu", compute_type="int8",
+                             cpu_threads=8)
+        pipeline = BatchedInferencePipeline(model)
     except Exception as exc:
         _log_exception("whisper_model_load", exc)
         raise _safe_error(exc, "model") from None
@@ -300,8 +301,8 @@ def _whisper_worker(audio, config, connection):
         language = None if configured_language in {None, "", "auto"} else configured_language
         # Word times let the local formatter give each sentence its real first-word
         # timestamp, including when Whisper returns multiple sentences in one segment.
-        segments, info = model.transcribe(audio, language=language, vad_filter=True,
-                                          word_timestamps=True)
+        segments, info = pipeline.transcribe(audio, language=language, batch_size=8, beam_size=5,
+                                             vad_filter=True, word_timestamps=True)
         output = []
         duration = max(float(getattr(info, "duration", 0) or 0), 1)
         last = -1
@@ -324,7 +325,7 @@ def _whisper_worker(audio, config, connection):
                     ]
                 output.append(item)
             percent = int(min(100, max(0, end) * 100 / duration))
-            if percent != last:
+            if percent > last:
                 last = percent
                 connection.send(("progress", ("TRANSCRIBING", 0.5 + 0.4 * percent / 100, "Transcribing speech.")))
         return output

@@ -195,22 +195,44 @@ class PipelineTests(unittest.TestCase):
             self.assertEqual(caught.exception.code, "NO_SPEECH_DETECTED")
             self.assertEqual(list(Path(root).iterdir()), [])
 
-    def test_whisper_detects_language_and_never_invents_speakers(self):
-        model = Mock()
-        model.transcribe.return_value = ([types.SimpleNamespace(start=0, end=1, text=" Real words ")], types.SimpleNamespace(duration=1))
-        factory = Mock(return_value=model)
-        with patch.dict("sys.modules", {"faster_whisper": types.SimpleNamespace(WhisperModel=factory)}):
-            segments = module._whisper_worker("audio.mp3", {"model": "base", "device": "cpu", "compute_type": "int8"}, Mock())
-        model.transcribe.assert_called_once_with("audio.mp3", language=None, vad_filter=True, word_timestamps=True)
-        self.assertEqual(segments, [{"start": 0, "end": 1, "text": "Real words"}])
+    def test_whisper_batches_with_word_times_and_monotonic_progress(self):
+        upstream = [types.SimpleNamespace(
+            start=0.2, end=2, text=" Real words ",
+            words=[types.SimpleNamespace(start=.2, end=.8, word=" Real"),
+                   types.SimpleNamespace(start=.8, end=2, word=" words")]),
+            types.SimpleNamespace(start=1, end=1.5, text="Earlier end"),
+            types.SimpleNamespace(start=3, end=4, text="Later end")]
+        for configured, language in (("auto", None), ("zh", "zh")):
+            with self.subTest(language=language):
+                library = Mock()
+                pipeline = library.BatchedInferencePipeline.return_value
+                pipeline.transcribe.return_value = (iter(upstream), types.SimpleNamespace(duration=4))
+                connection = Mock()
+                with patch.dict("sys.modules", {"faster_whisper": library}):
+                    segments = module._whisper_worker("audio.webm", {"model": "small", "language": configured},
+                                                      connection)
+                library.WhisperModel.assert_called_once_with("small", device="cpu", compute_type="int8",
+                                                             cpu_threads=8)
+                library.BatchedInferencePipeline.assert_called_once_with(library.WhisperModel.return_value)
+                pipeline.transcribe.assert_called_once_with("audio.webm", language=language, batch_size=8,
+                                                           beam_size=5, vad_filter=True, word_timestamps=True)
+                self.assertEqual(segments[0], {"start": .2, "end": 2, "text": "Real words", "words": [
+                    {"start": .2, "end": .8, "text": " Real"}, {"start": .8, "end": 2, "text": " words"},
+                ]})
+                self.assertEqual(len(segments), 3)
+                self.assertEqual([call.args[0][1][1] for call in connection.send.call_args_list], [.7, .9])
 
-    def test_whisper_transcription_language_is_separate_from_ui_language(self):
-        model = Mock()
-        model.transcribe.return_value = ([], types.SimpleNamespace(duration=1))
-        factory = Mock(return_value=model)
-        with patch.dict("sys.modules", {"faster_whisper": types.SimpleNamespace(WhisperModel=factory)}):
-            module._whisper_worker("audio.mp3", {"language": "zh", "model": "base", "device": "cpu", "compute_type": "int8"}, Mock())
-        model.transcribe.assert_called_once_with("audio.mp3", language="zh", vad_filter=True, word_timestamps=True)
+    def test_whisper_batch_iteration_failure_is_safe(self):
+        def fail():
+            yield types.SimpleNamespace(start=0, end=1, text="First batch")
+            raise RuntimeError("private inference detail")
+        library = Mock()
+        library.BatchedInferencePipeline.return_value.transcribe.return_value = (
+            fail(), types.SimpleNamespace(duration=60))
+        with patch.dict("sys.modules", {"faster_whisper": library}), self.assertRaises(AppError) as caught:
+            module._whisper_worker("audio.m4a", {}, Mock())
+        self.assertEqual(caught.exception.code, "TRANSCRIPTION_FAILED")
+        self.assertNotIn("private inference detail", str(caught.exception))
 
     def test_video_markdown_keeps_unicode_and_special_symbols(self):
         markdown = module.format_markdown({"title": "中文 日本語 🌏", "url": "https://example.com/v",
@@ -221,7 +243,9 @@ class PipelineTests(unittest.TestCase):
         self.assertIn("[00:00:01]", markdown)
 
     def test_whisper_model_failure_is_safe(self):
-        with patch.dict("sys.modules", {"faster_whisper": types.SimpleNamespace(WhisperModel=Mock(side_effect=RuntimeError("secret download error")))}):
+        library = Mock()
+        library.WhisperModel.side_effect = RuntimeError("secret download error")
+        with patch.dict("sys.modules", {"faster_whisper": library}):
             with self.assertRaises(AppError) as caught:
                 module._whisper_worker("audio.mp3", {}, Mock())
         self.assertEqual(caught.exception.code, "WHISPER_MODEL_FAILED")
