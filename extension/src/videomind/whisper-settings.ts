@@ -2,7 +2,7 @@ import { getMessage } from '../utils/i18n';
 import { NativeError, request, type Configuration, type WhisperConfiguration } from './protocol';
 
 const errors: Record<string, string> = {
- WHISPER_DOWNLOAD_CANCELLED: 'whisperModelCancelled',
+ CANCELLED: 'whisperModelCancelled',
  WHISPER_DOWNLOAD_FAILED: 'whisperModelDownloadFailed',
  WHISPER_MODEL_FAILED: 'whisperModelLoadFailed',
  WHISPER_CONFIGURATION_WRITE_FAILED: 'whisperModelSaveFailed',

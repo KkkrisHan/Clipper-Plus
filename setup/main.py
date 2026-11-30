@@ -19,11 +19,11 @@ SETUP = Path(__file__).resolve().parent
 sys.path.insert(0, str(SETUP / "engine"))
 
 from videomind.config import (config_path, current_sid, legacy_config_path,
-                              load_config, validate_config)
+                              load_config, write_config)
 from videomind.engine_lifecycle import ensure_engine_ready
 from videomind.errors import AppError
 from videomind.ipc import call_engine
-from videomind.runtime import atomic_json, ensure_runtime, migrate_legacy_data, migration_lock, runtime_paths
+from videomind.runtime import ensure_runtime, migrate_legacy_data, migration_lock, runtime_paths
 from videomind.whisper_models import DEFAULT_MODEL, MODELS, model_options, prepare_model
 from environment import (YTDLP_VERSION, ensure_python_environment, inspect_python_dependencies,
                          inspect_system, ytdlp_version_key)
@@ -415,8 +415,21 @@ def _active_task_state():
     try:
         response = call_engine({"id": "setup-active-task-check", "type": "GET_TASK_STATUS",
                                 "payload": {}, "protocol_version": 2}, connect_timeout=0.2)
+        if response.get("status") != "ok":
+            return None
         task = response.get("data", {}).get("task")
-        return task.get("state") if isinstance(task, dict) else None
+        state = task.get("state") if isinstance(task, dict) else "IDLE"
+        if state not in {"IDLE", "COMPLETED", "FAILED", "CANCELLED"}:
+            return state
+        try:
+            response = call_engine({"id": "setup-model-switch-check", "type": "GET_CONFIGURATION",
+                                    "payload": {}, "protocol_version": 2}, connect_timeout=0.2)
+            switch = response.get("data", {}).get("whisper", {}).get("switch")
+            if isinstance(switch, dict) and switch.get("state") == "QUEUED":
+                return "WHISPER_SWITCH"
+        except AppError:
+            pass
+        return state
     except AppError:
         return None
 
@@ -527,16 +540,15 @@ def install(extension_id_override=None):
         return 0
 
     selected_model = select_whisper_model(config["whisper"]["model"])
-    active_state = _active_task_state()
-    if active_state and active_state not in {"COMPLETED", "FAILED", "CANCELLED"}:
-        raise AppError("ACTIVE_TASK", "A video task is still running. Let it finish before Setup updates the background environment.")
-
     python = SETUP / ".build" / "venv" / "Scripts" / "python.exe"
     health = inspect_python_dependencies(python)
     current_ytdlp = health.get("versions", {}).get("yt-dlp")
 
     login_task = query_logon_task()
     old_pythonw = python.with_name("pythonw.exe")
+    active_state = _active_task_state()
+    if active_state not in {None, "IDLE", "COMPLETED", "FAILED", "CANCELLED"}:
+        raise AppError("ACTIVE_TASK", "A video task or Whisper model switch is still running. Let it finish before Setup updates the background environment.")
     if old_pythonw.is_file() and (active_state is not None or login_task["exists"]):
         if login_task["exists"]:
             subprocess.run(["schtasks", "/End", "/TN", task_name()], capture_output=True, check=False)
@@ -565,9 +577,8 @@ def install(extension_id_override=None):
     prepare_model(python, selected_model)
     config["whisper"]["model"] = selected_model
     config["storage"]["original_dir"] = str(paths.originals)
-    validate_config(config)
     with migration_lock(paths):
-        atomic_json(paths.auth, config)
+        write_config(paths.auth, config)
 
     register_native_host(python, paths, paths.auth, config["service"]["extension_id"], build_native_host)
     print("[OK] Native Messaging Host registered for the current Chrome Extension.")

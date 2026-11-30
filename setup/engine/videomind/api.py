@@ -29,7 +29,6 @@ class Application:
         python = Path(sys.executable).with_name("python.exe")
         prepare_model(python, model, confirm_download=True)
         save_whisper_model(model, previous)
-        return {"model": model}
 
     def handle(self, request):
         identifier = request.get("id") if isinstance(request, dict) and isinstance(request.get("id"), str) else None
@@ -45,6 +44,8 @@ class Application:
             config = self.config if self.config is not None else load_config()
             status, data = "ok", {}
             if command == "GET_CONFIGURATION":
+                if model_switch is not None:
+                    model_switch = {key: model_switch[key] for key in ("task_id", "state", "error")}
                 model = config["whisper"]["model"]
                 data = {"language": "en", "protocol_version": PROTOCOL_VERSION,
                         "whisper": {"model": model, "options": model_options(model), "switch": model_switch}}

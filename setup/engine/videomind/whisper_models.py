@@ -28,61 +28,72 @@ def model_options(current):
     return options
 
 
-def load_model(model):
+def load_model(model, *, local_files_only=False):
     from faster_whisper import WhisperModel
 
-    return WhisperModel(model, device="cpu", compute_type="int8", cpu_threads=8)
+    if model in MODELS:
+        cached = _cached_snapshot(model)
+        if cached is not None and _complete(cached, model):
+            model = str(cached)
+    return WhisperModel(model, device="cpu", compute_type="int8", cpu_threads=8, local_files_only=local_files_only)
 
 
 def _snapshot(model, local_only, *, force_download=False):
     from huggingface_hub import snapshot_download
 
-    if model not in MODELS:
-        if Path(model).is_dir():
-            return Path(model)
-        # Older configurations could use any name recognized by faster-whisper.
-        from faster_whisper.utils import download_model
-
-        return Path(download_model(model, local_files_only=local_only))
     return Path(snapshot_download(
         f"Systran/faster-whisper-{model}", local_files_only=local_only, force_download=force_download,
         allow_patterns=["config.json", "model.bin", "tokenizer.json", "vocabulary.*", "preprocessor_config.json"],
     ))
 
 
-def _complete(path):
+def _complete(path, model):
     def present(file):
         return file.is_file() and file.stat().st_size > 0
 
-    return (all(present(path / name) for name in ("config.json", "model.bin", "tokenizer.json"))
+    required = ["config.json", "model.bin", "tokenizer.json"]
+    if model == "large-v3":
+        required.append("preprocessor_config.json")
+    return (all(present(path / name) for name in required)
             and any(present(file) for file in path.glob("vocabulary.*")))
 
 
-def _prepare(model, local_only):
+def _cached_snapshot(model):
     from huggingface_hub.errors import LocalEntryNotFoundError
 
-    print(f"Checking local cache for Whisper model {model}...", flush=True)
     try:
-        cached = _snapshot(model, local_only=True)
+        return _snapshot(model, local_only=True)
     except LocalEntryNotFoundError:
-        cached = None
-    if cached is None or not _complete(cached):
-        if local_only:
-            return CACHE_MISS
-        print(f"Downloading Whisper model {model}...", flush=True)
-        try:
-            # Hub resumes missing downloads, but accepts zero-byte files already in the snapshot.
-            force = cached is not None and any(file.stat().st_size == 0 for file in cached.iterdir() if file.is_file())
-            cached = _snapshot(model, local_only=False, force_download=force)
-            if not _complete(cached):
-                raise RuntimeError("The downloaded model cache is incomplete.")
-        except Exception as exc:
-            print(f"Download failed: {_safe_diagnostic(exc)}", file=sys.stderr, flush=True)
-            return DOWNLOAD_FAILED
-    else:
-        print("Using the cached model files.", flush=True)
+        return None
+
+
+def _prepare(model, local_only):
+    # Legacy configurations can point to a CTranslate2 directory or a custom Hub model.
+    model_path = model
+    if model in MODELS:
+        print(f"Checking local cache for Whisper model {model}...", flush=True)
+        cached = _cached_snapshot(model)
+        if cached is None or not _complete(cached, model):
+            if local_only:
+                return CACHE_MISS
+            print(f"Downloading Whisper model {model}...", flush=True)
+            try:
+                # Hub resumes missing downloads, but accepts zero-byte files already in the snapshot.
+                force = cached is not None and any(file.stat().st_size == 0 for file in cached.iterdir() if file.is_file())
+                cached = _snapshot(model, local_only=False, force_download=force)
+                if not _complete(cached, model):
+                    raise RuntimeError("The downloaded model cache is incomplete.")
+            except Exception as exc:
+                print(f"Download failed: {_safe_diagnostic(exc)}", file=sys.stderr, flush=True)
+                return DOWNLOAD_FAILED
+        else:
+            print("Using the cached model files.", flush=True)
+        model_path = str(cached)
     print(f"Validating Whisper model {model} (CPU / INT8)...", flush=True)
-    load_model(str(cached))
+    loaded = load_model(model_path, local_files_only=local_only)
+    mel_inputs = loaded.feature_extractor.mel_filters.shape[0]
+    if mel_inputs != getattr(loaded.model, "n_mels", mel_inputs):
+        raise ValueError("The Whisper preprocessor does not match the model.")
     print("Whisper model verified.", flush=True)
     return 0
 
@@ -92,12 +103,13 @@ def prepare_model(python, model, *, confirm_download=False):
     paths = runtime_paths()
     env = {**os.environ, "HF_HOME": str(paths.models),
            "HF_HUB_CACHE": str(paths.models / "hub"), "HUGGINGFACE_HUB_CACHE": str(paths.models / "hub")}
+    cwd = paths.project_root / "setup"
     command = [str(python), "-m", "videomind.whisper_models", "--model=" + model]
     try:
         if not confirm_download:
-            code = subprocess.run(command, env=env, check=False).returncode
+            code = subprocess.run(command, env=env, cwd=cwd, check=False).returncode
         else:
-            code = subprocess.run([*command, "--local-only"], env=env, check=False,
+            code = subprocess.run([*command, "--local-only"], env=env, cwd=cwd, check=False,
                                   creationflags=subprocess.CREATE_NO_WINDOW).returncode
             if code == CACHE_MISS:
                 env.update(CLIPPER_WHISPER_PYTHON=str(python), CLIPPER_WHISPER_MODEL=model)
@@ -108,11 +120,11 @@ if ($choice -notin @('y', 'yes')) { exit 2 }
 exit $LASTEXITCODE
 """
                 code = subprocess.run(
-                    ["powershell.exe", "-NoProfile", "-Command", script], env=env, check=False,
+                    ["powershell.exe", "-NoProfile", "-Command", script], env=env, cwd=cwd, check=False,
                     creationflags=subprocess.CREATE_NEW_CONSOLE,
                 ).returncode
                 if code in (CANCELLED, 0xC000013A, -1073741510):
-                    raise AppError("WHISPER_DOWNLOAD_CANCELLED", "The Whisper model download was cancelled.")
+                    raise AppError("CANCELLED", "The Whisper model download was cancelled.")
     except OSError:
         raise AppError("WHISPER_PREPARATION_UNAVAILABLE", "Could not start Whisper model preparation. Check your Setup installation.", True) from None
     if code == DOWNLOAD_FAILED:

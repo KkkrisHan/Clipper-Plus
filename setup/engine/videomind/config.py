@@ -1,10 +1,11 @@
 """Validated per-user settings; secrets are never part of this document."""
 import json
 import os
+import time
 from pathlib import Path
 
 from .errors import AppError
-from .runtime import atomic_json, ensure_runtime, migration_lock, runtime_paths
+from .runtime import atomic_json, migration_lock, runtime_paths
 
 
 def current_sid():
@@ -55,37 +56,6 @@ def legacy_config_path():
     return base / "VideoMind" / "auth.json"
 
 
-def migrate_legacy_configuration(source=None, destination=None, paths=None):
-    """Migrate the legacy AppData auth file without changing active user settings."""
-    source = Path(source or legacy_config_path())
-    paths = ensure_runtime(paths or runtime_paths())
-    destination = Path(destination or paths.auth)
-    with migration_lock(paths):
-        if destination.exists():
-            return load_config(destination), False
-        try:
-            raw = json.loads(source.read_text(encoding="utf-8-sig"))
-        except FileNotFoundError:
-            return None, False
-        except (OSError, ValueError, TypeError):
-            raise AppError("LEGACY_CONFIGURATION_INVALID",
-                           "The existing Clipper Plus configuration could not be read. The original file was left untouched.") from None
-        if not isinstance(raw, dict):
-            raise AppError("LEGACY_CONFIGURATION_INVALID",
-                           "The existing Clipper Plus configuration is invalid. The original file was left untouched.")
-        migrated = dict(raw)
-        migrated.pop("ai", None)
-        migrated.pop("language", None)
-        storage = dict(migrated.get("storage") or {})
-        storage.pop("summary_dir", None)
-        storage["original_dir"] = str(paths.originals)
-        migrated["storage"] = storage
-        migrated["version"] = 2
-        validate_config(migrated)
-        atomic_json(destination, migrated)
-    return migrated, True
-
-
 def validate_config(value):
     def invalid():
         raise AppError("SETUP_REQUIRED", "Configuration is missing or invalid. Run Clipper Plus Setup.")
@@ -128,6 +98,19 @@ def validate_config(value):
     return value
 
 
+def write_config(target, config):
+    validate_config(config)
+    for attempt in range(6):
+        try:
+            atomic_json(target, config)
+            return
+        except OSError as exc:
+            # A Windows reader can briefly deny replacing the config file.
+            if getattr(exc, "winerror", None) != 32 or attempt == 5:
+                raise AppError("WHISPER_CONFIGURATION_WRITE_FAILED", "Could not save the Whisper model configuration.", True) from None
+            time.sleep(.05)
+
+
 def save_whisper_model(model, previous):
     target = config_path()
     with migration_lock(runtime_paths()):
@@ -135,10 +118,7 @@ def save_whisper_model(model, previous):
         if config["whisper"]["model"] != previous:
             raise AppError("WHISPER_CONFIGURATION_CHANGED", "The Whisper model configuration changed. Choose a model again.", True)
         config["whisper"]["model"] = model
-        try:
-            atomic_json(target, config)
-        except OSError:
-            raise AppError("WHISPER_CONFIGURATION_WRITE_FAILED", "Could not save the Whisper model configuration.", True) from None
+        write_config(target, config)
 
 
 def load_config(path=None):

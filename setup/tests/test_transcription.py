@@ -243,11 +243,12 @@ class PipelineTests(unittest.TestCase):
                 pipeline = library.BatchedInferencePipeline.return_value
                 pipeline.transcribe.return_value = (iter(upstream), types.SimpleNamespace(duration=4))
                 connection = Mock()
-                with patch.dict("sys.modules", {"faster_whisper": library}):
+                with patch.dict("sys.modules", {"faster_whisper": library}), \
+                        patch("videomind.whisper_models._cached_snapshot", return_value=None):
                     segments = transcription._whisper_worker("audio.webm", {"model": "small", "language": configured},
                                                       connection)
                 library.WhisperModel.assert_called_once_with("small", device="cpu", compute_type="int8",
-                                                             cpu_threads=8)
+                                                             cpu_threads=8, local_files_only=False)
                 library.BatchedInferencePipeline.assert_called_once_with(library.WhisperModel.return_value)
                 pipeline.transcribe.assert_called_once_with("audio.webm", language=language, batch_size=8,
                                                            beam_size=5, vad_filter=True, word_timestamps=True)

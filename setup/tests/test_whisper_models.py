@@ -30,10 +30,12 @@ class PreparationTests(unittest.TestCase):
                 (snapshot / name).write_bytes(b"fixture")
             with patch("huggingface_hub.snapshot_download", return_value=directory) as download, \
                     patch.object(whisper_models, "load_model") as load, contextlib.redirect_stdout(io.StringIO()):
+                load.return_value.feature_extractor.mel_filters.shape = (80,)
+                load.return_value.model.n_mels = 80
                 self.assertEqual(whisper_models._prepare("base", local_only=False), 0)
                 download.assert_called_once()
                 self.assertTrue(download.call_args.kwargs["local_files_only"])
-                load.assert_called_once_with(directory)
+                load.assert_called_once_with(directory, local_files_only=False)
                 download.reset_mock()
                 (snapshot / "model.bin").write_bytes(b"")
 
@@ -49,6 +51,41 @@ class PreparationTests(unittest.TestCase):
                 self.assertEqual(whisper_models._prepare("base", local_only=False), 0)
                 self.assertEqual([call.kwargs["local_files_only"] for call in download.call_args_list], [True, True, False])
 
+    def test_worker_loads_the_prepared_snapshot_without_a_network_lookup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            snapshot = Path(directory)
+            for name in ("model.bin", "config.json", "tokenizer.json", "vocabulary.txt"):
+                (snapshot / name).write_bytes(b"fixture")
+            with patch("huggingface_hub.snapshot_download", return_value=directory) as download, \
+                    patch("faster_whisper.WhisperModel") as constructor:
+                whisper_models.load_model("base")
+                download.assert_called_once()
+                self.assertTrue(download.call_args.kwargs["local_files_only"])
+                constructor.assert_called_once_with(directory, device="cpu", compute_type="int8",
+                                                    cpu_threads=8, local_files_only=False)
+
+    def test_legacy_model_uses_existing_faster_whisper_loader(self):
+        with patch.object(whisper_models, "load_model") as load, contextlib.redirect_stdout(io.StringIO()):
+            load.return_value.feature_extractor.mel_filters.shape = (80,)
+            load.return_value.model.n_mels = 80
+            self.assertEqual(whisper_models._prepare("custom-model", local_only=False), 0)
+            load.assert_called_once_with("custom-model", local_files_only=False)
+
+    def test_large_v3_requires_matching_preprocessor(self):
+        with tempfile.TemporaryDirectory() as directory:
+            snapshot = Path(directory)
+            for name in ("model.bin", "config.json", "tokenizer.json", "vocabulary.txt"):
+                (snapshot / name).write_bytes(b"fixture")
+            with patch("huggingface_hub.snapshot_download", return_value=directory), \
+                    patch.object(whisper_models, "load_model") as load, contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(whisper_models._prepare("large-v3", local_only=True), whisper_models.CACHE_MISS)
+                load.assert_not_called()
+                (snapshot / "preprocessor_config.json").write_bytes(b"fixture")
+                load.return_value.feature_extractor.mel_filters.shape = (80,)
+                load.return_value.model.n_mels = 128
+                with self.assertRaisesRegex(ValueError, "preprocessor does not match"):
+                    whisper_models._prepare("large-v3", local_only=True)
+
     def test_failed_download_is_reported_before_model_loading(self):
         with patch("huggingface_hub.snapshot_download", side_effect=[LocalEntryNotFoundError("miss"), OSError("network")]), \
                 patch.object(whisper_models, "load_model") as load, contextlib.redirect_stdout(io.StringIO()), \
@@ -58,7 +95,7 @@ class PreparationTests(unittest.TestCase):
 
     @unittest.skipUnless(os.name == "nt", "Windows PowerShell launch")
     def test_powershell_opens_only_on_cache_miss(self):
-        for codes, expected in (([0], None), ([3, 0], None), ([3, 2], "WHISPER_DOWNLOAD_CANCELLED"),
+        for codes, expected in (([0], None), ([3, 0], None), ([3, 2], "CANCELLED"),
                                 ([3, 4], "WHISPER_DOWNLOAD_FAILED"), ([1], "WHISPER_MODEL_FAILED")):
             with self.subTest(codes=codes), patch.object(whisper_models.subprocess, "run",
                     side_effect=[Mock(returncode=code) for code in codes]) as run:
@@ -142,12 +179,32 @@ class ConfigurationSwitchTests(unittest.TestCase):
         self.assertTrue(all(config["device"] == "cpu" and config["compute_type"] == "int8"
                             and config["language"] == "ja" for config in observed))
 
+    def test_config_commit_retries_a_temporary_windows_sharing_violation(self):
+        sharing_violation = PermissionError("Windows sharing violation")
+        sharing_violation.winerror = 32
+        app = Application()
+        attempts = iter((False, True))
+
+        def replace(target, config):
+            if not next(attempts):
+                raise sharing_violation
+            atomic_json(target, config)
+
+        with patch("videomind.api.prepare_model") as prepare, \
+                patch("videomind.config.atomic_json", side_effect=replace) as write:
+            self.assertEqual(self.call(app, "SWITCH_WHISPER_MODEL", model="tiny")["status"], "accepted")
+            configuration, task = self.wait(app)
+            self.assertEqual(task["state"], "COMPLETED")
+            self.assertEqual(configuration["model"], "tiny")
+        prepare.assert_called_once()
+        self.assertEqual(write.call_count, 2)
+
     def test_failed_or_cancelled_switch_keeps_config_and_rejects_unknown_models(self):
         app = Application()
         initial = self.paths.auth.read_bytes()
         response = self.call(app, "SWITCH_WHISPER_MODEL", model="some/foreign-repo")
         self.assertEqual(response["error"]["code"], "WHISPER_MODEL_INVALID")
-        for code in ("WHISPER_DOWNLOAD_CANCELLED", "WHISPER_DOWNLOAD_FAILED", "WHISPER_MODEL_FAILED"):
+        for code in ("CANCELLED", "WHISPER_DOWNLOAD_FAILED", "WHISPER_MODEL_FAILED"):
             with self.subTest(code=code), patch("videomind.api.prepare_model", side_effect=AppError(code, "Test error")):
                 self.assertEqual(self.call(app, "SWITCH_WHISPER_MODEL", model="tiny")["status"], "accepted")
                 configuration, task = self.wait(app)

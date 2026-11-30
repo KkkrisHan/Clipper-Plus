@@ -61,7 +61,7 @@ describe('Whisper Model in Settings', () => {
  });
 
  it.each([
-  ['WHISPER_DOWNLOAD_CANCELLED', 'whisperModelCancelled'],
+  ['CANCELLED', 'whisperModelCancelled'],
   ['WHISPER_DOWNLOAD_FAILED', 'whisperModelDownloadFailed'],
  ])('keeps the old value after %s', async (code, message) => {
   send.mockResolvedValueOnce(configuration())

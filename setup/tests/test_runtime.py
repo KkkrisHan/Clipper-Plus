@@ -3,7 +3,6 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from videomind.config import migrate_legacy_configuration
 from videomind.runtime import copy_verified, ensure_runtime, migrate_legacy_data, runtime_paths
 
 
@@ -47,31 +46,6 @@ class RuntimeTests(unittest.TestCase):
             self.assertFalse(copy_verified(source, target))
             self.assertEqual(target.read_text(encoding="utf-8"), "new")
             self.assertEqual(source.read_text(encoding="utf-8"), "old")
-
-    def test_legacy_engine_config_migration_preserves_runtime_choices_and_removes_setup_language(self):
-        with tempfile.TemporaryDirectory() as root:
-            root = Path(root)
-            paths = runtime_paths(root / "project")
-            legacy = root / "legacy-auth.json"
-            old = {
-                "version": 1, "language": "ja", "ai": {"base_url": "secret config"},
-                "storage": {"original_dir": str(root / "old-originals"), "summary_dir": str(root / "summaries")},
-                "whisper": {"model": "small", "device": "cpu", "compute_type": "int8", "language": "ja"},
-                "service": {"pipe_name": "VideoMind-test", "extension_id": "a" * 32,
-                            "js_runtime_path": str(root / "deno.exe")},
-            }
-            legacy.write_text(json.dumps(old), encoding="utf-8")
-            migrated, copied = migrate_legacy_configuration(legacy, paths=paths)
-            self.assertTrue(copied)
-            self.assertEqual(migrated["version"], 2)
-            self.assertNotIn("language", migrated)
-            self.assertNotIn("ai", migrated)
-            self.assertNotIn("summary_dir", migrated["storage"])
-            self.assertEqual(migrated["storage"]["original_dir"], str(paths.originals))
-            self.assertEqual(migrated["whisper"], old["whisper"])
-            self.assertEqual(migrated["service"], old["service"])
-            self.assertTrue(legacy.is_file())
-
 
 if __name__ == "__main__":
     unittest.main()

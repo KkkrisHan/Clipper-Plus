@@ -124,6 +124,16 @@ class ExtensionIdSelectionTests(unittest.TestCase):
 
 
 class WhisperMenuTests(unittest.TestCase):
+    def test_setup_identifies_connected_idle_engine_for_upgrade(self):
+        with patch.object(setup, "call_engine", return_value={"status": "ok", "data": {"task": None}}):
+            self.assertEqual(setup._active_task_state(), "IDLE")
+
+    def test_setup_identifies_running_model_switch(self):
+        responses = [{"status": "ok", "data": {"task": None}},
+                     {"status": "ok", "data": {"whisper": {"switch": {"state": "QUEUED"}}}}]
+        with patch.object(setup, "call_engine", side_effect=responses):
+            self.assertEqual(setup._active_task_state(), "WHISPER_SWITCH")
+
     def test_fresh_default_and_arrow_navigation(self):
         keys = iter(("\xe0", "P", "\x00", "H", "\xe0", "H", "\r"))
         output = io.StringIO()
@@ -151,7 +161,11 @@ class LegacyExtensionMigrationTests(unittest.TestCase):
             paths = setup.runtime_paths(project)
             legacy = project / "legacy" / "auth.json"
             legacy.parent.mkdir()
-            legacy.write_text(json.dumps(valid_config(version=1)), encoding="utf-8")
+            legacy_config = valid_config(version=1)
+            legacy_config["ai"] = {"base_url": "legacy setting"}
+            legacy_config["storage"]["summary_dir"] = "C:/legacy/summaries"
+            legacy_config["whisper"]["language"] = "ja"
+            legacy.write_text(json.dumps(legacy_config), encoding="utf-8")
             checks = {name: True for name in (
                 "Windows 10/11", "Python 3.11-3.13", "FFmpeg", "FFprobe",
                 "Project folder exists", "Project folder writable", "At least 3 GiB free")}
@@ -206,7 +220,11 @@ class LegacyExtensionMigrationTests(unittest.TestCase):
                 self.assertEqual(setup.install(), 0)
             self.assertEqual(events, [("select", "base"), ("dependencies", None), ("prepare", "medium")] * 2)
             config = json.loads(paths.auth.read_text(encoding="utf-8"))
-            self.assertEqual(config["whisper"]["model"], "medium")
+            self.assertEqual(config["version"], 2)
+            self.assertNotIn("language", config)
+            self.assertNotIn("ai", config)
+            self.assertEqual(config["storage"], {"original_dir": str(paths.originals)})
+            self.assertEqual(config["whisper"], {**legacy_config["whisper"], "model": "medium"})
             self.assertEqual(config["service"]["extension_id"], "b" * 32)
             self.assertEqual(register.call_args.args[3], "b" * 32)
 
