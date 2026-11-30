@@ -8,44 +8,11 @@ import subprocess
 import sys
 import warnings
 
+from videomind.speaker_diarize import PLDA_REPO, load_diarization, missing_models
+
 PACKAGE = "pyannote-onnx-community"
 UPSTREAM_COMMIT = "86a95ebb6792c90cf2f29a76ed8743f635ebadcf"
 UPSTREAM_ZIP = f"https://github.com/ben91lin/{PACKAGE}/archive/{UPSTREAM_COMMIT}.zip"
-MODEL_DIR = Path(__file__).resolve().parents[1] / "runtime" / "diarization"
-ONNX_FILE = "onnx/model.onnx"
-PLDA_REPO = "pyannote/speaker-diarization-community-1"
-MODEL_FILES = (
-    ("onnx-community/pyannote-segmentation-3.0", "segmentation", ONNX_FILE),
-    ("onnx-community/wespeaker-voxceleb-resnet34-LM", "embedding", ONNX_FILE),
-    (PLDA_REPO, "", "plda/plda.npz"),
-    (PLDA_REPO, "", "plda/xvec_transform.npz"),
-)
-
-
-def _missing_models(model_dir):
-    missing = []
-    for repo, folder, filename in MODEL_FILES:
-        path = model_dir / folder / filename
-        if not path.is_file() or path.stat().st_size == 0:
-            missing.append((repo, folder, filename))
-    return missing
-
-
-def load_diarization(model_dir=MODEL_DIR):
-    missing = _missing_models(model_dir)
-    if missing:
-        _, folder, filename = missing[0]
-        raise FileNotFoundError(f"Missing local model: {model_dir / folder / filename}. Rerun Setup.")
-
-    from pyannote_onnx_community import ONNXSpeakerDiarization
-    from pyannote_onnx_community.config import SDConfig
-
-    return ONNXSpeakerDiarization(
-        segmentation_repo=str(model_dir / "segmentation" / ONNX_FILE),
-        embedding_repo=str(model_dir / "embedding" / ONNX_FILE),
-        config=SDConfig(plda_repo_id=str(model_dir)),
-        providers=["CPUExecutionProvider"],
-    )
 
 
 def _install_package():
@@ -86,7 +53,7 @@ def _download_models(model_dir):
 
     token = None
     prompted = False
-    for repo, folder, filename in _missing_models(model_dir):
+    for repo, folder, filename in missing_models(model_dir):
         local_dir = model_dir / folder
         if repo == PLDA_REPO and token is None:
             token = get_token()
