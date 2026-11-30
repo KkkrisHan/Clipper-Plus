@@ -38,6 +38,13 @@ def success_worker(connection):
     return {"text": "A real spawned worker."}
 
 
+def failed_worker(connection):
+    try:
+        raise RuntimeError("Missing stream for https://private.example/video?token=secret")
+    except RuntimeError as exc:
+        raise AppError("VIDEO_FORMAT_UNAVAILABLE", "The video has no audio stream.", True) from exc
+
+
 def descendant_worker(connection):
     process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"],
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -311,6 +318,18 @@ class SpawnTests(unittest.TestCase):
         result = workflow._run_child(success_worker, (), threading.Event(), progress, timeout=15)
         self.assertEqual(result["text"], "A real spawned worker.")
         progress.assert_called_once()
+
+    def test_real_spawn_preserves_safe_worker_error(self):
+        with self.assertLogs("videomind.transcription", level="ERROR") as logs:
+            with self.assertRaises(AppError) as caught:
+                workflow._run_child(failed_worker, (), threading.Event(), timeout=15)
+        self.assertEqual(caught.exception.to_dict(), {
+            "code": "VIDEO_FORMAT_UNAVAILABLE", "message": "The video has no audio stream.", "retryable": True,
+        })
+        self.assertIn("stage=failed_worker", logs.output[0])
+        self.assertIn("exception_type=RuntimeError", logs.output[0])
+        self.assertIn("[URL REDACTED]", logs.output[0])
+        self.assertNotIn("secret", logs.output[0])
 
     def test_real_spawn_cancellation_reaps_child(self):
         event = threading.Event()

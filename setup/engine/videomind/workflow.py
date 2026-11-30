@@ -103,7 +103,7 @@ def _child_entry(connection, ready, target, arguments):
     except BaseException as exc:
         error = _safe_error(exc, "download")
         diagnostic_exc = exc.__cause__ or exc
-        connection.send(("error", {"error": error.to_dict(), "exception_type": type(exc).__name__,
+        connection.send(("error", {"error": error.to_dict(),
                                     "diagnostic_type": type(diagnostic_exc).__name__,
                                     "diagnostic": _safe_diagnostic(diagnostic_exc), "stage": getattr(target, "__name__", "worker")}))
     finally:
@@ -136,15 +136,11 @@ def _run_child(target, arguments, cancel_event, on_progress=None, timeout=90):
                     _cancelled(cancel_event)
                     return value
                 if kind == "error":
-                    if isinstance(value, dict) and "error" in value:
-                        payload = value["error"]
-                        _diagnostic_log.error("stage=%s error_code=%s exception_type=%s diagnostic=%s",
-                                              value.get("stage", "worker"), payload.get("code"),
-                                              value.get("diagnostic_type", value.get("exception_type", "Exception")),
-                                              value.get("diagnostic", ""))
-                    else:  # Compatibility with an older spawned worker.
-                        payload = value
-                    raise AppError(payload["code"], payload["message"], payload.get("retryable", False))
+                    payload = value["error"]
+                    _diagnostic_log.error("stage=%s error_code=%s exception_type=%s diagnostic=%s",
+                                          value["stage"], payload["code"], value["diagnostic_type"],
+                                          value["diagnostic"])
+                    raise AppError(payload["code"], payload["message"], payload["retryable"])
                 if kind == "progress" and on_progress:
                     on_progress(*value)
             elif not child.is_alive():
