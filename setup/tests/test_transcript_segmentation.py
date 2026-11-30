@@ -125,6 +125,7 @@ class TranscriptSegmentationTests(unittest.TestCase):
 
     def test_accented_words_and_grouped_decimals_remain_intact(self):
         for spelling, pieces in (("café", ("caf", "é")), ("cafe\u0301", ("cafe", "\u0301")),
+                                 ("co\u00adoperate", ("co\u00ad", "operate")),
                                  ("1,234.56", ("1,", "234.56"))):
             with self.subTest(spelling=spelling):
                 result = segment_transcript([{"start": 0, "end": 18, "text": spelling, "words": words([
@@ -133,7 +134,8 @@ class TranscriptSegmentationTests(unittest.TestCase):
                 self.assertEqual(result, [{"start": 0, "end": 18, "text": spelling}])
 
     def test_standalone_opening_quote_stays_with_the_quoted_words(self):
-        for before, opening, closing in (("She said ", '"', '"'), ("她说道", "“", "”")):
+        for before, opening, closing in (("She said ", '"', '"'), ("她说道", "“", "”"),
+                                         ("他说：", '"', '"')):
             with self.subTest(before=before):
                 text = f"{before}{opening}hello!{closing}"
                 result = segment_transcript([{"start": 0, "end": 17, "text": text, "words": words([
@@ -142,6 +144,30 @@ class TranscriptSegmentationTests(unittest.TestCase):
                 self.assertEqual([(r["start"], r["text"]) for r in result], [
                     (0, before.strip()), (12, f"{opening}hello!{closing}"),
                 ])
+
+    def test_open_quote_at_source_edge_stays_with_the_following_source(self):
+        for before, opening, closing in (("她说道", "“", "”"), ("他说：", '"', '"')):
+            with self.subTest(before=before):
+                result = segment_transcript([
+                    {"start": 0, "end": 19.8, "text": before + opening,
+                     "words": words([(0, 18, before), (19, 19.8, opening)])},
+                    {"start": 20, "end": 21, "text": "hello!" + closing,
+                     "words": words([(20, 21, "hello!" + closing)])},
+                ])
+                self.assertEqual([(r["start"], r["text"]) for r in result], [
+                    (0, before), (19, f"{opening}hello!{closing}"),
+                ])
+
+    def test_explicit_cross_segment_spacing_is_preserved(self):
+        source = [
+            {"start": 0, "end": 1, "text": "Hello", "words": words([(0, 1, "Hello")])},
+            {"start": 1, "end": 2, "text": "  world", "words": words([(1, 2, "  world")])},
+        ]
+        self.assertEqual(segment_transcript(source), [{"start": 0, "end": 2, "text": "Hello  world"}])
+
+    def test_legacy_segment_with_only_end_uses_its_supplied_timestamp(self):
+        self.assertEqual(segment_transcript([{"end": 3, "text": "Legacy."}]),
+                         [{"start": 3, "end": 3, "text": "Legacy."}])
 
     def test_speaker_change_preserves_real_labels_with_word_times(self):
         result = segment_transcript([

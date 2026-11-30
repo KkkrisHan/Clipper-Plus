@@ -17,7 +17,8 @@ _CLAUSE_END = ",;:，；：、"
 _ATTACHED_PUNCTUATION = ",.!?;:%)]}。！？、，；：…”’\"'»）】》」』"
 _LATIN_CHARACTER = r"A-Za-z0-9\u00c0-\u024f\u0300-\u036f\u1e00-\u1eff"
 _LATIN_TOKEN = re.compile(
-    rf"\d{{1,3}}(?:,\d{{3}})+(?:\.\d+)?|[{_LATIN_CHARACTER}]+(?:['’._-][{_LATIN_CHARACTER}]+)*")
+    rf"\d{{1,3}}(?:,\d{{3}})+(?:\.\d+)?"
+    rf"|[{_LATIN_CHARACTER}]+(?:['’._\u00ad\u2010\u2011-][{_LATIN_CHARACTER}]+)*")
 _MAX_CHARACTERS = 240
 
 
@@ -62,12 +63,14 @@ def _opens_phrase(text: str, index: int) -> bool:
     char = text[index]
     if char in _OPENERS:
         return True
-    if char not in "\"'" or index + 1 == len(text):
+    if char not in "\"'" or (char == '"' and text.count(char, 0, index) % 2):
         return False
     before = text[index - 1] if index else " "
-    after = text[index + 1]
-    return ((before.isspace() or before in _OPENERS) and not after.isspace()
-            or _is_cjk(before) and after.isalnum())
+    after = text[index + 1:index + 2]
+    if after.isspace() and text[index + 1:].strip():
+        return False
+    return (before.isspace() or before in _OPENERS or before in _CLAUSE_END
+            or (_is_cjk(before) and after.isalnum()))
 
 
 def _word_pieces(text: str, words: list[dict], speaker: str | None) -> list[_Piece]:
@@ -117,18 +120,31 @@ def segment_transcript(segments: list[dict], *, weak_pause: float = 0.25,
                        strong_pause: float = 1.2, soft_max_seconds: float = 20.0) -> list[dict]:
     """Prefer sentence endings and word gaps, then use the nearest safe timed boundary."""
     pieces = []
+    ends_open = False
     for segment in segments:
-        text = str(segment.get("text", "")).strip()
-        if not text:
+        text = str(segment.get("text", ""))
+        trimmed = text.rstrip()
+        if not trimmed:
             continue
         speaker = segment.get("speaker") or None
         aligned = _word_pieces(text, segment.get("words") or [], speaker)
         if not aligned:
-            start = float(segment["start"])
-            end = float(segment.get("end", start) or start)
+            start, end = segment.get("start"), segment.get("end")
+            if start is None and end is None:
+                raise ValueError("A transcript segment needs a source timestamp.")
+            start = float(start if start is not None else end)
+            end = float(end) if end is not None else start
             aligned = [_Piece(start, end, text, speaker)]
+        if ends_open and pieces[-1].speaker == speaker:
+            # A standalone opening quote can be the last timed token of a source segment.
+            opener = pieces.pop()
+            first = aligned[0]
+            first.start = opener.start
+            first.end = max(opener.end, first.end)
+            first.text = opener.text + first.text
         aligned[-1].source_end = True
         pieces.extend(aligned)
+        ends_open = _opens_phrase(trimmed, len(trimmed) - 1)
 
     result = []
     left = 0
@@ -144,7 +160,7 @@ def segment_transcript(segments: list[dict], *, weak_pause: float = 0.25,
             current, following = pieces[right], pieces[right + 1]
             elapsed = end - first.start
             gap = following.start - end
-            tail = current.text[-1]
+            tail = current.text.rstrip()[-1] if current.text[-1].isspace() else current.text[-1]
             sentence = (tail in _SENTENCE_END or tail in _CLOSERS) and _has_sentence_end(current.text)
             if (current.speaker != following.speaker
                     or (sentence and elapsed >= minimum)
@@ -152,7 +168,7 @@ def segment_transcript(segments: list[dict], *, weak_pause: float = 0.25,
                 break
 
             if elapsed >= soft_max_seconds / 2 or size >= _MAX_CHARACTERS / 2:
-                ending = current.text.rstrip(_CLOSERS).rstrip() if tail in _CLOSERS else tail
+                ending = current.text.rstrip().rstrip(_CLOSERS).rstrip() if tail in _CLOSERS else tail
                 clause = bool(ending) and ending[-1] in _CLAUSE_END
                 priority = 2 if gap >= weak_pause or clause else int(current.source_end)
                 if priority and priority >= rank:
