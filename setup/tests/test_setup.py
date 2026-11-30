@@ -140,8 +140,10 @@ class WhisperMenuTests(unittest.TestCase):
         with patch("sys.stdout", output):
             self.assertEqual(setup.select_whisper_model(setup.DEFAULT_MODEL, lambda: next(keys)), "base")
         display = output.getvalue()
-        self.assertLess(display.index("> small"), display.index("> medium"))
-        self.assertIn("> base", display)
+        self.assertIn(" > small", display)
+        self.assertIn("\033[3A\r\033[1C>\033[3B\r", display)
+        self.assertIn("\033[5A\r\033[1C>\033[5B\r", display)
+        self.assertIn("Selected: base", display)
 
     def test_existing_and_legacy_model_are_selected_by_default(self):
         for model in ("medium", "distil-large-v3"):
@@ -152,6 +154,16 @@ class WhisperMenuTests(unittest.TestCase):
     def test_escape_cancels_selection(self):
         with patch("sys.stdout", io.StringIO()), self.assertRaises(KeyboardInterrupt):
             setup.select_whisper_model("small", lambda: "\x1b")
+
+    def test_diarization_menu_defaults_to_yes_and_updates_in_place(self):
+        options = {"Yes": "Yes", "No": "No"}
+        for keys, expected in ((["\r"], "Yes"), (["\xe0", "P", "\r"], "No")):
+            with self.subTest(expected=expected), patch("sys.stdout", io.StringIO()) as output:
+                self.assertEqual(setup._select_option("Install speaker diarization?", options, "Yes",
+                                                      iter(keys).__next__), expected)
+                display = output.getvalue()
+                self.assertEqual(display.count("Install speaker diarization?\n > Yes\n   No\n"), 1)
+                self.assertIn(f"Selected: {expected}\n", display)
 
 
 class LegacyExtensionMigrationTests(unittest.TestCase):
@@ -179,6 +191,7 @@ class LegacyExtensionMigrationTests(unittest.TestCase):
                 self.fail(f"Unexpected Setup prompt: {label}")
 
             events = []
+            diarization = MagicMock(return_value="No")
 
             def select(model):
                 events.append(("select", model))
@@ -211,13 +224,14 @@ class LegacyExtensionMigrationTests(unittest.TestCase):
                     patch.object(setup, "verify_ytdlp_install", return_value=(YTDLP_VERSION, "0.8.0")), \
                     patch.object(setup, "register_native_host") as register, \
                     patch.object(setup, "ensure_engine_ready", return_value={"state": "READY"}), \
-                    patch.object(setup, "_set_login_startup"), \
-                    patch.object(setup, "_stage_obsidian_migration"):
+                    patch.multiple(setup, _select_option=diarization, _set_login_startup=MagicMock(),
+                                   _stage_obsidian_migration=MagicMock()):
                 with self.assertRaisesRegex(AppError, "Model did not load"):
                     setup.install()
                 self.assertFalse(paths.auth.exists())
                 self.assertEqual(json.loads(legacy.read_text(encoding="utf-8"))["whisper"]["model"], "base")
                 self.assertEqual(setup.install(), 0)
+            diarization.assert_called_once_with("Install speaker diarization?", {"Yes": "Yes", "No": "No"}, "Yes")
             self.assertEqual(events, [("select", "base"), ("dependencies", None), ("prepare", "medium")] * 2)
             config = json.loads(paths.auth.read_text(encoding="utf-8"))
             self.assertEqual(config["version"], 2)

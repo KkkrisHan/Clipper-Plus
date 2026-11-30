@@ -46,20 +46,27 @@ def ask(label, default=""):
 
 
 def select_whisper_model(current, read_key=None):
+    options = {}
+    for item in model_options(current):
+        model = item["id"]
+        description = MODELS[model][1] if model in MODELS else "Current configured model"
+        options[model] = f"{model:<9} - {description}"
+    return _select_option("Select a Whisper model:", options, current, read_key)
+
+
+def _select_option(prompt, options, current, read_key=None):
     if read_key is None:
         import msvcrt
         if not sys.stdin.isatty():
-            raise AppError("CONSOLE_REQUIRED", "Run Setup in an interactive Windows console to select a Whisper model.")
+            raise AppError("CONSOLE_REQUIRED", "Run Setup in an interactive Windows console to select an option.")
         read_key = msvcrt.getwch
 
-    options = model_options(current)
-    selected = next(index for index, item in enumerate(options) if item["id"] == current)
+    choices = list(options)
+    selected = choices.index(current)
 
-    print("\nSelect a Whisper model:")
-    for index, item in enumerate(options):
-        model = item["id"]
-        description = MODELS[model][1] if model in MODELS else "Current configured model"
-        print(f" {'>' if index == selected else ' '} {model:<9} - {description}")
+    print(f"\n{prompt}")
+    for index, label in enumerate(options.values()):
+        print(f" {'>' if index == selected else ' '} {label}")
 
     print("Use Up/Down arrow keys to select. Press Enter to confirm.", flush=True)
 
@@ -75,12 +82,9 @@ def select_whisper_model(current, read_key=None):
             key = read_key()
 
             if key == "\r":
-                offset = len(options) - selected + 1
-                sys.stdout.write(
-                    f"\033[{offset}A\r\033[1C \033[{offset}B\r"
-                )
-                print(f"Selected: {options[selected]['id']}", flush=True)
-                return options[selected]["id"]
+                sys.stdout.write(update_pointer(selected, " "))
+                print(f"Selected: {choices[selected]}", flush=True)
+                return choices[selected]
 
             if key in {"\x1b", "\x03"}:
                 raise KeyboardInterrupt
@@ -606,6 +610,8 @@ def install(extension_id_override=None):
     versions = verify_ytdlp_install(python, deno[0])
     print(f"[OK] Dependencies: yt-dlp {versions[0]}, yt-dlp-ejs {versions[1]}, Deno {deno[1]}.")
     prepare_model(python, selected_model)
+    if _select_option("Install speaker diarization?", {"Yes": "Yes", "No": "No"}, "Yes") == "Yes":
+        run([python, SETUP / "load_diarization.py", paths.root / "diarization"])
     config["whisper"]["model"] = selected_model
     config["storage"]["original_dir"] = str(paths.originals)
     with migration_lock(paths):
