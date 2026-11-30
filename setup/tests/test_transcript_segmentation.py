@@ -158,6 +158,30 @@ class TranscriptSegmentationTests(unittest.TestCase):
                     (0, before), (19, f"{opening}hello!{closing}"),
                 ])
 
+    def test_source_quote_does_not_join_across_a_long_silence(self):
+        source = [{"start": 0, "end": 2, "text": "She said “"},
+                  {"start": 902, "end": 903, "text": "Hello”."}]
+        self.assertEqual(segment_transcript(source), source)
+
+    def test_closing_quote_at_source_edge_stays_with_its_sentence(self):
+        source = [
+            {"start": 0, "end": 19.9, "text": "“Hello!", "words": words([(0, 19.9, "“Hello!")])},
+            {"start": 19.9, "end": 25, "text": "” Goodbye.", "words": words([
+                (19.9, 20, "”"), (20, 25, " Goodbye."),
+            ])},
+        ]
+        self.assertEqual(segment_transcript(source), [
+            {"start": 0, "end": 20, "text": "“Hello!”"},
+            {"start": 20, "end": 25, "text": "Goodbye."},
+        ])
+
+    def test_word_pieces_without_space_or_pause_at_source_seam_stay_together(self):
+        source = [
+            {"start": 0, "end": 13, "text": "inter", "words": words([(0, 13, " inter")])},
+            {"start": 13, "end": 23, "text": "national", "words": words([(13, 23, "national")])},
+        ]
+        self.assertEqual(segment_transcript(source), [{"start": 0, "end": 23, "text": "international"}])
+
     def test_explicit_cross_segment_spacing_is_preserved(self):
         source = [
             {"start": 0, "end": 1, "text": "Hello", "words": words([(0, 1, "Hello")])},

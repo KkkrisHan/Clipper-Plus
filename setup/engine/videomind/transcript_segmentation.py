@@ -19,6 +19,7 @@ _LATIN_CHARACTER = r"A-Za-z0-9\u00c0-\u024f\u0300-\u036f\u1e00-\u1eff"
 _LATIN_TOKEN = re.compile(
     rf"\d{{1,3}}(?:,\d{{3}})+(?:\.\d+)?"
     rf"|[{_LATIN_CHARACTER}]+(?:['’._\u00ad\u2010\u2011-][{_LATIN_CHARACTER}]+)*")
+_LATIN_SEAM = re.compile(rf"[{_LATIN_CHARACTER}]{{2}}")
 _MAX_CHARACTERS = 240
 
 
@@ -121,30 +122,46 @@ def segment_transcript(segments: list[dict], *, weak_pause: float = 0.25,
     """Prefer sentence endings and word gaps, then use the nearest safe timed boundary."""
     pieces = []
     ends_open = False
+    previous_aligned = False
     for segment in segments:
         text = str(segment.get("text", ""))
         trimmed = text.rstrip()
         if not trimmed:
             continue
         speaker = segment.get("speaker") or None
-        aligned = _word_pieces(text, segment.get("words") or [], speaker)
-        if not aligned:
+        words = segment.get("words") or []
+        aligned = _word_pieces(text, words, speaker)
+        has_word_times = bool(aligned)
+        if not has_word_times:
             start, end = segment.get("start"), segment.get("end")
             if start is None and end is None:
                 raise ValueError("A transcript segment needs a source timestamp.")
             start = float(start if start is not None else end)
             end = float(end) if end is not None else start
             aligned = [_Piece(start, end, text, speaker)]
-        if ends_open and pieces[-1].speaker == speaker:
-            # A standalone opening quote can be the last timed token of a source segment.
-            opener = pieces.pop()
-            first = aligned[0]
-            first.start = opener.start
-            first.end = max(opener.end, first.end)
-            first.text = opener.text + first.text
         aligned[-1].source_end = True
+        if pieces and pieces[-1].speaker == speaker:
+            previous = pieces[-1]
+            first = aligned[0]
+            combined_end = max(previous.end, first.end)
+            close_enough = (first.start - previous.end < strong_pause
+                            and combined_end - previous.start <= soft_max_seconds)
+            first_text = first.text.strip()
+            closing = (all(char in _ATTACHED_PUNCTUATION for char in first_text)
+                       and not _opens_phrase(first_text, 0))
+            # Whisper can split a word at a source seam. Its leading spaces and
+            # a directly adjacent word time distinguish the usual word boundary.
+            continuation = (previous_aligned and has_word_times and first.start == previous.end
+                            and _LATIN_SEAM.fullmatch(previous.text[-1] + first.text[0])
+                            and str(words[0].get("text", ""))[:1].isalnum())
+            if (close_enough and (ends_open or closing)) or continuation:
+                previous.end = combined_end
+                previous.text += first.text
+                previous.source_end = first.source_end
+                del aligned[0]
         pieces.extend(aligned)
         ends_open = _opens_phrase(trimmed, len(trimmed) - 1)
+        previous_aligned = has_word_times
 
     result = []
     left = 0
