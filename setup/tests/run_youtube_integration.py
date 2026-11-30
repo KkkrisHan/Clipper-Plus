@@ -10,10 +10,9 @@ import threading
 import av
 from faster_whisper.audio import decode_audio
 
-from videomind.downloader import classify_download_error
-from videomind.transcription import (
-    _download_worker, _run_child, _safe_diagnostic, _validate_url, transcribe_video,
-)
+from videomind.downloader import _download_worker, _validate_url, classify_download_error
+from videomind.errors import _safe_diagnostic
+from videomind.workflow import _run_child, process_video
 
 VIDEO_URL = "https://www.youtube.com/watch?v=jNQXAC9IVRw"
 
@@ -40,9 +39,9 @@ def probe_decode(url, service_config):
 
 def probe_transcription(url, service_config):
     with tempfile.TemporaryDirectory(prefix="videomind-full-pipeline-") as directory:
-        result = transcribe_video(url, {}, {"model": "base", "device": "cpu", "compute_type": "int8"},
-                                  lambda *args: None, threading.Event(), temp_root=directory,
-                                  service_config=service_config)
+        result = process_video(url, {}, {"model": "base", "device": "cpu", "compute_type": "int8"},
+                               lambda *args: None, threading.Event(), temp_root=directory,
+                               service_config=service_config)
         if not result.get("segments") or not result.get("markdown", "").strip():
             raise SystemExit("FAIL: the complete VideoMind pipeline returned no transcript.")
         print(f"Transcript segments: {len(result['segments'])}; Markdown characters: {len(result['markdown'])}.")

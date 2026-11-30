@@ -15,7 +15,7 @@ import wave
 from unittest.mock import Mock, patch
 
 from videomind.errors import AppError
-from videomind import transcription as module
+from videomind import downloader, errors, get_result, transcription, workflow
 
 
 def write_pcm(path):
@@ -52,33 +52,33 @@ class UrlTests(unittest.TestCase):
         for url in ("file:///C:/secret", "https://localhost/video", "http://example.local/v",
                     "http://user:password@example.com/video", "http://example.com:22/v", "invalid"):
             with self.subTest(url=url), self.assertRaises(AppError) as caught:
-                module._validate_url(url)
+                downloader._validate_url(url)
             self.assertEqual(caught.exception.code, "INVALID_URL")
 
     def test_rejects_private_and_mixed_dns_answers(self):
         for address in ("127.0.0.1", "10.0.0.5", "169.254.169.254", "::1", "192.168.1.2"):
             answers = PUBLIC + [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, 443))]
             with patch.object(socket, "getaddrinfo", return_value=answers), self.assertRaises(AppError):
-                module._validate_url("https://public.example/video")
+                downloader._validate_url("https://public.example/video")
 
     def test_public_url_and_dns_failure(self):
         with patch.object(socket, "getaddrinfo", return_value=PUBLIC):
-            self.assertEqual(module._validate_url("https://example.com/watch?v=1"), "https://example.com/watch?v=1")
+            self.assertEqual(downloader._validate_url("https://example.com/watch?v=1"), "https://example.com/watch?v=1")
         with patch.object(socket, "getaddrinfo", side_effect=socket.gaierror()), self.assertRaises(AppError) as caught:
-            module._validate_url("https://example.com/video")
+            downloader._validate_url("https://example.com/video")
         self.assertEqual(caught.exception.code, "NETWORK_ERROR")
 
 
 class MarkdownTests(unittest.TestCase):
     def test_merge_preserves_nonempty_upstream_metadata(self):
-        result = module._merge_metadata({"title": "Upstream", "author": "", "description": None},
+        result = get_result._merge_metadata({"title": "Upstream", "author": "", "description": None},
                                         {"title": "Downloader", "author": "Channel", "description": "Video description"}, "https://example.com/v")
         self.assertEqual(result["title"], "Upstream")
         self.assertEqual(result["author"], "Channel")
         self.assertEqual(result["description"], "Video description")
 
     def test_formatter_handles_yaml_characters_and_timestamps(self):
-        markdown = module.format_markdown({"title": "A: \"quoted\"\nTitle", "url": "https://example.com/v", "author": "A\nB", "markdown": "Upstream content"},
+        markdown = get_result.format_markdown({"title": "A: \"quoted\"\nTitle", "url": "https://example.com/v", "author": "A\nB", "markdown": "Upstream content"},
                                           [{"start": 3661.9, "text": "Source words", "speaker": "Alice"}, {"start": 0, "text": "Unlabelled"}])
         self.assertIn('title: "A: \\"quoted\\" Title"', markdown)
         self.assertIn("[01:01:01] Source words", markdown)
@@ -101,8 +101,8 @@ class DiagnosticTests(unittest.TestCase):
             try:
                 raise TypeError("metadata_errors rejected; url=https://private.example/watch?token=secret Authorization: Bearer secret")
             except TypeError as exc:
-                module._log_exception("whisper_audio_transcription", exc)
-                error = module._safe_error(exc, "transcription")
+                errors._log_exception("whisper_audio_transcription", exc)
+                error = errors._safe_error(exc, "transcription")
         finally:
             logger.removeHandler(handler)
         self.assertEqual(error.code, "TRANSCRIPTION_FAILED")
@@ -113,7 +113,7 @@ class DiagnosticTests(unittest.TestCase):
         self.assertNotIn("secret", stream.getvalue())
 
     def test_safe_diagnostic_preserves_reason_but_redacts_video_url_and_secrets(self):
-        detail = module._safe_diagnostic(RuntimeError(
+        detail = errors._safe_diagnostic(RuntimeError(
             "Challenge failed https://youtube.example/watch?v=private&token=abc Authorization: Bearer xyz Cookie: session=123"))
         self.assertIn("Challenge failed", detail)
         self.assertNotIn("youtube.example", detail)
@@ -134,8 +134,8 @@ class DiagnosticTests(unittest.TestCase):
 
 class PipelineTests(unittest.TestCase):
     def setUp(self):
-        self.url = patch.object(module, "_validate_url", side_effect=lambda url: url)
-        self.which = patch.object(module.shutil, "which", return_value="ffmpeg")
+        self.url = patch.object(workflow, "_validate_url", side_effect=lambda url: url)
+        self.which = patch.object(workflow.shutil, "which", return_value="ffmpeg")
         self.url.start()
         self.which.start()
         self.addCleanup(self.url.stop)
@@ -143,7 +143,7 @@ class PipelineTests(unittest.TestCase):
 
     def test_pipeline_cleans_audio_and_produces_metadata_and_progress(self):
         def run(target, arguments, *rest, **kwargs):
-            if target == module._download_worker:
+            if target == downloader._download_worker:
                 audio = Path(arguments[1]) / "audio.webm"
                 audio.write_bytes(b"fake audio")
                 return {"audio": str(audio), "metadata": {"title": "Video", "author": "Channel"}}
@@ -154,10 +154,10 @@ class PipelineTests(unittest.TestCase):
         def recording_run(target, arguments, *rest, **kwargs):
             calls.append((target, arguments))
             return run(target, arguments, *rest, **kwargs)
-        with tempfile.TemporaryDirectory() as root, patch.object(module, "_run_child", side_effect=recording_run):
-            result = module.transcribe_video("https://example.com/v", {"title": "Upstream title", "markdown": "Original page description"}, {}, progress, threading.Event(), root, service_config=service_config)
+        with tempfile.TemporaryDirectory() as root, patch.object(workflow, "_run_child", side_effect=recording_run):
+            result = workflow.process_video("https://example.com/v", {"title": "Upstream title", "markdown": "Original page description"}, {}, progress, threading.Event(), root, service_config=service_config)
             self.assertEqual(list(Path(root).iterdir()), [])
-        self.assertEqual(calls[0][0], module._download_worker)
+        self.assertEqual(calls[0][0], downloader._download_worker)
         self.assertEqual(calls[0][1][2], service_config)
         self.assertEqual(calls[1][1][0], str(Path(calls[0][1][1]) / "audio.webm"))
         self.assertEqual(result["title"], "Upstream title")
@@ -167,31 +167,31 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(progress.call_args.args[0], "GENERATING_MARKDOWN")
 
     def test_failed_worker_cleans_temp_directory(self):
-        with tempfile.TemporaryDirectory() as root, patch.object(module, "_run_child", side_effect=AppError("DOWNLOAD_FAILED", "Failed.")):
+        with tempfile.TemporaryDirectory() as root, patch.object(workflow, "_run_child", side_effect=AppError("DOWNLOAD_FAILED", "Failed.")):
             with self.assertRaises(AppError):
-                module.transcribe_video("https://example.com/v", {}, {}, Mock(), threading.Event(), root)
+                workflow.process_video("https://example.com/v", {}, {}, Mock(), threading.Event(), root)
             self.assertEqual(list(Path(root).iterdir()), [])
 
     def test_cancelled_task_never_starts_download(self):
         event = threading.Event()
         event.set()
-        with patch.object(module, "_run_child") as run, self.assertRaises(AppError) as caught:
-            module.transcribe_video("https://example.com/v", {}, {}, Mock(), event)
+        with patch.object(workflow, "_run_child") as run, self.assertRaises(AppError) as caught:
+            workflow.process_video("https://example.com/v", {}, {}, Mock(), event)
         self.assertEqual(caught.exception.code, "CANCELLED")
         run.assert_not_called()
 
     def test_insufficient_disk_space_and_missing_ffmpeg(self):
-        with patch.object(module.shutil, "disk_usage", return_value=types.SimpleNamespace(free=1)), self.assertRaises(AppError) as caught:
-            module.transcribe_video("https://example.com/v", {}, {}, Mock(), threading.Event())
+        with patch.object(workflow.shutil, "disk_usage", return_value=types.SimpleNamespace(free=1)), self.assertRaises(AppError) as caught:
+            workflow.process_video("https://example.com/v", {}, {}, Mock(), threading.Event())
         self.assertEqual(caught.exception.code, "INSUFFICIENT_DISK_SPACE")
-        with patch.object(module.shutil, "which", return_value=None), self.assertRaises(AppError) as caught:
-            module.transcribe_video("https://example.com/v", {}, {}, Mock(), threading.Event())
+        with patch.object(workflow.shutil, "which", return_value=None), self.assertRaises(AppError) as caught:
+            workflow.process_video("https://example.com/v", {}, {}, Mock(), threading.Event())
         self.assertEqual(caught.exception.code, "FFMPEG_UNAVAILABLE")
 
     def test_no_speech_is_explicit_and_cleans_audio(self):
-        with tempfile.TemporaryDirectory() as root, patch.object(module, "_run_child", side_effect=[{"audio": "fake.mp3", "metadata": {}}, []]):
+        with tempfile.TemporaryDirectory() as root, patch.object(workflow, "_run_child", side_effect=[{"audio": "fake.mp3", "metadata": {}}, []]):
             with self.assertRaises(AppError) as caught:
-                module.transcribe_video("https://example.com/v", {}, {}, Mock(), threading.Event(), root)
+                workflow.process_video("https://example.com/v", {}, {}, Mock(), threading.Event(), root)
             self.assertEqual(caught.exception.code, "NO_SPEECH_DETECTED")
             self.assertEqual(list(Path(root).iterdir()), [])
 
@@ -209,7 +209,7 @@ class PipelineTests(unittest.TestCase):
                 pipeline.transcribe.return_value = (iter(upstream), types.SimpleNamespace(duration=4))
                 connection = Mock()
                 with patch.dict("sys.modules", {"faster_whisper": library}):
-                    segments = module._whisper_worker("audio.webm", {"model": "small", "language": configured},
+                    segments = transcription._whisper_worker("audio.webm", {"model": "small", "language": configured},
                                                       connection)
                 library.WhisperModel.assert_called_once_with("small", device="cpu", compute_type="int8",
                                                              cpu_threads=8)
@@ -230,12 +230,12 @@ class PipelineTests(unittest.TestCase):
         library.BatchedInferencePipeline.return_value.transcribe.return_value = (
             fail(), types.SimpleNamespace(duration=60))
         with patch.dict("sys.modules", {"faster_whisper": library}), self.assertRaises(AppError) as caught:
-            module._whisper_worker("audio.m4a", {}, Mock())
+            transcription._whisper_worker("audio.m4a", {}, Mock())
         self.assertEqual(caught.exception.code, "TRANSCRIPTION_FAILED")
         self.assertNotIn("private inference detail", str(caught.exception))
 
     def test_video_markdown_keeps_unicode_and_special_symbols(self):
-        markdown = module.format_markdown({"title": "中文 日本語 🌏", "url": "https://example.com/v",
+        markdown = get_result.format_markdown({"title": "中文 日本語 🌏", "url": "https://example.com/v",
                                            "description": "引号 ' 和符号 & < >"},
                                           [{"start": 1, "end": 2, "text": "你好 / Hello / こんにちは 🎬"}])
         self.assertIn("中文 日本語 🌏", markdown)
@@ -247,7 +247,7 @@ class PipelineTests(unittest.TestCase):
         library.WhisperModel.side_effect = RuntimeError("secret download error")
         with patch.dict("sys.modules", {"faster_whisper": library}):
             with self.assertRaises(AppError) as caught:
-                module._whisper_worker("audio.mp3", {}, Mock())
+                transcription._whisper_worker("audio.mp3", {}, Mock())
         self.assertEqual(caught.exception.code, "WHISPER_MODEL_FAILED")
         self.assertNotIn("secret", str(caught.exception))
 
@@ -258,7 +258,7 @@ class PipelineTests(unittest.TestCase):
                     factory.call_args.args[0]["post_hooks"][0](str(path))
                 return {"title": "Downloaded"}
             factory.return_value.__enter__.return_value.extract_info.side_effect = extract
-            result = module._download_worker("https://example.com/v", root, {}, Mock())
+            result = downloader._download_worker("https://example.com/v", root, {}, Mock())
         return result, factory.call_args.args[0]
 
     def test_download_uses_final_hook_path_without_transcoding(self):
@@ -289,14 +289,14 @@ class PipelineTests(unittest.TestCase):
 
 class SpawnTests(unittest.TestCase):
     def test_worker_signatures_put_ipc_connection_after_worker_arguments(self):
-        self.assertEqual(list(inspect.signature(module._download_worker).parameters),
+        self.assertEqual(list(inspect.signature(downloader._download_worker).parameters),
                          ["url", "directory", "service_config", "connection"])
-        self.assertEqual(list(inspect.signature(module._whisper_worker).parameters),
+        self.assertEqual(list(inspect.signature(transcription._whisper_worker).parameters),
                          ["audio", "config", "connection"])
 
     def test_real_spawn_worker_result(self):
         progress = Mock()
-        result = module._run_child(success_worker, (), threading.Event(), progress, timeout=15)
+        result = workflow._run_child(success_worker, (), threading.Event(), progress, timeout=15)
         self.assertEqual(result["text"], "A real spawned worker.")
         progress.assert_called_once()
 
@@ -307,7 +307,7 @@ class SpawnTests(unittest.TestCase):
             event.set()
         started = time.monotonic()
         with self.assertRaises(AppError) as caught:
-            module._run_child(wait_worker, (), event, progress, timeout=15)
+            workflow._run_child(wait_worker, (), event, progress, timeout=15)
         self.assertEqual(caught.exception.code, "CANCELLED")
         self.assertLess(time.monotonic() - started, 10)
         self.assertEqual({child.pid for child in multiprocessing.active_children()}, before)
@@ -324,7 +324,7 @@ class SpawnTests(unittest.TestCase):
             event.set()
         try:
             with self.assertRaises(AppError) as caught:
-                module._run_child(descendant_worker, (), event, progress, timeout=15)
+                workflow._run_child(descendant_worker, (), event, progress, timeout=15)
             self.assertEqual(caught.exception.code, "CANCELLED")
             self.assertEqual(win32event.WaitForSingleObject(handles[0], 3000), win32event.WAIT_OBJECT_0)
         finally:

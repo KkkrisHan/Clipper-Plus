@@ -1,10 +1,11 @@
-from .config import config_path, load_config
+from .config import load_config
 from .contracts import PROTOCOL_VERSION, COMMANDS, encode_message, required_text, validate_request
 from .errors import AppError
 from .jobs import JobManager
 from .storage import save_markdown
 from .completed_store import CompletedMarkdownStore, MAX_MARKDOWN_BYTES
 from .runtime import atomic_json, runtime_paths
+from .workflow import process_video
 import logging
 import json
 from datetime import datetime, timezone
@@ -17,7 +18,7 @@ class Application:
         self.config = config
         self.cache_store = cache_store or CompletedMarkdownStore(runtime_paths().cache / "completed_markdown.json")
         self.jobs = JobManager(on_completed=lambda task_id, url, result: self.cache_store.store_task_result(url, task_id, result))
-        self.transcriber = transcriber
+        self.transcriber = transcriber or process_video
 
     def handle(self, request):
         identifier = request.get("id") if isinstance(request, dict) and isinstance(request.get("id"), str) else None
@@ -34,18 +35,14 @@ class Application:
             if command == "GET_CONFIGURATION":
                 data = {"language": "en", "protocol_version": PROTOCOL_VERSION}
             elif command == "START_TRANSCRIPTION":
-                from .transcription import transcribe_video
                 url = required_text(payload, "url", 8192)
                 metadata = payload.get("metadata", {})
                 if not isinstance(metadata, dict) or len(encode_message(metadata)) > MAX_MARKDOWN_BYTES + 100_000:
                     raise AppError("INVALID_REQUEST", "Invalid page metadata.")
-                if self.transcriber:
-                    worker = lambda progress, cancel: self.transcriber(
-                        url, metadata, config["whisper"], progress, cancel,
-                        service_config=config.get("service", {}),
-                    )
-                else:
-                    worker = lambda progress, cancel: transcribe_video(url, metadata, config["whisper"], progress, cancel, service_config=config.get("service", {}))
+                worker = lambda progress, cancel: self.transcriber(
+                    url, metadata, config["whisper"], progress, cancel,
+                    service_config=config.get("service", {}),
+                )
                 task_id = self.jobs.start("transcription", worker, source_url=url)
                 status, data = "accepted", {"task_id": task_id}
             elif command == "GET_TASK_STATUS":

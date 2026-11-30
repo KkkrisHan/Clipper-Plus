@@ -1,7 +1,7 @@
 import unittest
 
 from videomind.transcript_segmentation import segment_transcript
-from videomind.transcription import format_markdown
+from videomind.get_result import format_markdown
 
 
 def words(items):

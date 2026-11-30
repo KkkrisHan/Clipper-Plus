@@ -1,8 +1,14 @@
-"""Shared yt-dlp runtime wiring and safe download failure classification."""
+"""Original audio downloads and shared yt-dlp runtime options."""
+import datetime as dt
+import ipaddress
+import os
 from pathlib import Path
+import re
+import socket
+import stat
 from urllib.parse import urlsplit
 
-from .errors import AppError
+from .errors import AppError, _log_exception, _safe_error
 
 
 def js_runtime_options(service_config):
@@ -66,3 +72,102 @@ def safe_video_host(url):
         return (urlsplit(url).hostname or "unknown")[:253]
     except (ValueError, TypeError):
         return "unknown"
+
+
+def _validate_url(url):
+    if not isinstance(url, str) or not url or len(url) > 8192:
+        raise AppError("INVALID_URL", "Enter a valid public video URL.")
+    try:
+        parsed = urlsplit(url)
+        if (parsed.scheme not in {"http", "https"} or not parsed.hostname
+                or parsed.username is not None or parsed.password is not None
+                or parsed.port not in {None, 80, 443}):
+            raise ValueError()
+        host = parsed.hostname.rstrip(".").lower()
+        if host == "localhost" or host.endswith((".localhost", ".local", ".internal")):
+            raise ValueError()
+        addresses = socket.getaddrinfo(host, parsed.port or 443, type=socket.SOCK_STREAM)
+        if not addresses or any(not ipaddress.ip_address(item[4][0].split("%")[0]).is_global
+                                for item in addresses):
+            raise ValueError()
+    except socket.gaierror:
+        raise AppError("NETWORK_ERROR", "The video host could not be reached.", True) from None
+    except (ValueError, TypeError):
+        raise AppError("INVALID_URL", "Only public HTTP or HTTPS video URLs are allowed.") from None
+    return url
+
+
+def _normalise_metadata(info, url):
+    fields = {"title": info.get("title"), "url": info.get("webpage_url") or url,
+              "author": info.get("uploader") or info.get("channel") or info.get("creator"),
+              "channel": info.get("channel"), "description": info.get("description"),
+              "duration": info.get("duration"), "thumbnail": info.get("thumbnail"),
+              "source": info.get("extractor_key") or info.get("extractor")}
+    date = info.get("upload_date")
+    if isinstance(date, str):
+        try:
+            fields["published"] = dt.datetime.strptime(date, "%Y%m%d").date().isoformat()
+        except ValueError:
+            pass
+    return {key: value for key, value in fields.items() if value is not None and value != ""}
+
+
+def _download_worker(url, directory, service_config, connection):
+    try:
+        import av
+        import yt_dlp
+        options = yt_dlp_options(service_config)
+        task_root = Path(directory).resolve(strict=True)
+        completed_files: list[str] = []
+        last = -1
+
+        def progress(data):
+            nonlocal last
+            total = data.get("total_bytes") or data.get("total_bytes_estimate")
+            downloaded = data.get("downloaded_bytes", 0)
+            percent = int(min(100, downloaded * 100 / total)) if total else 0
+            if percent != last:
+                last = percent
+                connection.send(("progress", ("DOWNLOADING", 0.05 + 0.4 * percent / 100, "Downloading audio.")))
+
+        options.update({"format": "bestaudio/best", "outtmpl": str(task_root / "audio.%(ext)s"),
+                        "progress_hooks": [progress], "restrictfilenames": True,
+                        "post_hooks": [completed_files.append]})
+        with yt_dlp.YoutubeDL(options) as downloader:
+            info = downloader.extract_info(url, download=True)
+        audio = _downloaded_audio(task_root, completed_files)
+        try:
+            with av.open(str(audio), mode="r", metadata_errors="ignore") as media:
+                if not media.streams.audio:
+                    raise AppError("VIDEO_FORMAT_UNAVAILABLE", "The downloaded media has no audio stream.")
+        except av.error.FFmpegError:
+            raise AppError("VIDEO_FORMAT_UNAVAILABLE", "The downloaded audio is unreadable or uses an unsupported format.") from None
+        return {"audio": str(audio), "metadata": _normalise_metadata(info, url)}
+    except Exception as exc:
+        error = (_safe_error(exc, "download") if isinstance(exc, ImportError)
+                 else classify_download_error(exc, "download"))
+        _log_exception(f"yt_dlp_download:{error.code}", exc)
+        if error is exc:
+            raise
+        raise error from exc
+
+
+def _downloaded_audio(task_root: Path, completed_files: list[str]) -> Path:
+    invalid = AppError("DOWNLOAD_FAILED", "The downloader did not provide one valid completed audio file.", True)
+    if len(completed_files) != 1 or not isinstance(completed_files[0], str):
+        raise invalid
+    audio = Path(completed_files[0])
+    if audio.parent != task_root or (os.name == "nt" and ":" in audio.name):
+        raise invalid
+    suffixes = {suffix.casefold() for suffix in audio.suffixes}
+    excluded = {".part", ".ytdl", ".temp", ".tmp", ".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif"}
+    if suffixes & excluded or re.search(r"-frag\d+", audio.name, re.IGNORECASE):
+        raise invalid
+    try:
+        info = audio.lstat()
+    except (OSError, ValueError):
+        raise invalid from None
+    if (not stat.S_ISREG(info.st_mode) or info.st_size == 0 or info.st_nlink != 1
+            or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+        raise invalid
+    return audio

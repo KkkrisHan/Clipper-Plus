@@ -1,7 +1,9 @@
 import argparse
+from functools import partial
 import logging
 from logging.handlers import RotatingFileHandler
 import os
+import shutil
 import sys
 import traceback
 
@@ -11,6 +13,7 @@ from .errors import AppError
 from .ipc import security_attributes, serve
 from .engine_lifecycle import prepare_runtime_configuration
 from .runtime import ensure_runtime, runtime_paths
+from .workflow import process_video
 
 
 def main(argv=None):
@@ -53,11 +56,6 @@ def main(argv=None):
         engine_log.info("configuration_loading")
         load_config()
         engine_log.info("configuration_loaded")
-        from functools import partial
-        from pathlib import Path
-        import shutil
-        from .config import config_path
-        from .transcription import transcribe_video
         temporary_root = paths.temp
         temporary_root.mkdir(parents=True, exist_ok=True)
         # Only this engine's named task directories; the mutex excludes active work.
@@ -69,7 +67,7 @@ def main(argv=None):
         # Each new request sees reconfigured settings; active workers retain their
         # submission-time snapshot and are never interrupted by setup.
         engine_log.info("engine_initialization_complete")
-        serve(Application(transcriber=partial(transcribe_video, temp_root=temporary_root)))
+        serve(Application(transcriber=partial(process_video, temp_root=temporary_root)))
     except AppError as exc:
         engine_log.error("engine_start_failed error_code=%s", exc.code)
         parser.exit(1, f"{exc.code}: {exc.message}\n")
