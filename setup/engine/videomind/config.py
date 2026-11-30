@@ -106,7 +106,7 @@ def write_config(target, config):
             return
         except OSError as exc:
             # A Windows reader can briefly deny replacing the config file.
-            if getattr(exc, "winerror", None) != 32 or attempt == 5:
+            if getattr(exc, "winerror", None) not in {5, 32} or attempt == 5:
                 raise AppError("WHISPER_CONFIGURATION_WRITE_FAILED", "Could not save the Whisper model configuration.", True) from None
             time.sleep(.05)
 

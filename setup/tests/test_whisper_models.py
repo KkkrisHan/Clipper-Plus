@@ -14,7 +14,7 @@ from huggingface_hub.errors import LocalEntryNotFoundError
 
 from videomind import whisper_models
 from videomind.api import Application
-from videomind.config import load_config
+from videomind.config import load_config, save_whisper_model
 from videomind.errors import AppError
 from videomind.runtime import atomic_json, runtime_paths
 
@@ -198,6 +198,25 @@ class ConfigurationSwitchTests(unittest.TestCase):
             self.assertEqual(configuration["model"], "tiny")
         prepare.assert_called_once()
         self.assertEqual(write.call_count, 2)
+
+    @unittest.skipUnless(os.name == "nt", "Windows config replacement")
+    def test_real_windows_config_reader_temporarily_blocks_atomic_commit(self):
+        with self.paths.auth.open(encoding="utf-8") as reader:
+            blocked = []
+
+            def replace(target, config):
+                try:
+                    atomic_json(target, config)
+                except PermissionError as exc:
+                    blocked.append(exc.winerror)
+                    reader.close()
+                    raise
+
+            with patch("videomind.config.atomic_json", side_effect=replace):
+                save_whisper_model("tiny", "base")
+        self.assertEqual(len(blocked), 1)
+        self.assertIn(blocked[0], {5, 32})
+        self.assertEqual(load_config()["whisper"]["model"], "tiny")
 
     def test_failed_or_cancelled_switch_keeps_config_and_rejects_unknown_models(self):
         app = Application()
