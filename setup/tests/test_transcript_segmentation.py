@@ -123,6 +123,26 @@ class TranscriptSegmentationTests(unittest.TestCase):
         for token in ("2026-11", "international", "3.14", "Dr."):
             self.assertTrue(any(token in r["text"] for r in result))
 
+    def test_accented_words_and_grouped_decimals_remain_intact(self):
+        for spelling, pieces in (("café", ("caf", "é")), ("cafe\u0301", ("cafe", "\u0301")),
+                                 ("1,234.56", ("1,", "234.56"))):
+            with self.subTest(spelling=spelling):
+                result = segment_transcript([{"start": 0, "end": 18, "text": spelling, "words": words([
+                    (0, 12, pieces[0]), (12, 18, pieces[1]),
+                ])}], soft_max_seconds=15)
+                self.assertEqual(result, [{"start": 0, "end": 18, "text": spelling}])
+
+    def test_standalone_opening_quote_stays_with_the_quoted_words(self):
+        for before, opening, closing in (("She said ", '"', '"'), ("她说道", "“", "”")):
+            with self.subTest(before=before):
+                text = f"{before}{opening}hello!{closing}"
+                result = segment_transcript([{"start": 0, "end": 17, "text": text, "words": words([
+                    (0, 12, before), (12, 13, opening), (13, 16, "hello!"), (16, 17, closing),
+                ])}], soft_max_seconds=15)
+                self.assertEqual([(r["start"], r["text"]) for r in result], [
+                    (0, before.strip()), (12, f"{opening}hello!{closing}"),
+                ])
+
     def test_speaker_change_preserves_real_labels_with_word_times(self):
         result = segment_transcript([
             {"start": 0, "end": 1, "text": "Hi", "speaker": "A", "words": words([(.1, 1, "Hi")])},

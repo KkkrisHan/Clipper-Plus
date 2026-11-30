@@ -11,10 +11,13 @@ _ABBREVIATIONS = {
     "vs.", "etc.", "e.g.", "i.e.", "u.s.", "u.k.", "a.m.", "p.m.",
 }
 _CLOSERS = '”’"\'»)]}）】》」』'
+_OPENERS = "“‘«([{（【《「『"
 _SENTENCE_END = ".!?。！？…｡؟։។៕"
 _CLAUSE_END = ",;:，；：、"
 _ATTACHED_PUNCTUATION = ",.!?;:%)]}。！？、，；：…”’\"'»）】》」』"
-_LATIN_TOKEN = re.compile(r"[A-Za-z0-9]+(?:['’._-][A-Za-z0-9]+)*")
+_LATIN_CHARACTER = r"A-Za-z0-9\u00c0-\u024f\u0300-\u036f\u1e00-\u1eff"
+_LATIN_TOKEN = re.compile(
+    rf"\d{{1,3}}(?:,\d{{3}})+(?:\.\d+)?|[{_LATIN_CHARACTER}]+(?:['’._-][{_LATIN_CHARACTER}]+)*")
 _MAX_CHARACTERS = 240
 
 
@@ -41,7 +44,8 @@ def _has_sentence_end(text: str) -> bool:
 
 
 def _join_text(left: str, right: str) -> str:
-    if right[0].isspace() or left[-1].isspace() or right[0] in _ATTACHED_PUNCTUATION:
+    punctuation = right[0] in _ATTACHED_PUNCTUATION and not _opens_phrase(right, 0)
+    if right[0].isspace() or left[-1].isspace() or punctuation:
         return left + right
     if _is_cjk(left[-1]) and _is_cjk(right[0]):
         return left + right
@@ -52,6 +56,18 @@ def _is_cjk(char: str) -> bool:
     code = ord(char)
     return (0x3400 <= code <= 0x9FFF or 0xF900 <= code <= 0xFAFF
             or 0x3040 <= code <= 0x30FF or 0xAC00 <= code <= 0xD7AF)
+
+
+def _opens_phrase(text: str, index: int) -> bool:
+    char = text[index]
+    if char in _OPENERS:
+        return True
+    if char not in "\"'" or index + 1 == len(text):
+        return False
+    before = text[index - 1] if index else " "
+    after = text[index + 1]
+    return ((before.isspace() or before in _OPENERS) and not after.isspace()
+            or _is_cjk(before) and after.isalnum())
 
 
 def _word_pieces(text: str, words: list[dict], speaker: str | None) -> list[_Piece]:
@@ -86,7 +102,9 @@ def _word_pieces(text: str, words: list[dict], speaker: str | None) -> list[_Pie
             cut = len(text)
         else:
             cut = positions[consumed - 1] + 1
-            if cut in inside_token or text[positions[consumed]] in _ATTACHED_PUNCTUATION:
+            next_index = positions[consumed]
+            if (cut in inside_token or _opens_phrase(text, cut - 1)
+                    or (text[next_index] in _ATTACHED_PUNCTUATION and not _opens_phrase(text, next_index))):
                 continue
         pieces.append(_Piece(piece_start, piece_end, text[offset:cut], speaker))
         offset = cut
