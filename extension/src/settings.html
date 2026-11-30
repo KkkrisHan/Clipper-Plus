@@ -793,6 +793,20 @@
 			</div>
 		</div>
 
+		<dialog id="diarization-modal" class="modal-container" aria-labelledby="diarization-modal-title" aria-describedby="diarization-modal-description">
+			<form method="dialog" class="modal">
+				<button type="submit" value="cancel" class="diarization-modal-close" aria-label="Close">×</button>
+				<div class="modal-header">
+					<div class="modal-title" id="diarization-modal-title"></div>
+				</div>
+				<div class="modal-content" id="diarization-modal-description"></div>
+				<div class="modal-button-container">
+					<button type="submit" value="no" data-i18n="diarizationNo" autofocus>No</button>
+					<button type="submit" value="yes" class="mod-cta" data-i18n="diarizationYes">Yes</button>
+				</div>
+			</form>
+		</dialog>
+
 		<div id="import-modal" class="modal-container">
 			<div class="modal-bg"></div>
 			<div class="modal">

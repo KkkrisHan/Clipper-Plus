@@ -1,5 +1,5 @@
 import { getMessage } from '../utils/i18n';
-import { NativeError, request, type Configuration, type WhisperConfiguration } from './protocol';
+import { NativeError, request, type Configuration, type DiarizationTask, type WhisperConfiguration } from './protocol';
 
 const errors: Record<string, string> = {
  CANCELLED: 'whisperModelCancelled',
@@ -96,49 +96,122 @@ export function initializeWhisperModelSetting(): void {
 export function initializeDiarizationSetting(): void {
  const toggle = document.querySelector<HTMLInputElement>('#diarization-toggle');
  const status = document.getElementById('diarization-status');
- if (!toggle || !status) return;
+ const modal = document.querySelector<HTMLDialogElement>('#diarization-modal');
+ const title = document.getElementById('diarization-modal-title');
+ const description = document.getElementById('diarization-modal-description');
+ if (!toggle || !status || !modal || !title || !description) return;
  let configured = false;
  let busy = false;
+ let supported = false;
 
- const refresh = async () => {
+ function showConfiguration(enabled: boolean) {
+  configured = enabled;
+  toggle!.checked = enabled;
+  toggle!.closest('.checkbox-container')?.classList.toggle('is-enabled', enabled);
+ }
+
+ modal.querySelector('.diarization-modal-close')!.setAttribute('aria-label', getMessage('diarizationClose'));
+ modal.addEventListener('click', event => {
+  if (event.target === modal) modal.close();
+ });
+
+ function confirm(uninstall: boolean): Promise<string> {
+  title!.textContent = getMessage(uninstall ? 'diarizationUninstallTitle' : 'diarizationInstallTitle');
+  description!.textContent = getMessage(uninstall ? 'diarizationUninstallDescription' : 'diarizationInstallDescription');
+  modal!.querySelector('[value="no"]')!.classList.toggle('mod-cta', uninstall);
+  modal!.querySelector('[value="yes"]')!.classList.toggle('mod-cta', !uninstall);
+  modal!.returnValue = '';
+  modal!.showModal();
+  return new Promise(resolve => modal!.addEventListener('close', () => resolve(modal!.returnValue), { once: true }));
+ }
+
+ async function readConfiguration() {
+  const configuration = await request<Configuration>('GET_CONFIGURATION');
+  showConfiguration(configuration.IsDiarization === true);
+  supported = 'diarization_task' in configuration;
+  if (!supported) throw new NativeError('DIARIZATION_ENGINE_OUTDATED', getMessage('diarizationEngineOutdated'));
+  return configuration.diarization_task;
+ }
+
+ function showTaskError(task: DiarizationTask) {
+  status!.textContent = task.error!.message;
+  if (task.kind === 'uninstall' && !configured) {
+   const retry = document.createElement('button');
+   retry.type = 'button';
+   retry.textContent = getMessage('diarizationRetryUninstall');
+   retry.addEventListener('click', () => void run(async () => {
+    if (await confirm(true) === 'yes') await setDiarization(false, true);
+    else showTaskError(task);
+   }));
+   status!.append(' ', retry);
+  }
+ }
+
+ async function followTask(taskId: string, task?: DiarizationTask | null) {
+  task ??= await readConfiguration();
+  while (task?.task_id === taskId && task.state === 'QUEUED') {
+   status!.textContent = getMessage({
+    check: 'diarizationChecking', install: 'diarizationInstalling', uninstall: 'diarizationUninstalling',
+   }[task.kind]);
+   await new Promise(resolve => setTimeout(resolve, 1000));
+   task = await readConfiguration();
+  }
+  if (!task || task.task_id !== taskId) throw new NativeError('DIARIZATION_INTERRUPTED', getMessage('diarizationInterrupted'));
+  status!.textContent = '';
+  if (task.error) showTaskError(task);
+  return task.result?.needs_install === true && !configured;
+ }
+
+ async function setDiarization(enabled: boolean, maintenance = false) {
+  const result = await request<{ IsDiarization: boolean } | { task_id: string }>(
+   'SET_DIARIZATION', maintenance ? { enabled, maintenance } : { enabled },
+  );
+  if ('task_id' in result) return followTask(result.task_id);
+  showConfiguration(result.IsDiarization);
+  return false;
+ }
+
+ async function offerInstall() {
+  if (await confirm(false) === 'yes') await setDiarization(true, true);
+ }
+
+ async function run(action: () => Promise<void>) {
   if (busy) return;
-  busy = toggle.disabled = true;
+  busy = toggle!.disabled = true;
+  status!.textContent = '';
   try {
-   const configuration = await request<Configuration>('GET_CONFIGURATION');
-   configured = configuration.IsDiarization === true;
-   toggle.checked = configured;
-   toggle.closest('.checkbox-container')?.classList.toggle('is-enabled', configured);
-   status.textContent = '';
+   await action();
   } catch (error) {
-   toggle.checked = configured;
-   toggle.closest('.checkbox-container')?.classList.toggle('is-enabled', configured);
-   status.textContent = error instanceof NativeError ? error.message : getMessage('whisperModelUnavailable');
+   status!.textContent = error instanceof NativeError && error.code === 'DIARIZATION_VIDEO_BUSY'
+    ? getMessage('diarizationVideoBusy')
+    : error instanceof NativeError ? error.message : getMessage('diarizationInterrupted');
   } finally {
    busy = false;
-   toggle.disabled = false;
+   toggle!.disabled = !supported;
   }
- };
+ }
 
- toggle.addEventListener('change', async () => {
-  if (busy) return;
+ const refresh = () => run(async () => {
+  const task = await readConfiguration();
+  if (task?.state === 'QUEUED') {
+   if (await followTask(task.task_id, task)) await offerInstall();
+  } else if (task?.error) {
+   showTaskError(task);
+  }
+ });
+
+ toggle.addEventListener('change', () => {
   const requested = toggle.checked;
-  toggle.checked = configured;
-  toggle.closest('.checkbox-container')?.classList.toggle('is-enabled', configured);
-  busy = toggle.disabled = true;
-  status.textContent = '';
-  try {
-   const result = await request<{ IsDiarization: boolean }>('SET_DIARIZATION', { enabled: requested });
-   configured = result.IsDiarization === true;
-   toggle.checked = configured;
-   toggle.closest('.checkbox-container')?.classList.toggle('is-enabled', configured);
-  } catch (error) {
-   toggle.checked = configured;
-   toggle.closest('.checkbox-container')?.classList.toggle('is-enabled', configured);
-   status.textContent = error instanceof NativeError ? error.message : getMessage('whisperModelUnavailable');
-  } finally {
-   busy = false;
-   toggle.disabled = false;
-  }
+  showConfiguration(configured);
+  if (!supported || requested === configured) return;
+  void run(async () => {
+   if (requested) {
+    if (await setDiarization(true)) await offerInstall();
+   } else {
+    const choice = await confirm(true);
+    if (choice === 'yes' || choice === 'no') await setDiarization(false, choice === 'yes');
+   }
+  });
  });
  window.addEventListener('focus', () => void refresh());
  void refresh();

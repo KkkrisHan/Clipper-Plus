@@ -33,14 +33,15 @@ describe('Clipper Plus Native bridge', () => {
 		expect(nativeRequests).toHaveLength(0);
 	});
 
-	it('forwards validated native requests with a matching response ID', async () => {
+	it.each(['GET_CONFIGURATION', 'SET_DIARIZATION'])('forwards %s with a matching response ID', async (type) => {
 		const reply = vi.fn();
+		const request = { id: 'request-1', protocol_version: 2, type, payload: type === 'SET_DIARIZATION' ? { enabled: true } : {} };
 		runtimeMessage?.({ action: 'videomind', request: {
-			id: 'request-1', protocol_version: 2, type: 'GET_CONFIGURATION', payload: {},
+			...request,
 		} }, { id: 'extension-id', url: 'chrome-extension://extension-id/popup.html' }, reply);
 		await vi.waitFor(() => expect(reply).toHaveBeenCalledWith({
 			id: 'request-1', status: 'ok', data: {},
 		}));
-		expect(nativeRequests).toHaveLength(1);
+		expect(nativeRequests).toEqual([request]);
 	});
 });

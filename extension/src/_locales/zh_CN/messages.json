@@ -1133,5 +1133,47 @@
 	},
 	"speakerDiarizationDescription": {
 		"message": "识别并标记视频转录文本中的不同说话人。"
+	},
+	"diarizationInstallTitle": {
+		"message": "安装说话人分离"
+	},
+	"diarizationInstallDescription": {
+		"message": "说话人分离功能需要额外的模型和依赖。是否现在安装？"
+	},
+	"diarizationUninstallTitle": {
+		"message": "卸载说话人分离？"
+	},
+	"diarizationUninstallDescription": {
+		"message": "是否同时删除说话人分离相关模型和依赖？保留它们可以在下次开启时避免重新下载。"
+	},
+	"diarizationYes": {
+		"message": "是"
+	},
+	"diarizationNo": {
+		"message": "否"
+	},
+	"diarizationClose": {
+		"message": "关闭"
+	},
+	"diarizationChecking": {
+		"message": "正在检查说话人分离…"
+	},
+	"diarizationInstalling": {
+		"message": "正在安装说话人分离…"
+	},
+	"diarizationUninstalling": {
+		"message": "正在卸载说话人分离…"
+	},
+	"diarizationInterrupted": {
+		"message": "说话人分离操作未能完成，请重试。"
+	},
+	"diarizationVideoBusy": {
+		"message": "请等待当前视频任务结束后，再卸载说话人分离。"
+	},
+	"diarizationEngineOutdated": {
+		"message": "当前运行的 Clipper Plus 引擎需要更新，才能管理说话人分离。"
+	},
+	"diarizationRetryUninstall": {
+		"message": "重试卸载"
 	}
 }

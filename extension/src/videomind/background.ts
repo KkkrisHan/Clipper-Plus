@@ -1,10 +1,4 @@
-import { PROTOCOL_VERSION, type Command } from './protocol';
-
-const commands: Command[] = ['GET_CONFIGURATION', 'SWITCH_WHISPER_MODEL', 'START_TRANSCRIPTION',
- 'GET_TASK_STATUS', 'CANCEL_TASK', 'SAVE_ORIGINAL', 'GET_CACHED_MARKDOWN',
- 'GET_HISTORY_MARKDOWN', 'UPDATE_CACHED_MARKDOWN', 'DELETE_CACHED_MARKDOWN',
- 'GET_HISTORY', 'DELETE_HISTORY', 'CLEAR_HISTORY', 'GET_PENDING_SETTINGS_MIGRATION',
- 'COMPLETE_SETTINGS_MIGRATION'];
+import { PROTOCOL_VERSION, commands } from './protocol';
 
 function interfaceLanguage(): 'en' | 'zh-CN' | 'ja' {
  const language = chrome.i18n.getUILanguage().toLowerCase();

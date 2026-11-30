@@ -26,6 +26,7 @@ def main(argv=None):
     configured = prepare_runtime_configuration(args.config)
     os.environ["VIDEOMIND_CONFIG"] = str(configured)
     os.environ["CLIPPER_PLUS_PROJECT_ROOT"] = str(paths.project_root)
+    os.environ["CLIPPER_DIARIZATION_HF_HOME"] = os.environ.get("HF_HOME", "")
     os.environ["HF_HOME"] = str(paths.models)
     os.environ["HF_HUB_CACHE"] = str(paths.models / "hub")
     os.environ["HUGGINGFACE_HUB_CACHE"] = str(paths.models / "hub")

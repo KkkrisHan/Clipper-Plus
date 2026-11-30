@@ -110,6 +110,12 @@ class NativeLifecycleTests(unittest.TestCase):
         self.assertEqual(process.returncode, 0, error.decode("utf-8", errors="replace"))
         return read_message(io.BytesIO(output))
 
+    def test_diarization_command_reaches_engine_validation(self):
+        response = self.native_process({"id": "diarization", "type": "SET_DIARIZATION",
+                                        "payload": {"enabled": "true"}})
+        self.assertEqual(response["id"], "diarization")
+        self.assertEqual(response["error"]["code"], "INVALID_REQUEST")
+
     def test_engine_completes_after_native_bridge_exits_and_recovers_result(self):
         response = self.native_process({"id": "start", "type": "START_TRANSCRIPTION", "payload": {"url": "https://example.com/video"}})
         self.assertEqual(response["status"], "accepted", response)

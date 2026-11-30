@@ -459,7 +459,11 @@ def _active_task_state():
         try:
             response = call_engine({"id": "setup-model-switch-check", "type": "GET_CONFIGURATION",
                                     "payload": {}, "protocol_version": 2}, connect_timeout=0.2)
-            switch = response.get("data", {}).get("whisper", {}).get("switch")
+            data = response.get("data", {})
+            operation = data.get("diarization_task")
+            if isinstance(operation, dict) and operation.get("state") == "QUEUED":
+                return "DIARIZATION_OPERATION"
+            switch = data.get("whisper", {}).get("switch")
             if isinstance(switch, dict) and switch.get("state") == "QUEUED":
                 return "WHISPER_SWITCH"
         except AppError:
@@ -585,7 +589,7 @@ def install(extension_id_override=None):
     old_pythonw = python.with_name("pythonw.exe")
     active_state = _active_task_state()
     if active_state not in {None, "IDLE", "COMPLETED", "FAILED", "CANCELLED"}:
-        raise AppError("ACTIVE_TASK", "A video task or Whisper model switch is still running. Let it finish before Setup updates the background environment.")
+        raise AppError("ACTIVE_TASK", "A video, Whisper model or diarization operation is still running. Let it finish before Setup updates the background environment.")
     if old_pythonw.is_file() and (active_state is not None or login_task["exists"]):
         if login_task["exists"]:
             subprocess.run(["schtasks", "/End", "/TN", task_name()], capture_output=True, check=False)

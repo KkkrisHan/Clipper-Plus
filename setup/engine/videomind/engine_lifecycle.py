@@ -84,7 +84,6 @@ def _launch_engine(config_file: Path, paths, pythonw: Path | None = None):
     env = os.environ.copy()
     env["VIDEOMIND_CONFIG"] = str(config_file)
     env["CLIPPER_PLUS_PROJECT_ROOT"] = str(paths.project_root)
-    env["HF_HOME"] = str(paths.models)
     env["HUGGINGFACE_HUB_CACHE"] = str(paths.models / "hub")
     env["TRANSFORMERS_CACHE"] = str(paths.models / "transformers")
     env["TORCH_HOME"] = str(paths.models / "torch")

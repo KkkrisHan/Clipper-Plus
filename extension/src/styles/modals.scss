@@ -71,6 +71,46 @@
 	}
 }
 
+#diarization-modal {
+	position: fixed;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	max-width: none;
+	max-height: none;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	background: transparent;
+
+	&[open] {
+		display: flex;
+	}
+
+	&::backdrop {
+		background: rgba(0, 0, 0, 0.45);
+	}
+
+	.modal {
+		height: auto;
+	}
+
+	.modal-title {
+		padding-inline-end: 2rem;
+	}
+
+	button {
+		transition: none;
+	}
+
+	.diarization-modal-close {
+		position: absolute;
+		inset-block-start: 0.5rem;
+		inset-inline-end: 0.5rem;
+		width: auto;
+	}
+}
+
 .import-options {
 	.import-option {
 		background-color: hsla(var(--color-accent-hsl), 0.075);

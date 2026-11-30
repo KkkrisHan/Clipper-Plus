@@ -1,10 +1,11 @@
 export type Language = 'en' | 'zh-CN' | 'ja';
 export const PROTOCOL_VERSION = 2;
-export type Command = 'GET_CONFIGURATION' | 'SWITCH_WHISPER_MODEL' | 'SET_DIARIZATION' | 'START_TRANSCRIPTION' |
- 'GET_TASK_STATUS' | 'CANCEL_TASK' | 'SAVE_ORIGINAL' | 'GET_CACHED_MARKDOWN' |
- 'GET_HISTORY_MARKDOWN' | 'UPDATE_CACHED_MARKDOWN' | 'DELETE_CACHED_MARKDOWN' |
- 'GET_HISTORY' | 'DELETE_HISTORY' | 'CLEAR_HISTORY' | 'GET_PENDING_SETTINGS_MIGRATION' |
- 'COMPLETE_SETTINGS_MIGRATION';
+export const commands = ['GET_CONFIGURATION', 'SWITCH_WHISPER_MODEL', 'SET_DIARIZATION', 'START_TRANSCRIPTION',
+ 'GET_TASK_STATUS', 'CANCEL_TASK', 'SAVE_ORIGINAL', 'GET_CACHED_MARKDOWN',
+ 'GET_HISTORY_MARKDOWN', 'UPDATE_CACHED_MARKDOWN', 'DELETE_CACHED_MARKDOWN',
+ 'GET_HISTORY', 'DELETE_HISTORY', 'CLEAR_HISTORY', 'GET_PENDING_SETTINGS_MIGRATION',
+ 'COMPLETE_SETTINGS_MIGRATION'] as const;
+export type Command = typeof commands[number];
 export interface SafeError { code: string; message: string; retryable: boolean }
 export interface Response<T> { id: string; status: 'ok' | 'accepted' | 'error'; data?: T; error?: SafeError }
 export interface WhisperConfiguration {
@@ -12,7 +13,17 @@ export interface WhisperConfiguration {
  options: { id: string; name: string }[];
  switch: { task_id: string; state: string; error: SafeError | null } | null;
 }
-export interface Configuration { language: Language; protocol_version: number; whisper?: WhisperConfiguration; IsDiarization?: boolean }
+export interface DiarizationTask {
+ task_id: string;
+ kind: 'check' | 'install' | 'uninstall';
+ state: string;
+ error: SafeError | null;
+ result: { needs_install: true } | null;
+}
+export interface Configuration {
+ language: Language; protocol_version: number; whisper?: WhisperConfiguration; IsDiarization?: boolean;
+ diarization_task?: DiarizationTask | null;
+}
 export interface Result { markdown: string; title: string; original_markdown?: string; metadata?: Record<string, unknown> }
 export interface Task {
 	task_id: string; kind: 'transcription'; source_url: string; state: string; progress: number;

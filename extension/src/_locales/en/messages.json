@@ -1133,5 +1133,47 @@
 	},
 	"speakerDiarizationDescription": {
 		"message": "Identify and label different speakers in video transcripts."
+	},
+	"diarizationInstallTitle": {
+		"message": "Install speaker diarization"
+	},
+	"diarizationInstallDescription": {
+		"message": "Speaker diarization requires additional models and dependencies. Would you like to install them now?"
+	},
+	"diarizationUninstallTitle": {
+		"message": "Uninstall speaker diarization?"
+	},
+	"diarizationUninstallDescription": {
+		"message": "Would you like to remove the speaker diarization models and dependencies? Keeping them allows you to enable this feature again without downloading them."
+	},
+	"diarizationYes": {
+		"message": "Yes"
+	},
+	"diarizationNo": {
+		"message": "No"
+	},
+	"diarizationClose": {
+		"message": "Close"
+	},
+	"diarizationChecking": {
+		"message": "Checking speaker diarization…"
+	},
+	"diarizationInstalling": {
+		"message": "Installing speaker diarization…"
+	},
+	"diarizationUninstalling": {
+		"message": "Uninstalling speaker diarization…"
+	},
+	"diarizationInterrupted": {
+		"message": "The speaker diarization operation could not be completed. Try again."
+	},
+	"diarizationVideoBusy": {
+		"message": "Wait for the current video task to finish before uninstalling speaker diarization."
+	},
+	"diarizationEngineOutdated": {
+		"message": "The running Clipper Plus engine must be updated before managing speaker diarization."
+	},
+	"diarizationRetryUninstall": {
+		"message": "Retry uninstall"
 	}
 }

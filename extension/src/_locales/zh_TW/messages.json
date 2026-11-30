@@ -1094,5 +1094,47 @@
 	},
 	"version": {
 		"message": "版本"
+	},
+	"diarizationInstallTitle": {
+		"message": "安裝說話者分離"
+	},
+	"diarizationInstallDescription": {
+		"message": "說話者分離功能需要額外的模型和相依套件。是否立即安裝？"
+	},
+	"diarizationUninstallTitle": {
+		"message": "解除安裝說話者分離？"
+	},
+	"diarizationUninstallDescription": {
+		"message": "是否同時刪除說話者分離的模型和相依套件？保留它們可避免下次啟用時重新下載。"
+	},
+	"diarizationYes": {
+		"message": "是"
+	},
+	"diarizationNo": {
+		"message": "否"
+	},
+	"diarizationClose": {
+		"message": "關閉"
+	},
+	"diarizationChecking": {
+		"message": "正在檢查說話者分離…"
+	},
+	"diarizationInstalling": {
+		"message": "正在安裝說話者分離…"
+	},
+	"diarizationUninstalling": {
+		"message": "正在解除安裝說話者分離…"
+	},
+	"diarizationInterrupted": {
+		"message": "無法完成說話者分離操作，請重試。"
+	},
+	"diarizationVideoBusy": {
+		"message": "請等目前的影片工作完成，再解除安裝說話者分離。"
+	},
+	"diarizationEngineOutdated": {
+		"message": "目前執行的 Clipper Plus 引擎需要更新，才能管理說話者分離。"
+	},
+	"diarizationRetryUninstall": {
+		"message": "重試解除安裝"
 	}
 }

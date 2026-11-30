@@ -3,11 +3,13 @@ import logging
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from threading import Lock
 
 from .config import load_config, save_whisper_model, save_diarization
 from .contracts import PROTOCOL_VERSION, COMMANDS, encode_message, required_text, validate_request
+from .diarization_setup import run_diarization_setup
 from .errors import AppError
-from .jobs import JobManager
+from .jobs import JobManager, TERMINAL
 from .storage import save_markdown
 from .completed_store import CompletedMarkdownStore, MAX_MARKDOWN_BYTES
 from .runtime import atomic_json, runtime_paths
@@ -23,12 +25,47 @@ class Application:
         self.cache_store = cache_store or CompletedMarkdownStore(runtime_paths().cache / "completed_markdown.json")
         self.jobs = JobManager(on_completed=lambda task_id, url, result: self.cache_store.store_task_result(url, task_id, result))
         self.model_jobs = JobManager()
+        self.diarization_jobs = JobManager()
+        self._diarization_lock = Lock()
         self.transcriber = transcriber or process_video
 
     def _switch_model(self, model, previous):
         python = Path(sys.executable).with_name("python.exe")
         prepare_model(python, model, confirm_download=True)
         save_whisper_model(model, previous)
+
+    def _set_diarization(self, payload):
+        enabled, maintenance = payload.get("enabled"), payload.get("maintenance", False)
+        if type(enabled) is not bool or type(maintenance) is not bool:
+            raise AppError("INVALID_REQUEST", "Invalid diarization setting.")
+        with self._diarization_lock:
+            task = self.diarization_jobs.status()
+            if task and task["state"] not in TERMINAL:
+                raise AppError("DIARIZATION_BUSY", "A speaker diarization operation is already running.", True)
+            if not enabled:
+                active_video = self.jobs.status() if maintenance else None
+                if active_video and active_video["state"] not in TERMINAL:
+                    raise AppError("DIARIZATION_VIDEO_BUSY", "Wait for the current video task to finish before uninstalling speaker diarization.", True)
+                save_diarization(False)
+                if not maintenance:
+                    return "ok", {"IsDiarization": False}
+                operation = "uninstall"
+            else:
+                config = self.config if self.config is not None else load_config()
+                if config.get("IsDiarization", False):
+                    return "ok", {"IsDiarization": True}
+                operation = "install" if maintenance else "check"
+
+            def worker(_progress, _cancel):
+                ready = run_diarization_setup(operation)
+                if operation == "check" and not ready:
+                    return {"needs_install": True}
+                if enabled:
+                    save_diarization(True)
+                return None
+
+            task_id = self.diarization_jobs.start(operation, worker)
+            return "accepted", {"task_id": task_id}
 
     def handle(self, request):
         identifier = request.get("id") if isinstance(request, dict) and isinstance(request.get("id"), str) else None
@@ -41,6 +78,7 @@ class Application:
         try:
             command, payload = validate_request(request)
             model_switch = self.model_jobs.status() if command == "GET_CONFIGURATION" else None
+            diarization_task = self.diarization_jobs.status() if command == "GET_CONFIGURATION" else None
             config = self.config if self.config is not None else load_config()
             status, data = "ok", {}
             if command == "GET_CONFIGURATION":
@@ -50,12 +88,12 @@ class Application:
                 data = {"language": "en", "protocol_version": PROTOCOL_VERSION,
                         "whisper": {"model": model, "options": model_options(model), "switch": model_switch}}
                 data["IsDiarization"] = config.get("IsDiarization", False)
+                data["diarization_task"] = (
+                    {key: diarization_task[key] for key in ("task_id", "state", "kind", "error", "result")}
+                    if diarization_task is not None else None
+                )
             elif command == "SET_DIARIZATION":
-                enabled = payload.get("enabled")
-                if type(enabled) is not bool:
-                    raise AppError("INVALID_REQUEST", "Invalid diarization setting.")
-                save_diarization(enabled)
-                data = {"IsDiarization": enabled}
+                status, data = self._set_diarization(payload)
             elif command == "SWITCH_WHISPER_MODEL":
                 model = required_text(payload, "model", 32)
                 if model not in MODELS:
@@ -72,7 +110,8 @@ class Application:
                     url, metadata, config["whisper"], progress, cancel,
                     service_config=config.get("service", {}),
                 )
-                task_id = self.jobs.start("transcription", worker, source_url=url)
+                with self._diarization_lock:
+                    task_id = self.jobs.start("transcription", worker, source_url=url)
                 status, data = "accepted", {"task_id": task_id}
             elif command == "GET_TASK_STATUS":
                 task_id = payload.get("task_id")

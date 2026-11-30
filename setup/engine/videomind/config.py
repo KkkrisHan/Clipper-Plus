@@ -128,7 +128,12 @@ def save_diarization(enabled):
     with migration_lock(runtime_paths()):
         config = load_config(target)
         config["IsDiarization"] = enabled
-        write_config(target, config)
+        try:
+            write_config(target, config)
+        except AppError as error:
+            if error.code != "WHISPER_CONFIGURATION_WRITE_FAILED":
+                raise
+            raise AppError("DIARIZATION_CONFIGURATION_WRITE_FAILED", "Could not save the speaker diarization setting.", True) from None
 
 
 def load_config(path=None):

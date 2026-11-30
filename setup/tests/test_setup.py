@@ -134,6 +134,12 @@ class WhisperMenuTests(unittest.TestCase):
         with patch.object(setup, "call_engine", side_effect=responses):
             self.assertEqual(setup._active_task_state(), "WHISPER_SWITCH")
 
+    def test_setup_identifies_running_diarization_operation(self):
+        responses = [{"status": "ok", "data": {"task": None}},
+                     {"status": "ok", "data": {"diarization_task": {"kind": "install", "state": "QUEUED"}}}]
+        with patch.object(setup, "call_engine", side_effect=responses):
+            self.assertEqual(setup._active_task_state(), "DIARIZATION_OPERATION")
+
     def test_fresh_default_and_arrow_navigation(self):
         keys = iter(("\xe0", "P", "\x00", "H", "\xe0", "H", "\r"))
         output = io.StringIO()
