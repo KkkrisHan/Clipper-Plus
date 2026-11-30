@@ -164,7 +164,7 @@ class TranscriptSegmentationTests(unittest.TestCase):
         self.assertEqual(segment_transcript(source), source)
 
     def test_closing_quote_at_source_edge_stays_with_its_sentence(self):
-        for opening, closing in (("“", "”"), ('"', '"')):
+        for opening, closing in (("“", "”"), ('"', '"'), ("'", "'")):
             for following in (" Goodbye.", "Goodbye."):
                 with self.subTest(closing=closing, following=following):
                     source = [
@@ -179,12 +179,26 @@ class TranscriptSegmentationTests(unittest.TestCase):
                         {"start": 20, "end": 25, "text": "Goodbye."},
                     ])
 
-    def test_word_pieces_without_space_or_pause_at_source_seam_stay_together(self):
+    def test_short_closing_quote_can_extend_an_indivisible_timed_piece_past_cap(self):
         source = [
-            {"start": 0, "end": 13, "text": "inter", "words": words([(0, 13, " inter")])},
-            {"start": 13, "end": 23, "text": "national", "words": words([(13, 23, "national")])},
+            {"start": 0, "end": 20, "text": "'It's a quote!",
+             "words": words([(0, 20, "'It's a quote!")])},
+            {"start": 20, "end": 20.1, "text": "'", "words": words([(20, 20.1, "'")])},
         ]
-        self.assertEqual(segment_transcript(source), [{"start": 0, "end": 23, "text": "international"}])
+        self.assertEqual(segment_transcript(source), [
+            {"start": 0, "end": 20.1, "text": "'It's a quote!'"},
+        ])
+
+    def test_word_pieces_without_space_or_pause_at_source_seam_stay_together(self):
+        for tokens in ((" inter", "na", "tional"), (" well-", "known"),
+                       (" 3.", "14"), (" U.", "S.")):
+            with self.subTest(tokens=tokens):
+                source = [{"start": i * 11, "end": (i + 1) * 11, "text": piece.strip(),
+                           "words": words([(i * 11, (i + 1) * 11, piece)])}
+                          for i, piece in enumerate(tokens)]
+                self.assertEqual(segment_transcript(source), [
+                    {"start": 0, "end": len(tokens) * 11, "text": "".join(tokens).strip()},
+                ])
 
     def test_adjacent_trimmed_words_keep_spaces_and_the_duration_cap(self):
         tokens = ("hello", "world") * 451 + ("hello",)

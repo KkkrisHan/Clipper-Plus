@@ -20,6 +20,7 @@ _LATIN_TOKEN = re.compile(
     rf"\d{{1,3}}(?:,\d{{3}})+(?:\.\d+)?"
     rf"|[{_LATIN_CHARACTER}]+(?:['’._\u00ad\u2010\u2011-][{_LATIN_CHARACTER}]+)*")
 _LATIN_SEAM = re.compile(rf"[{_LATIN_CHARACTER}]{{2}}")
+_QUOTE_OR_BRACKET = re.compile(rf'[{re.escape(_OPENERS)}"\']')
 _MAX_CHARACTERS = 240
 
 
@@ -60,11 +61,11 @@ def _is_cjk(char: str) -> bool:
             or 0x3040 <= code <= 0x30FF or 0xAC00 <= code <= 0xD7AF)
 
 
-def _opens_phrase(text: str, index: int, double_quote_open: bool = False) -> bool:
+def _opens_phrase(text: str, index: int) -> bool:
     char = text[index]
     if char in _OPENERS:
         return True
-    if char not in "\"'" or (char == '"' and (text.count(char, 0, index) + double_quote_open) % 2):
+    if char not in "\"'":
         return False
     before = text[index - 1] if index else " "
     after = text[index + 1:index + 2]
@@ -74,8 +75,24 @@ def _opens_phrase(text: str, index: int, double_quote_open: bool = False) -> boo
             or (_is_cjk(before) and after.isalnum()))
 
 
+def _opening_positions(text: str, open_quotes: set[str]) -> set[int]:
+    openings = set()
+    for match in _QUOTE_OR_BRACKET.finditer(text):
+        index, char = match.start(), match[0]
+        if char in _OPENERS:
+            openings.add(index)
+        elif char == "'" and index and _LATIN_SEAM.fullmatch(text[index - 1] + text[index + 1:index + 2]):
+            continue
+        elif char in open_quotes:
+            open_quotes.remove(char)
+        elif _opens_phrase(text, index) or index - 1 in openings:
+            openings.add(index)
+            open_quotes.add(char)
+    return openings
+
+
 def _word_pieces(text: str, words: list[dict], speaker: str | None,
-                 double_quote_open: bool) -> list[_Piece]:
+                 openings: set[int]) -> list[_Piece]:
     tokens = []
     for word in words:
         spelling = "".join(str(word.get("text", "")).split())
@@ -108,9 +125,8 @@ def _word_pieces(text: str, words: list[dict], speaker: str | None,
         else:
             cut = positions[consumed - 1] + 1
             next_index = positions[consumed]
-            if (cut in inside_token or _opens_phrase(text, cut - 1, double_quote_open)
-                    or (text[next_index] in _ATTACHED_PUNCTUATION
-                        and not _opens_phrase(text, next_index, double_quote_open))):
+            if (cut in inside_token or cut - 1 in openings
+                    or (text[next_index] in _ATTACHED_PUNCTUATION and next_index not in openings)):
                 continue
         pieces.append(_Piece(piece_start, piece_end, text[offset:cut], speaker))
         offset = cut
@@ -124,8 +140,8 @@ def segment_transcript(segments: list[dict], *, weak_pause: float = 0.25,
     """Prefer sentence endings and word gaps, then use the nearest safe timed boundary."""
     pieces = []
     ends_open = False
-    double_quote_open = False
-    previous_word_has_leading_space = False
+    open_quotes: set[str] = set()
+    previous_word_has_space = False
     for segment in segments:
         text = str(segment.get("text", ""))
         trimmed = text.rstrip()
@@ -133,9 +149,10 @@ def segment_transcript(segments: list[dict], *, weak_pause: float = 0.25,
             continue
         speaker = segment.get("speaker") or None
         if pieces and pieces[-1].speaker != speaker:
-            double_quote_open = False
+            open_quotes.clear()
+        openings = _opening_positions(text, open_quotes)
         words = segment.get("words") or []
-        aligned = _word_pieces(text, words, speaker, double_quote_open)
+        aligned = _word_pieces(text, words, speaker, openings)
         has_word_times = bool(aligned)
         if not has_word_times:
             start, end = segment.get("start"), segment.get("end")
@@ -145,30 +162,36 @@ def segment_transcript(segments: list[dict], *, weak_pause: float = 0.25,
             end = float(end) if end is not None else start
             aligned = [_Piece(start, end, text, speaker)]
         aligned[-1].source_end = True
+        continuation = False
         if pieces and pieces[-1].speaker == speaker:
             previous = pieces[-1]
             first = aligned[0]
             combined_end = max(previous.end, first.end)
-            close_enough = (first.start - previous.end < strong_pause
-                            and combined_end - previous.start <= soft_max_seconds)
+            span = combined_end - previous.start
+            near = first.start - previous.end < strong_pause
             first_text = first.text.strip()
-            closing = (all(char in _ATTACHED_PUNCTUATION for char in first_text)
-                       and not _opens_phrase(first_text, 0, double_quote_open))
+            closing = (near and span <= soft_max_seconds + strong_pause
+                       and first.end - first.start <= strong_pause
+                       and all(char in _ATTACHED_PUNCTUATION for char in first_text)
+                       and len(first.text) - len(first.text.lstrip()) not in openings)
+            first_word = str(words[0].get("text", "")) if has_word_times else ""
             # Require evidence of Whisper's word spaces on the left, since some
-            # callers supply trimmed word strings at every source boundary.
-            continuation = (previous_word_has_leading_space and has_word_times and first.start == previous.end
-                            and _LATIN_SEAM.fullmatch(previous.text[-1] + first.text[0])
-                            and str(words[0].get("text", ""))[:1].isalnum())
-            if (close_enough and (ends_open or closing)) or continuation:
+            # callers trim every token. Bound runs of ambiguous adjacent pieces.
+            if (previous_word_has_space and first_word and not first_word[0].isspace()
+                    and first.start == previous.end and span <= 2 * soft_max_seconds):
+                seam = len(previous.text)
+                joined = previous.text + first.text
+                continuation = any(match.start() < seam < match.end()
+                                   for match in _LATIN_TOKEN.finditer(joined))
+            if (near and ends_open and span <= soft_max_seconds) or closing or continuation:
                 previous.end = combined_end
                 previous.text += first.text
                 previous.source_end = first.source_end
                 del aligned[0]
         pieces.extend(aligned)
-        ends_open = _opens_phrase(trimmed, len(trimmed) - 1, double_quote_open)
-        double_quote_open ^= bool(text.count('"') % 2)
-        previous_word_has_leading_space = (bool(aligned) and has_word_times
-                                           and str(words[-1].get("text", ""))[:1].isspace())
+        ends_open = len(trimmed) - 1 in openings
+        previous_word_has_space = (str(words[-1].get("text", ""))[:1].isspace()
+                                   if has_word_times and aligned else continuation)
 
     result = []
     left = 0
