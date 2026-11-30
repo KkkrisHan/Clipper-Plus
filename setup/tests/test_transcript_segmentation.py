@@ -163,6 +163,11 @@ class TranscriptSegmentationTests(unittest.TestCase):
                   {"start": 902, "end": 903, "text": "Hello”."}]
         self.assertEqual(segment_transcript(source), source)
 
+    def test_strong_pause_also_splits_short_fragments_without_punctuation(self):
+        source = [{"start": 0, "end": 1, "text": "one word"},
+                  {"start": 10, "end": 11, "text": "two words"}]
+        self.assertEqual(segment_transcript(source), source)
+
     def test_closing_quote_at_source_edge_stays_with_its_sentence(self):
         for opening, closing in (("“", "”"), ('"', '"'), ("'", "'")):
             for following in (" Goodbye.", "Goodbye."):
@@ -189,6 +194,19 @@ class TranscriptSegmentationTests(unittest.TestCase):
             {"start": 0, "end": 20.1, "text": "'It's a quote!'"},
         ])
 
+    def test_quote_and_following_text_in_same_timed_piece_keep_original_spacing(self):
+        for quote in ("'", '"'):
+            with self.subTest(quote=quote):
+                source = [
+                    {"start": 0, "end": 1, "text": f"We heard {quote}hello",
+                     "words": words([(0, 1, f" We heard {quote}hello")])},
+                    {"start": 1, "end": 2, "text": f"{quote}. More",
+                     "words": words([(1, 2, f"{quote}. More")])},
+                ]
+                self.assertEqual(segment_transcript(source), [
+                    {"start": 0, "end": 2, "text": f"We heard {quote}hello{quote}. More"},
+                ])
+
     def test_word_pieces_without_space_or_pause_at_source_seam_stay_together(self):
         for tokens in ((" inter", "na", "tional"), (" well-", "known"),
                        (" 3.", "14"), (" U.", "S.")):
@@ -198,6 +216,17 @@ class TranscriptSegmentationTests(unittest.TestCase):
                           for i, piece in enumerate(tokens)]
                 self.assertEqual(segment_transcript(source), [
                     {"start": 0, "end": len(tokens) * 11, "text": "".join(tokens).strip()},
+                ])
+
+    def test_small_gap_or_overlap_does_not_split_explicit_word_continuation(self):
+        for start in (0.98, 1.02):
+            with self.subTest(start=start):
+                source = [
+                    {"start": 0, "end": 1, "text": "inter", "words": words([(0, 1, " inter")])},
+                    {"start": start, "end": 2, "text": "national", "words": words([(start, 2, "national")])},
+                ]
+                self.assertEqual(segment_transcript(source), [
+                    {"start": 0, "end": 2, "text": "international"},
                 ])
 
     def test_adjacent_trimmed_words_keep_spaces_and_the_duration_cap(self):

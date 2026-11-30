@@ -22,6 +22,7 @@ _LATIN_TOKEN = re.compile(
 _LATIN_SEAM = re.compile(rf"[{_LATIN_CHARACTER}]{{2}}")
 _QUOTE_OR_BRACKET = re.compile(rf'[{re.escape(_OPENERS)}"\']')
 _MAX_CHARACTERS = 240
+_WORD_SEAM_TOLERANCE = 0.05
 
 
 @dataclass(slots=True)
@@ -31,6 +32,7 @@ class _Piece:
     text: str
     speaker: str | None
     source_end: bool = False
+    starts_with_closing_quote: bool = False
 
 
 def _has_sentence_end(text: str) -> bool:
@@ -162,23 +164,26 @@ def segment_transcript(segments: list[dict], *, weak_pause: float = 0.25,
             end = float(end) if end is not None else start
             aligned = [_Piece(start, end, text, speaker)]
         aligned[-1].source_end = True
+        first = aligned[0]
+        first_text = first.text.strip()
+        leading_opener = len(first.text) - len(first.text.lstrip()) in openings
+        first.starts_with_closing_quote = first_text[0] in "\"'" and not leading_opener
         continuation = False
         if pieces and pieces[-1].speaker == speaker:
             previous = pieces[-1]
-            first = aligned[0]
             combined_end = max(previous.end, first.end)
             span = combined_end - previous.start
-            near = first.start - previous.end < strong_pause
-            first_text = first.text.strip()
+            gap = first.start - previous.end
+            near = gap < strong_pause
             closing = (near and span <= soft_max_seconds + strong_pause
                        and first.end - first.start <= strong_pause
                        and all(char in _ATTACHED_PUNCTUATION for char in first_text)
-                       and len(first.text) - len(first.text.lstrip()) not in openings)
+                       and not leading_opener)
             first_word = str(words[0].get("text", "")) if has_word_times else ""
             # Require evidence of Whisper's word spaces on the left, since some
             # callers trim every token. Bound runs of ambiguous adjacent pieces.
             if (previous_word_has_space and first_word and not first_word[0].isspace()
-                    and first.start == previous.end and span <= 2 * soft_max_seconds):
+                    and abs(gap) <= _WORD_SEAM_TOLERANCE and span <= 2 * soft_max_seconds):
                 seam = len(previous.text)
                 joined = previous.text + first.text
                 continuation = any(match.start() < seam < match.end()
@@ -196,7 +201,6 @@ def segment_transcript(segments: list[dict], *, weak_pause: float = 0.25,
     result = []
     left = 0
     minimum = min(5, soft_max_seconds / 2)
-    minimum_before_pause = min(2, minimum)
     while left < len(pieces):
         first = pieces[left]
         right = preferred = left
@@ -211,7 +215,7 @@ def segment_transcript(segments: list[dict], *, weak_pause: float = 0.25,
             sentence = (tail in _SENTENCE_END or tail in _CLOSERS) and _has_sentence_end(current.text)
             if (current.speaker != following.speaker
                     or (sentence and elapsed >= minimum)
-                    or (gap >= strong_pause and (sentence or elapsed >= minimum_before_pause))):
+                    or gap >= strong_pause):
                 break
 
             if elapsed >= soft_max_seconds / 2 or size >= _MAX_CHARACTERS / 2:
@@ -235,7 +239,7 @@ def segment_transcript(segments: list[dict], *, weak_pause: float = 0.25,
         text = [first.text]
         for current, following in zip(paragraph, paragraph[1:]):
             piece_text = following.text
-            if current.source_end:
+            if current.source_end and not following.starts_with_closing_quote:
                 piece_text = _join_text(current.text[-1], piece_text)[1:]
             text.append(piece_text)
         item = {"start": first.start, "end": end, "text": "".join(text).strip()}
