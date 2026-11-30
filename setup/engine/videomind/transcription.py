@@ -2,14 +2,14 @@
 import math
 
 from .errors import AppError, _log_exception, _safe_error
+from .whisper_models import DEFAULT_MODEL, load_model
 
 
 def _whisper_worker(audio, config, connection):
     try:
         from av.error import FFmpegError
-        from faster_whisper import BatchedInferencePipeline, WhisperModel
-        model = WhisperModel(config.get("model", "base"), device="cpu", compute_type="int8",
-                             cpu_threads=8)
+        from faster_whisper import BatchedInferencePipeline
+        model = load_model(config.get("model", DEFAULT_MODEL))
         pipeline = BatchedInferencePipeline(model)
     except Exception as exc:
         _log_exception("whisper_model_load", exc)

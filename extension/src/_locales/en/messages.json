@@ -1094,5 +1094,38 @@
 	},
 	"version": {
 		"message": "Version"
+	},
+	"whisperModel": {
+		"message": "Whisper Model"
+	},
+	"whisperModelLoading": {
+		"message": "Reading the current Whisper model…"
+	},
+	"whisperModelPreparing": {
+		"message": "Preparing the Whisper model. If PowerShell opens, confirm the download there."
+	},
+	"whisperModelUnavailable": {
+		"message": "Could not read the Whisper model settings. Check that the local engine is available and up to date."
+	},
+	"whisperModelInterrupted": {
+		"message": "Model preparation was interrupted. Check the current model and try again."
+	},
+	"whisperModelCancelled": {
+		"message": "Download cancelled."
+	},
+	"whisperModelDownloadFailed": {
+		"message": "Could not download the Whisper model. Check your network and available disk space."
+	},
+	"whisperModelLoadFailed": {
+		"message": "Could not load the Whisper model. Check the model files and available memory."
+	},
+	"whisperModelSaveFailed": {
+		"message": "Could not save the Whisper model settings."
+	},
+	"whisperModelChanged": {
+		"message": "The active model changed. Please choose a model again."
+	},
+	"whisperModelBusy": {
+		"message": "A Whisper model is already being prepared."
 	}
 }

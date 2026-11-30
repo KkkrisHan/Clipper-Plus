@@ -14,6 +14,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 from videomind.config import legacy_config_path
+from videomind.errors import AppError
 from environment import (YTDLP_VERSION, inspect_python_dependencies, install_requirements,
                          ytdlp_version_key)
 
@@ -122,6 +123,27 @@ class ExtensionIdSelectionTests(unittest.TestCase):
         ask.assert_not_called()
 
 
+class WhisperMenuTests(unittest.TestCase):
+    def test_fresh_default_and_arrow_navigation(self):
+        keys = iter(("\xe0", "P", "\x00", "H", "\xe0", "H", "\r"))
+        output = io.StringIO()
+        with patch("sys.stdout", output):
+            self.assertEqual(setup.select_whisper_model(setup.DEFAULT_MODEL, lambda: next(keys)), "base")
+        display = output.getvalue()
+        self.assertLess(display.index("> small"), display.index("> medium"))
+        self.assertIn("> base", display)
+
+    def test_existing_and_legacy_model_are_selected_by_default(self):
+        for model in ("medium", "distil-large-v3"):
+            with self.subTest(model=model), patch("sys.stdout", io.StringIO()) as output:
+                self.assertEqual(setup.select_whisper_model(model, lambda: "\r"), model)
+                self.assertIn(f"> {model}", output.getvalue())
+
+    def test_escape_cancels_selection(self):
+        with patch("sys.stdout", io.StringIO()), self.assertRaises(KeyboardInterrupt):
+            setup.select_whisper_model("small", lambda: "\x1b")
+
+
 class LegacyExtensionMigrationTests(unittest.TestCase):
     def test_fresh_install_keeps_selected_id_after_copying_legacy_config(self):
         with tempfile.TemporaryDirectory() as root:
@@ -142,6 +164,22 @@ class LegacyExtensionMigrationTests(unittest.TestCase):
                     return "yes"
                 self.fail(f"Unexpected Setup prompt: {label}")
 
+            events = []
+
+            def select(model):
+                events.append(("select", model))
+                return "medium"
+
+            def install_dependencies(*args, **kwargs):
+                events.append(("dependencies", None))
+                return {"python": project / "python.exe", "pythonw": project / "pythonw.exe"}
+
+            def prepare(python, model):
+                events.append(("prepare", model))
+                self.assertFalse(paths.auth.exists())
+                if len(events) == 3:
+                    raise AppError("WHISPER_MODEL_FAILED", "Model did not load.")
+
             with patch.object(setup, "SETUP", project / "setup"), \
                     patch.object(setup, "runtime_paths", return_value=paths), \
                     patch.object(setup, "legacy_config_path", return_value=legacy), \
@@ -151,8 +189,9 @@ class LegacyExtensionMigrationTests(unittest.TestCase):
                     patch.object(setup, "ask", side_effect=answer), \
                     patch.object(setup, "_active_task_state", return_value=None), \
                     patch.object(setup, "query_logon_task", return_value={"exists": False}), \
-                    patch.object(setup, "ensure_python_environment", return_value={
-                        "python": project / "python.exe", "pythonw": project / "pythonw.exe"}), \
+                    patch.object(setup, "select_whisper_model", side_effect=select), \
+                    patch.object(setup, "prepare_model", side_effect=prepare), \
+                    patch.object(setup, "ensure_python_environment", side_effect=install_dependencies), \
                     patch.object(setup, "_valid_deno", return_value=("C:/deno.exe", "2.9.8")), \
                     patch.object(setup, "migrate_legacy_data", return_value={"copied": []}), \
                     patch.object(setup, "verify_ytdlp_install", return_value=(YTDLP_VERSION, "0.8.0")), \
@@ -160,8 +199,14 @@ class LegacyExtensionMigrationTests(unittest.TestCase):
                     patch.object(setup, "ensure_engine_ready", return_value={"state": "READY"}), \
                     patch.object(setup, "_set_login_startup"), \
                     patch.object(setup, "_stage_obsidian_migration"):
+                with self.assertRaisesRegex(AppError, "Model did not load"):
+                    setup.install()
+                self.assertFalse(paths.auth.exists())
+                self.assertEqual(json.loads(legacy.read_text(encoding="utf-8"))["whisper"]["model"], "base")
                 self.assertEqual(setup.install(), 0)
+            self.assertEqual(events, [("select", "base"), ("dependencies", None), ("prepare", "medium")] * 2)
             config = json.loads(paths.auth.read_text(encoding="utf-8"))
+            self.assertEqual(config["whisper"]["model"], "medium")
             self.assertEqual(config["service"]["extension_id"], "b" * 32)
             self.assertEqual(register.call_args.args[3], "b" * 32)
 

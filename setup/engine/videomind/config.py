@@ -128,6 +128,19 @@ def validate_config(value):
     return value
 
 
+def save_whisper_model(model, previous):
+    target = config_path()
+    with migration_lock(runtime_paths()):
+        config = load_config(target)
+        if config["whisper"]["model"] != previous:
+            raise AppError("WHISPER_CONFIGURATION_CHANGED", "The Whisper model configuration changed. Choose a model again.", True)
+        config["whisper"]["model"] = model
+        try:
+            atomic_json(target, config)
+        except OSError:
+            raise AppError("WHISPER_CONFIGURATION_WRITE_FAILED", "Could not save the Whisper model configuration.", True) from None
+
+
 def load_config(path=None):
     try:
         target = config_path(path)

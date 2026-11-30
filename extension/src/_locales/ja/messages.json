@@ -1094,5 +1094,38 @@
 	},
 	"version": {
 		"message": "バージョン"
+	},
+	"whisperModel": {
+		"message": "Whisper モデル"
+	},
+	"whisperModelLoading": {
+		"message": "現在の Whisper モデルを読み込んでいます…"
+	},
+	"whisperModelPreparing": {
+		"message": "Whisper モデルを準備しています。PowerShell が開いたら、ダウンロードを確認してください。"
+	},
+	"whisperModelUnavailable": {
+		"message": "Whisper モデルの設定を読み込めません。ローカルエンジンの接続とバージョンを確認してください。"
+	},
+	"whisperModelInterrupted": {
+		"message": "モデルの準備が中断されました。現在のモデルを確認して再試行してください。"
+	},
+	"whisperModelCancelled": {
+		"message": "ダウンロードをキャンセルしました。"
+	},
+	"whisperModelDownloadFailed": {
+		"message": "Whisper モデルをダウンロードできません。ネットワークと空きディスク容量を確認してください。"
+	},
+	"whisperModelLoadFailed": {
+		"message": "Whisper モデルを読み込めません。モデルファイルと空きメモリを確認してください。"
+	},
+	"whisperModelSaveFailed": {
+		"message": "Whisper モデルの設定を保存できません。"
+	},
+	"whisperModelChanged": {
+		"message": "現在のモデルが変更されました。モデルを選び直してください。"
+	},
+	"whisperModelBusy": {
+		"message": "Whisper モデルを準備中です。"
 	}
 }

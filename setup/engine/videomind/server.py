@@ -27,6 +27,7 @@ def main(argv=None):
     os.environ["VIDEOMIND_CONFIG"] = str(configured)
     os.environ["CLIPPER_PLUS_PROJECT_ROOT"] = str(paths.project_root)
     os.environ["HF_HOME"] = str(paths.models)
+    os.environ["HF_HUB_CACHE"] = str(paths.models / "hub")
     os.environ["HUGGINGFACE_HUB_CACHE"] = str(paths.models / "hub")
     os.environ["TRANSFORMERS_CACHE"] = str(paths.models / "transformers")
     os.environ["TORCH_HOME"] = str(paths.models / "torch")

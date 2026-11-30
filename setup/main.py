@@ -19,11 +19,12 @@ SETUP = Path(__file__).resolve().parent
 sys.path.insert(0, str(SETUP / "engine"))
 
 from videomind.config import (config_path, current_sid, legacy_config_path,
-                              load_config, migrate_legacy_configuration, validate_config)
+                              load_config, validate_config)
 from videomind.engine_lifecycle import ensure_engine_ready
 from videomind.errors import AppError
 from videomind.ipc import call_engine
-from videomind.runtime import atomic_json, ensure_runtime, migrate_legacy_data, runtime_paths
+from videomind.runtime import atomic_json, ensure_runtime, migrate_legacy_data, migration_lock, runtime_paths
+from videomind.whisper_models import DEFAULT_MODEL, MODELS, model_options, prepare_model
 from environment import (YTDLP_VERSION, ensure_python_environment, inspect_python_dependencies,
                          inspect_system, ytdlp_version_key)
 from obsidian_migration import discover_vaults, stage_settings_migration
@@ -41,6 +42,35 @@ def run(command):
 def ask(label, default=""):
     response = input(f"{label}{f' [{default}]' if default else ''}: ").strip()
     return response or default
+
+
+def select_whisper_model(current, read_key=None):
+    if read_key is None:
+        import msvcrt
+
+        if not sys.stdin.isatty():
+            raise AppError("CONSOLE_REQUIRED", "Run Setup in an interactive Windows console to select a Whisper model.")
+        read_key = msvcrt.getwch
+    options = model_options(current)
+    selected = next(index for index, item in enumerate(options) if item["id"] == current)
+    while True:
+        print("\nSelect a Whisper model:")
+        for index, item in enumerate(options):
+            model = item["id"]
+            description = MODELS[model][1] if model in MODELS else "Current configured model"
+            print(f" {'>' if index == selected else ' '} {model:<9} - {description}")
+        print("Use Up/Down arrow keys to select. Press Enter to confirm.", flush=True)
+        while True:
+            key = read_key()
+            if key == "\r":
+                return options[selected]["id"]
+            if key in {"\x1b", "\x03"}:
+                raise KeyboardInterrupt
+            if key in {"\x00", "\xe0"}:
+                direction = {"H": -1, "P": 1}.get(read_key())
+                if direction:
+                    selected = (selected + direction) % len(options)
+                    break
 
 
 def discover_chrome_extensions(user_data=None):
@@ -477,7 +507,7 @@ def install(extension_id_override=None):
     if config is None:
         extension_id = select_extension_id(supplied=extension_id_override)
         config = {"version": 2, "storage": {"original_dir": str(paths.originals)},
-                  "whisper": {"model": "base", "device": "cpu", "compute_type": "int8", "language": "auto"},
+                  "whisper": {"model": DEFAULT_MODEL, "device": "cpu", "compute_type": "int8", "language": "auto"},
                   "service": {"pipe_name": f"VideoMind-{current_sid()}", "extension_id": extension_id}}
     else:
         config = dict(config)
@@ -487,16 +517,16 @@ def install(extension_id_override=None):
         config.setdefault("storage", {}).pop("summary_dir", None)
         config.setdefault("service", {})
         config["service"]["extension_id"] = select_extension_id(config, extension_id_override)
-    selected_extension_id = config["service"]["extension_id"]
     legacy_original_dir = config.get("storage", {}).get("original_dir")
 
     print(f"Project Runtime: {paths.root}")
     print(f"Python environment: {SETUP / '.build' / 'venv'}")
-    print("Setup preserves the current Whisper, Deno, output-directory and Extension settings. Missing dependencies only will be repaired.")
+    print("Setup will ask which Whisper model to prepare. It also checks the current Deno, output-directory and Extension settings.")
     if ask("Apply installation or repair? Type yes or no", "yes").lower() != "yes":
         print("Setup cancelled. No changes applied.")
         return 0
 
+    selected_model = select_whisper_model(config["whisper"]["model"])
     active_state = _active_task_state()
     if active_state and active_state not in {"COMPLETED", "FAILED", "CANCELLED"}:
         raise AppError("ACTIVE_TASK", "A video task is still running. Let it finish before Setup updates the background environment.")
@@ -506,8 +536,7 @@ def install(extension_id_override=None):
     current_ytdlp = health.get("versions", {}).get("yt-dlp")
 
     login_task = query_logon_task()
-    _, old_python, old_pythonw = (SETUP / ".build" / "venv", SETUP / ".build" / "venv" / "Scripts" / "python.exe",
-                                  SETUP / ".build" / "venv" / "Scripts" / "pythonw.exe")
+    old_pythonw = python.with_name("pythonw.exe")
     if old_pythonw.is_file() and (active_state is not None or login_task["exists"]):
         if login_task["exists"]:
             subprocess.run(["schtasks", "/End", "/TN", task_name()], capture_output=True, check=False)
@@ -528,26 +557,17 @@ def install(extension_id_override=None):
         deno = install_deno()
     config["service"]["js_runtime_path"] = deno[0]
 
-    # Preserve the old installation until every copied file has passed a hash check.
-    if config_source.resolve() != paths.auth.resolve() and config_source.is_file():
-        config, migrated = migrate_legacy_configuration(config_source, paths.auth, paths)
-        print("[OK] Existing engine configuration copied to Runtime and verified." if migrated else "[OK] Runtime configuration already exists.")
-    # The legacy migration copies its saved extension ID. The ID selected in this
-    # Setup run must win, even when the old configuration was copied first.
-    config.setdefault("service", {})["extension_id"] = selected_extension_id
-    config["version"] = 2
-    config.pop("language", None)
-    config.pop("ai", None)
-    config.setdefault("storage", {}).pop("summary_dir", None)
-    config["storage"]["original_dir"] = str(paths.originals)
-    config["service"]["js_runtime_path"] = deno[0]
-    validate_config(config)
-    atomic_json(paths.auth, config)
     data_migration = migrate_legacy_data(paths, original_dir=legacy_original_dir)
     print(f"[OK] Runtime data migration verified ({len(data_migration.get('copied', []))} item(s)); old sources were retained.")
 
     versions = verify_ytdlp_install(python, deno[0])
     print(f"[OK] Dependencies: yt-dlp {versions[0]}, yt-dlp-ejs {versions[1]}, Deno {deno[1]}.")
+    prepare_model(python, selected_model)
+    config["whisper"]["model"] = selected_model
+    config["storage"]["original_dir"] = str(paths.originals)
+    validate_config(config)
+    with migration_lock(paths):
+        atomic_json(paths.auth, config)
 
     register_native_host(python, paths, paths.auth, config["service"]["extension_id"], build_native_host)
     print("[OK] Native Messaging Host registered for the current Chrome Extension.")

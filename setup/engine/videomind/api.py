@@ -1,4 +1,10 @@
-from .config import load_config
+import json
+import logging
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+from .config import load_config, save_whisper_model
 from .contracts import PROTOCOL_VERSION, COMMANDS, encode_message, required_text, validate_request
 from .errors import AppError
 from .jobs import JobManager
@@ -6,9 +12,7 @@ from .storage import save_markdown
 from .completed_store import CompletedMarkdownStore, MAX_MARKDOWN_BYTES
 from .runtime import atomic_json, runtime_paths
 from .workflow import process_video
-import logging
-import json
-from datetime import datetime, timezone
+from .whisper_models import MODELS, model_options, prepare_model
 
 _log = logging.getLogger("videomind.engine")
 
@@ -18,7 +22,14 @@ class Application:
         self.config = config
         self.cache_store = cache_store or CompletedMarkdownStore(runtime_paths().cache / "completed_markdown.json")
         self.jobs = JobManager(on_completed=lambda task_id, url, result: self.cache_store.store_task_result(url, task_id, result))
+        self.model_jobs = JobManager()
         self.transcriber = transcriber or process_video
+
+    def _switch_model(self, model, previous):
+        python = Path(sys.executable).with_name("python.exe")
+        prepare_model(python, model, confirm_download=True)
+        save_whisper_model(model, previous)
+        return {"model": model}
 
     def handle(self, request):
         identifier = request.get("id") if isinstance(request, dict) and isinstance(request.get("id"), str) else None
@@ -30,10 +41,20 @@ class Application:
         _log.info("request_received command=%s protocol_version=%s", request_type, request_version)
         try:
             command, payload = validate_request(request)
+            model_switch = self.model_jobs.status() if command == "GET_CONFIGURATION" else None
             config = self.config if self.config is not None else load_config()
             status, data = "ok", {}
             if command == "GET_CONFIGURATION":
-                data = {"language": "en", "protocol_version": PROTOCOL_VERSION}
+                model = config["whisper"]["model"]
+                data = {"language": "en", "protocol_version": PROTOCOL_VERSION,
+                        "whisper": {"model": model, "options": model_options(model), "switch": model_switch}}
+            elif command == "SWITCH_WHISPER_MODEL":
+                model = required_text(payload, "model", 32)
+                if model not in MODELS:
+                    raise AppError("WHISPER_MODEL_INVALID", "Choose a supported Whisper model.")
+                previous = config["whisper"]["model"]
+                task_id = self.model_jobs.start("whisper-model", lambda _progress, _cancel: self._switch_model(model, previous))
+                status, data = "accepted", {"task_id": task_id}
             elif command == "START_TRANSCRIPTION":
                 url = required_text(payload, "url", 8192)
                 metadata = payload.get("metadata", {})
