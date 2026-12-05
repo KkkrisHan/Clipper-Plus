@@ -13,7 +13,7 @@ from .jobs import JobManager, TERMINAL
 from .storage import save_markdown
 from .completed_store import CompletedMarkdownStore, MAX_MARKDOWN_BYTES, canonical_url
 from .runtime import atomic_json, runtime_paths
-from .workflow import process_video
+from .workflow import process_video, validate_original_subtitles
 from .downloader import _validate_url
 from .whisper_models import MODELS, model_options, prepare_model
 
@@ -115,12 +115,25 @@ class Application:
                 previous = config["whisper"]["model"]
                 task_id = self.model_jobs.start("whisper-model", lambda _progress, _cancel: self._switch_model(model, previous))
                 status, data = "accepted", {"task_id": task_id}
-            elif command == "START_TRANSCRIPTION":
+            elif command in {"START_TRANSCRIPTION", "START_SUBTITLE_PROCESSING"}:
                 url = required_text(payload, "url", 8192)
                 _validate_url(url)
                 metadata = payload.get("metadata", {})
                 if not isinstance(metadata, dict) or len(encode_message(metadata)) > MAX_MARKDOWN_BYTES + 100_000:
                     raise AppError("INVALID_REQUEST", "Invalid page metadata.")
+                options = {}
+                if command == "START_SUBTITLE_PROCESSING":
+                    original_subtitles = payload.get("original_subtitles")
+                    validate_original_subtitles(original_subtitles)
+                    if not isinstance(metadata.get("markdown", ""), str):
+                        raise AppError("INVALID_REQUEST", "Original clipping Markdown must be text.")
+                    original_markdown_has_subtitles = payload.get("original_markdown_has_subtitles", False)
+                    if type(original_markdown_has_subtitles) is not bool:
+                        raise AppError("INVALID_REQUEST", "Original Markdown subtitle presence must be a boolean.")
+                    options["original_subtitles"] = original_subtitles
+                    options["original_markdown_has_subtitles"] = original_markdown_has_subtitles
+                elif "original_subtitles" in payload or "original_markdown_has_subtitles" in payload:
+                    raise AppError("INVALID_REQUEST", "Use the subtitle processing command for original subtitles.")
                 replace_version = required_text(payload, "replace_cache_version", 256) if "replace_cache_version" in payload else None
                 with self._diarization_lock:
                     config = self.config if self.config is not None else load_config()
@@ -134,8 +147,9 @@ class Application:
 
                     def worker(progress, cancel):
                         result = self.transcriber(url, metadata, config["whisper"], progress, cancel,
-                                                  service_config=config.get("service", {}), is_diarization=is_diarization)
-                        return {**result, "IsDiarization": is_diarization, "replace_cache_version": replace_version}
+                                                  service_config=config.get("service", {}), is_diarization=is_diarization,
+                                                  **options)
+                        return {"IsDiarization": False, **result, "replace_cache_version": replace_version}
 
                     task_id = self.jobs.start("transcription", worker, source_url=url)
                 status, data = "accepted", {"task_id": task_id}

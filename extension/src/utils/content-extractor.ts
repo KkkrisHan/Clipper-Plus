@@ -1,4 +1,5 @@
 import { ExtractedContent } from '../types/types';
+import type { OriginalSubtitle } from '../videomind/protocol';
 import { createMarkdownContent } from 'defuddle/full';
 import { sanitizeFileName } from './string-utils';
 import { buildVariables, addSchemaOrgDataToVariables } from './shared';
@@ -47,6 +48,7 @@ export interface ContentResponse {
 	content: string;
 	selectedHtml: string;
 	extractedContent: ExtractedContent;
+	originalSubtitles?: OriginalSubtitle[];
 	schemaOrgData: any;
 	fullHtml: string;
 	highlights: AnyHighlightData[];

@@ -15,7 +15,7 @@ from .clip_text import render_clip_text
 from .diarization import diarize
 from .downloader import _download_worker, _validate_url
 from .errors import AppError, _diagnostic_log, _log_exception, _safe_diagnostic, _safe_error
-from .get_result import get_result
+from .get_result import _read_interval, _text_units, get_result
 from .transcription import _whisper_worker
 
 
@@ -198,40 +198,77 @@ def _diarize_worker(audio_path, _connection):
         raise AppError("DIARIZATION_FAILED", "Speaker diarization failed. Check the installation and try again.", True) from exc
 
 
+def validate_original_subtitles(subtitles):
+    if not isinstance(subtitles, list) or not subtitles:
+        raise AppError("INVALID_REQUEST", "Original subtitles must be a nonempty list.")
+    try:
+        for subtitle in subtitles:
+            _read_interval(subtitle, "Original subtitle", required=False)
+            if not isinstance(subtitle.get("text"), str) or not subtitle["text"].strip():
+                raise ValueError
+    except ValueError:
+        raise AppError("INVALID_REQUEST", "Original subtitles need text and valid source timestamps when supplied.") from None
+
+
 def process_video(url: str, page_metadata: dict, whisper_config: dict,
                   on_progress, cancel_event: threading.Event, temp_root=None,
-                  service_config=None, *, is_diarization=False) -> dict:
+                  service_config=None, *, is_diarization=False, original_subtitles=None,
+                  original_markdown_has_subtitles=False) -> dict:
     _cancelled(cancel_event)
     _validate_url(url)
     if not isinstance(page_metadata, dict) or not isinstance(whisper_config, dict):
         raise AppError("INVALID_REQUEST", "Video metadata and Whisper settings must be objects.")
-    if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
-        raise AppError("FFMPEG_UNAVAILABLE", "FFmpeg and FFprobe must be installed and available on PATH.")
+    if original_subtitles is not None:
+        validate_original_subtitles(original_subtitles)
+    needs_whisper = original_subtitles is None
+    have_transcribed = False
+    transcribe_result = original_subtitles
+    diarize_result = None
+    audio = None
+    video_metadata = {}
+    directory = None
     try:
-        if temp_root is not None:
-            Path(temp_root).mkdir(parents=True, exist_ok=True)
-        directory = tempfile.mkdtemp(prefix="videomind-", dir=temp_root)
         try:
-            if shutil.disk_usage(directory).free < 256 * 1024 * 1024:
-                raise AppError("INSUFFICIENT_DISK_SPACE", "At least 256 MB of free space is required to start processing.")
-            on_progress("DOWNLOADING", 0.01, "Downloading audio.")
-            downloaded = _run_child(_download_worker, (url, directory, service_config or {}), cancel_event, on_progress, timeout=7200)
-            _cancelled(cancel_event)
-            on_progress("TRANSCRIBING", 0.5, "Loading Whisper and detecting the spoken language.")
-            transcribe_result = _run_child(_whisper_worker, (downloaded["audio"], whisper_config), cancel_event, on_progress, timeout=28800)
-            _cancelled(cancel_event)
-            if not transcribe_result:
-                raise AppError("NO_SPEECH_DETECTED", "No speech was detected in this video.")
-            diarize_result = None
+            if needs_whisper or is_diarization:
+                if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+                    raise AppError("FFMPEG_UNAVAILABLE", "FFmpeg and FFprobe must be installed and available on PATH.")
+                if temp_root is not None:
+                    Path(temp_root).mkdir(parents=True, exist_ok=True)
+                directory = tempfile.mkdtemp(prefix="videomind-", dir=temp_root)
+                if shutil.disk_usage(directory).free < 256 * 1024 * 1024:
+                    raise AppError("INSUFFICIENT_DISK_SPACE", "At least 256 MB of free space is required to start processing.")
+                on_progress("DOWNLOADING", 0.01, "Downloading audio.")
+                downloaded = _run_child(_download_worker, (url, directory, service_config or {}), cancel_event, on_progress, timeout=7200)
+                audio, video_metadata = downloaded["audio"], downloaded["metadata"]
+                _cancelled(cancel_event)
+            if needs_whisper:
+                on_progress("TRANSCRIBING", 0.5, "Loading Whisper and detecting the spoken language.")
+                transcribe_result = _run_child(_whisper_worker, (audio, whisper_config), cancel_event, on_progress, timeout=28800)
+                _cancelled(cancel_event)
+                try:
+                    has_words = sum(1 for _ in _text_units(transcribe_result, require_words=True))
+                except (TypeError, ValueError):
+                    raise AppError("TRANSCRIPTION_FAILED", "Whisper did not return valid word-level timestamps.", True) from None
+                if not has_words:
+                    raise AppError("NO_SPEECH_DETECTED", "No speech was detected in this video.")
+                _cancelled(cancel_event)
+                have_transcribed = True
             if is_diarization:
-                on_progress("DIARIZING", 0.9, "Identifying speakers.")
-                diarize_result = _run_child(_diarize_worker, (downloaded["audio"],), cancel_event, on_progress, timeout=28800)
+                on_progress("DIARIZING", 0.9 if have_transcribed else 0.5, "Identifying speakers.")
+                diarize_result = _run_child(_diarize_worker, (audio,), cancel_event, on_progress, timeout=28800)
             _cancelled(cancel_event)
+            if is_diarization and not have_transcribed:
+                # shortcut: require subtitle validation before applying speaker labels, implemented in Phase 2.
+                raise AppError("SUBTITLE_ALIGNMENT_REQUIRED", "Original subtitles need validation before speaker labels can be applied.")
             on_progress("GENERATING_MARKDOWN", 0.95, "Preparing the original Markdown.")
-            result = get_result(url, page_metadata, downloaded["metadata"], transcribe_result, diarize_result)
+            result = get_result(url, page_metadata, video_metadata, transcribe_result, diarize_result,
+                                original_subtitles=not have_transcribed)
             if not result["segments"]:
                 raise AppError("NO_SPEECH_DETECTED", "No speech was detected in this video.")
-            return render_clip_text(result)
+            original_markdown = page_metadata.get("markdown") if not have_transcribed and diarize_result is None else None
+            rendered = render_clip_text(result, original_markdown=original_markdown,
+                                        preserve_original_markdown=original_markdown_has_subtitles)
+            return {**rendered, "IsDiarization": bool(rendered.get("speaker_markers"))}
         except _WorkerCleanupError:
             directory = None
             raise

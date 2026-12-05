@@ -172,6 +172,71 @@ class JobTests(unittest.TestCase):
 
 
 class ApplicationTests(unittest.TestCase):
+    def test_original_subtitles_finish_and_cache_without_audio_when_diarization_is_off(self):
+        with tempfile.TemporaryDirectory() as root, patch("videomind.workflow._run_child") as child:
+            config = configuration(root)
+            app = Application(config, cache_store=CompletedMarkdownStore(Path(root) / "completed_markdown.json"))
+            url = "https://example.com/v"
+            original = (f'---\nsource: "{url}"\ntags:\n  - "edited"\n"review status": "Edited status"\n---\n'
+                        "# Edited title\n\nEditor's note\n\n## Transcript\n\n### Unique chapter\n\n"
+                        "**0:01** · Edited caption.\n\nEdited ending\n")
+            payload = {"url": url, "metadata": {"title": "Edited title", "markdown": original},
+                       "original_markdown_has_subtitles": True,
+                       "original_subtitles": [{"text": "Original caption.", "start": 1.5, "end": 2.7}]}
+            response = app.handle({"id": "start", "type": "START_SUBTITLE_PROCESSING", "payload": payload})
+            self.assertEqual(response["status"], "accepted", response)
+            task = wait_terminal(app.jobs, response["data"]["task_id"])
+            self.assertEqual(task["state"], "COMPLETED", task)
+            self.assertEqual(task["result"]["title"], "Edited title")
+            self.assertEqual(task["result"]["markdown"], original)
+            self.assertIs(task["result"]["IsDiarization"], False)
+            cached = app.handle({"id": "cache", "type": "GET_CACHED_MARKDOWN", "payload": {"url": url}})
+            self.assertEqual(cached["data"]["entry"]["markdown"], task["result"]["markdown"])
+            self.assertIs(cached["data"]["entry"]["IsDiarization"], False)
+            child.assert_not_called()
+
+    def test_original_subtitles_fill_a_page_without_transcript(self):
+        with tempfile.TemporaryDirectory() as root, patch("videomind.workflow._run_child") as child:
+            app = Application(configuration(root), cache_store=CompletedMarkdownStore(Path(root) / "completed_markdown.json"))
+            for flag in ({}, {"original_markdown_has_subtitles": False}):
+                with self.subTest(flag=flag):
+                    url = "https://example.com/v"
+                    page = (f'---\nsource: "{url}"\ntags:\n  - "edited"\n"review status": "Edited status"\n---\n'
+                            "# Video title\n\nPage description without transcript.")
+                    payload = {"url": url, "metadata": {"title": "Video title", "markdown": page},
+                               "original_subtitles": [{"text": "Native WebVTT cue.", "start": 1.5, "end": 2.7}], **flag}
+                    response = app.handle({"id": "start", "type": "START_SUBTITLE_PROCESSING", "payload": payload})
+                    self.assertEqual(response["status"], "accepted", response)
+                    task = wait_terminal(app.jobs, response["data"]["task_id"])
+                    self.assertEqual(task["state"], "COMPLETED", task)
+                    self.assertEqual(task["result"]["markdown"], page + "\n\n## Transcript\n\n[00:00:01] Native WebVTT cue.\n")
+                    self.assertIs(task["result"]["IsDiarization"], False)
+                    self.assertEqual(app.cache_store.get_markdown(url)["markdown"], task["result"]["markdown"])
+            child.assert_not_called()
+
+    def test_original_subtitles_reject_invalid_payload_before_starting(self):
+        with tempfile.TemporaryDirectory() as root:
+            app = Application(configuration(root), cache_store=CompletedMarkdownStore(Path(root) / "completed_markdown.json"))
+            for value in (None, [], [{}], [{"text": "Reversed", "start": 2, "end": 1}]):
+                with self.subTest(value=value):
+                    payload = {"url": "https://example.com/v", "original_subtitles": value}
+                    response = app.handle({"id": "start", "type": "START_SUBTITLE_PROCESSING", "payload": payload})
+                    self.assertEqual(response["error"]["code"], "INVALID_REQUEST", response)
+                    self.assertIsNone(app.jobs.status())
+            payload = {"url": "https://example.com/v", "original_subtitles": [{"text": "Original caption."}],
+                       "original_markdown_has_subtitles": "true"}
+            response = app.handle({"id": "start", "type": "START_SUBTITLE_PROCESSING", "payload": payload})
+            self.assertEqual(response["error"]["code"], "INVALID_REQUEST", response)
+            self.assertIsNone(app.jobs.status())
+
+    def test_whisper_command_cannot_be_used_to_request_original_subtitles(self):
+        with tempfile.TemporaryDirectory() as root:
+            app = Application(configuration(root), cache_store=CompletedMarkdownStore(Path(root) / "completed_markdown.json"))
+            payload = {"url": "https://example.com/v", "original_subtitles": [{"text": "Original caption."}]}
+            response = app.handle({"id": "start", "type": "START_TRANSCRIPTION", "payload": payload})
+            self.assertEqual(response["error"]["code"], "INVALID_REQUEST", response)
+            self.assertIsNone(app.jobs.status())
+
     def test_transcription_save_and_recovery(self):
         with tempfile.TemporaryDirectory() as root:
             config = configuration(root)

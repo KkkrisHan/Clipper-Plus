@@ -23,7 +23,7 @@ import { sanitizeFileName } from '../utils/string-utils';
 import { saveFile } from '../utils/file-utils';
 import { translatePage, getMessage, setupLanguageAndDirection } from '../utils/i18n';
 import { formatPropertyValue } from '../utils/shared';
-import { flushEditedMarkdown, initializeVideoPopupIfNeeded, markOriginalPopupReady } from '../videomind/popup';
+import { flushEditedMarkdown, initializeVideoPopupIfNeeded, markOriginalPopupReady, recordOriginalTemplateMarkdown } from '../videomind/popup';
 
 interface ReaderModeResponse {
 	success: boolean;
@@ -370,7 +370,7 @@ document.addEventListener('DOMContentLoaded', async function() {
 			? initializeVideoPopupIfNeeded(tab.url, getFirstExtraction, () => {
 				videoDisplayed = true;
 				revealClipper();
-			}).catch(error => {
+			}, currentNoteText).catch(error => {
 				console.error('Error resolving video popup state:', error);
 			})
 			: Promise.resolve();
@@ -954,6 +954,7 @@ async function fillTemplateFieldValues(currentTabId: number, template: Template 
 
 	if (noteContentField && !videoReady) {
 		noteContentField.value = template.noteContentFormat ? formattedContent : '';
+		recordOriginalTemplateMarkdown(noteContentField.value);
 	}
 
 	if (generalSettings.interpreterEnabled) {

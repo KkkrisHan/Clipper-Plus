@@ -1,17 +1,22 @@
-import { request, Configuration, Task, NativeError, MarkdownEntry, terminal } from './protocol';
+import { request, Configuration, Task, NativeError, MarkdownEntry, OriginalSubtitle, terminal } from './protocol';
 import { interfaceLanguage, texts } from './i18n';
 import { translatePage, setupLanguageAndDirection } from '../utils/i18n';
 import type { ContentResponse } from '../utils/content-extractor';
+import { createMarkdownContent } from 'defuddle/full';
 
 type CachedResponse = { entry: MarkdownEntry | null; language: Configuration['language']; IsDiarization: boolean; active_task: Task | null };
 type TaskStatus = { task: Task | null; matches_source?: boolean };
-type TranscriptionInput = { url: string; metadata: Record<string, unknown> };
+type TranscriptionInput = {
+	url: string; metadata: Record<string, unknown>;
+	original_subtitles?: OriginalSubtitle[]; original_markdown_has_subtitles?: boolean;
+};
 
 let text = texts('en');
 let config: Configuration | null = null;
 let task: Task | null = null;
 let pending: TranscriptionInput | null = null;
-let originalTranscriptText = '';
+let originalTranscriptBlocks: string[] = [];
+let originalTemplateMarkdown: string | undefined;
 let startingTranscription = false;
 let cancelling = false;
 let diarizationChange: 'remove' | 'reprocess' | null = null;
@@ -40,20 +45,26 @@ function measure(stage: string, started: number): void {
 		at_ms: Math.round(performance.timeOrigin + performance.now()) });
 }
 
+export function recordOriginalTemplateMarkdown(markdown: string): void {
+	originalTemplateMarkdown = markdown;
+}
+
 export function markOriginalPopupReady(success = true): void {
 	if (originalPopupReadySignalled) return;
 	originalPopupReadySignalled = true;
 	originalPopupSucceeded = success;
+	if (success) originalTemplateMarkdown ??= markdownField()?.value;
 	originalPopupReadyResolve(success);
 }
 
 function localize(): void {
 	document.documentElement.lang = config?.language || 'en';
 	element('cancel').textContent = text.cancel;
-	element('confirmation-title').textContent = task?.state === 'FAILED' || task?.state === 'CANCELLED'
+	const hasOriginal = !!pending?.original_subtitles?.length;
+	element('confirmation-title').textContent = !hasOriginal && (task?.state === 'FAILED' || task?.state === 'CANCELLED')
 		? text.retryPrompt : text.confirm;
 	element('yes').textContent = text.yes;
-	element('no').textContent = text.no;
+	element('no').textContent = hasOriginal ? text.useOriginal : text.no;
 	element('keep-speakers').textContent = text.keepSpeakers;
 }
 
@@ -78,7 +89,7 @@ function showControls(): void {
 
 function updateControls(): void {
 	const active = !!task && !terminal(task);
-	const locked = active || applyingDiarizationChange;
+	const locked = active || applyingDiarizationChange || startingTranscription;
 	element('transcription-progress').hidden = !active;
 	const cancelled = element('cancelled-status');
 	cancelled.hidden = task?.state !== 'CANCELLED';
@@ -199,7 +210,7 @@ function nextGeneration(): number {
 	timer = undefined;
 	task = null;
 	pending = null;
-	originalTranscriptText = '';
+	originalTranscriptBlocks = [];
 	startingTranscription = false;
 	cancelling = false;
 	diarizationChange = null;
@@ -251,6 +262,34 @@ function hasTranscriptText(value: unknown): boolean {
 	return /[\p{L}\p{N}]/u.test(spokenText);
 }
 
+function defuddleTranscript(contentHtml: string | undefined): Element | null {
+	const content = document.createElement('template');
+	content.innerHTML = contentHtml || '';
+	return content.content.querySelector('.transcript');
+}
+
+function readOriginalSubtitles(extracted: ContentResponse, transcriptHtml: Element | null): OriginalSubtitle[] | undefined {
+	if (extracted.originalSubtitles?.length) return extracted.originalSubtitles;
+	const transcript = extracted.extractedContent?.transcript;
+	if (typeof transcript !== 'string' || !hasTranscriptText(transcript)) return;
+	const subtitles = Array.from(transcriptHtml?.querySelectorAll('.transcript-segment') || []).flatMap(segment => {
+		const timestamp = segment.querySelector<HTMLElement>('.timestamp[data-timestamp]');
+		const rawStart = timestamp?.dataset.timestamp;
+		const start = Number(rawStart);
+		const text = segment.textContent?.slice(timestamp?.textContent?.length || 0).replace(/^\s*·\s*/, '').trim();
+		return text ? [{ text, ...(rawStart && Number.isFinite(start) && start >= 0 ? { start } : {}) }] : [];
+	});
+	if (subtitles.length) return subtitles;
+	return transcript.split(/\r?\n/).flatMap(line => {
+		const trimmed = line.trim();
+		if (!trimmed) return [];
+		const match = /^\*\*(\d+(?::\d{2}){1,2})\*\*\s*·\s*(.+)$/.exec(trimmed);
+		if (!match) return [{ text: trimmed }];
+		const [, timestamp, text] = match;
+		return [{ start: timestamp.split(':').reduce((seconds, part) => seconds * 60 + Number(part), 0), text: text.trim() }];
+	});
+}
+
 function transcriptionInput(candidate: TranscriptionInput, extracted: ContentResponse): TranscriptionInput {
 	return { url: candidate.url, metadata: {
 		...candidate.metadata,
@@ -260,16 +299,30 @@ function transcriptionInput(candidate: TranscriptionInput, extracted: ContentRes
 	} };
 }
 
-function preserveClipping(markdown: string, transcript: string): string {
-	return transcript ? markdown.replace(transcript, '').trimEnd() : markdown;
+function transcriptBlocks(extracted: ContentResponse, transcriptHtml: Element | null, url: string): string[] {
+	const transcript = extracted.extractedContent?.transcript;
+	if (typeof transcript !== 'string' || !hasTranscriptText(transcript)) return [];
+	return [transcriptHtml ? createMarkdownContent(transcriptHtml.outerHTML, url) : '', transcript].filter(Boolean);
 }
 
-async function runTranscription({ url, metadata }: TranscriptionInput, epoch: number, replaceVersion?: string): Promise<void> {
+function preserveClipping(markdown: string, transcripts: string[]): string {
+	const included = transcripts.find(transcript => markdown.includes(transcript));
+	return included ? markdown.replace(included, '').trimEnd() : markdown;
+}
+
+function hasOriginalTranscript(markdown: string, transcripts: string[]): boolean {
+	const unquoted = markdown.replace(/^(?: {0,3}>[ \t]?)+(?:[ \t]*$)?/gm, '');
+	return transcripts.some(transcript => markdown.includes(transcript) || unquoted.includes(transcript));
+}
+
+async function runTranscription(input: TranscriptionInput, epoch: number, replaceVersion?: string): Promise<void> {
+	const { url, original_subtitles } = input;
 	setStatus(text.queued);
-	const accepted = await request<{ task_id: string }>('START_TRANSCRIPTION', {
-		url, metadata, ...(replaceVersion ? { replace_cache_version: replaceVersion } : {}),
+	const command = original_subtitles ? 'START_SUBTITLE_PROCESSING' : 'START_TRANSCRIPTION';
+	const accepted = await request<{ task_id: string }>(command, {
+		...input, ...(replaceVersion ? { replace_cache_version: replaceVersion } : {}),
 	});
-	measure('T5_whisper_task_started', popupOpenedAt);
+	measure(original_subtitles ? 'original_subtitle_task_started' : 'T5_whisper_task_started', popupOpenedAt);
 	if (!await currentTabStillMatches(url, epoch)) return;
 	cancelling = false;
 	task = { task_id: accepted.task_id, kind: 'transcription', source_url: url,
@@ -279,19 +332,34 @@ async function runTranscription({ url, metadata }: TranscriptionInput, epoch: nu
 	await poll(epoch, url, accepted.task_id);
 }
 
-async function startTranscription(epoch = generation): Promise<void> {
+async function startProcessing(useOriginal: boolean, epoch = generation, readOriginalNote?: () => Promise<string>): Promise<void> {
 	if (!pending || epoch !== generation || startingTranscription || (task && !terminal(task))) return;
+	const input = pending;
 	startingTranscription = true;
 	element('confirmation').hidden = true;
 	element('error').hidden = true;
+	updateControls();
 	try {
-		await runTranscription({ ...pending, metadata: {
-			...pending.metadata, markdown: preserveClipping(markdownField().value, originalTranscriptText),
-		} }, epoch);
+		const body = markdownField().value;
+		const title = titleField().value;
+		const originalMarkdownHasSubtitles = useOriginal && hasOriginalTranscript(originalTemplateMarkdown ?? '', originalTranscriptBlocks);
+		const markdown = useOriginal && readOriginalNote ? await readOriginalNote() : body;
+		if (useOriginal && readOriginalNote && !await currentTabStillMatches(input.url, epoch)) return;
+		await runTranscription({ url: input.url, metadata: {
+			...input.metadata,
+			...(useOriginal && title.trim() ? { title } : {}),
+			markdown: useOriginal ? markdown : preserveClipping(markdown, originalTranscriptBlocks),
+		}, ...(useOriginal ? {
+			original_subtitles: input.original_subtitles,
+			original_markdown_has_subtitles: originalMarkdownHasSubtitles,
+		} : {}) }, epoch);
 	} catch (error) {
 		if (epoch === generation) setError(error);
 	} finally {
-		if (epoch === generation) startingTranscription = false;
+		if (epoch === generation) {
+			startingTranscription = false;
+			updateControls();
+		}
 	}
 }
 
@@ -361,14 +429,18 @@ async function poll(epoch: number, url: string, taskId: string, retrying = false
 	}
 }
 
-function attachVideoControls(): void {
+function attachVideoControls(readOriginalNote?: () => Promise<string>): void {
 	if (controlsAttached) return;
 	controlsAttached = true;
 	const content = markdownField();
 	content.addEventListener('input', onMarkdownEdited);
 	titleField().addEventListener('input', onTitleEdited);
-	element('yes').addEventListener('click', () => { void startTranscription(); });
+	element('yes').addEventListener('click', () => { void startProcessing(false); });
 	element('no').addEventListener('click', () => {
+		if (pending?.original_subtitles?.length) {
+			void startProcessing(true, generation, readOriginalNote);
+			return;
+		}
 		element('confirmation').hidden = true;
 		setStatus(text.ready);
 	});
@@ -415,7 +487,8 @@ async function applyConfiguredLanguage(): Promise<void> {
 
 /** The upstream popup owns extraction and rendering; only video pages use the engine cache. */
 export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined,
-	getOriginalContent: () => Promise<ContentResponse | null>, onVideoReady: () => void = () => {}): Promise<void> {
+	getOriginalContent: () => Promise<ContentResponse | null>, onVideoReady: () => void = () => {},
+	readOriginalNote?: () => Promise<string>): Promise<void> {
 	const epoch = nextGeneration();
 	popupOpenedAt = performance.now();
 	measure('T0_popup_initialization', popupOpenedAt);
@@ -433,7 +506,7 @@ export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined
 		if (await currentTabStillMatches(pageUrl, epoch)) await applyConfiguredLanguage();
 	}).catch(() => undefined);
 	showControls();
-	attachVideoControls();
+	attachVideoControls(readOriginalNote);
 	const originalClipping = originalPopupReady.then(success => success ? markdownField().value : null);
 	loadReprocessInput = async () => {
 		const clipping = await originalClipping;
@@ -442,8 +515,7 @@ export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined
 			throw new NativeError('VIDEO_REPROCESS_SOURCE_UNAVAILABLE', 'Could not read the original clipping.');
 		}
 		const input = transcriptionInput(candidate, extracted);
-		const transcript = extracted.extractedContent?.transcript;
-		input.metadata.markdown = preserveClipping(clipping, typeof transcript === 'string' ? transcript : '');
+		input.metadata.markdown = preserveClipping(clipping, transcriptBlocks(extracted, defuddleTranscript(extracted.content), candidate.url));
 		return input;
 	};
 
@@ -505,14 +577,16 @@ export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined
 				onVideoReady();
 			}
 			const extracted = await getOriginalContent().catch(() => null);
-			const upstreamSucceeded = await originalPopupReady;
+			const clipping = await originalClipping;
 			measure('original_extraction', detectionStarted);
 			measure('T2_original_extraction_completed', popupOpenedAt);
-			if (!upstreamSucceeded || !extracted || !await currentTabStillMatches(pageUrl, epoch)) return;
+			if (clipping === null || !extracted || !await currentTabStillMatches(pageUrl, epoch)) return;
 			const readyStarted = performance.now();
 			pending = transcriptionInput(candidate, extracted);
-			const hasTranscript = hasTranscriptText(extracted.extractedContent?.transcript);
-			originalTranscriptText = hasTranscript ? extracted.extractedContent.transcript : '';
+			const transcriptHtml = defuddleTranscript(extracted.content);
+			pending.original_subtitles = readOriginalSubtitles(extracted, transcriptHtml);
+			const hasTranscript = !!pending.original_subtitles?.length;
+			originalTranscriptBlocks = transcriptBlocks(extracted, transcriptHtml, pageUrl);
 			measure('transcript_detection', readyStarted);
 			measure('T3_transcript_detection_completed', popupOpenedAt);
 			if (current && !terminal(current)) {
@@ -524,7 +598,7 @@ export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined
 				element('confirmation').hidden = false;
 				if (!settled) setStatus(text.confirm);
 			}
-			if (!settled && !hasTranscript) await startTranscription(epoch);
+			if (!settled && !hasTranscript) await startProcessing(false, epoch);
 		} catch (error) {
 			if (await currentTabStillMatches(pageUrl, epoch)) setError(error);
 		}

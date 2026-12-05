@@ -14,25 +14,31 @@ def _digest(text):
     return sha256(text.encode("utf-8")).hexdigest()
 
 
-def render_clip_text(result):
+def render_clip_text(result, *, original_markdown=None, preserve_original_markdown=False):
     metadata = result["metadata"]
     title = (result["title"] or "Untitled video").replace("\r", " ").replace("\n", " ")
-    frontmatter = {"title": title, "source": metadata["url"], "type": "video"}
-    for key in ("author", "channel", "published", "duration", "thumbnail"):
-        if metadata.get(key) is not None:
-            frontmatter[key] = metadata[key]
-    lines = ["---", *(f"{key}: {json.dumps(value, ensure_ascii=False)}" for key, value in frontmatter.items()),
-             "---", "", f"# {title}", ""]
-    for heading, key in (("Description", "description"), ("Original clipping", "markdown")):
-        if metadata.get(key):
-            lines.extend([f"## {heading}", "", str(metadata[key]), ""])
-    prefix = "\n".join(lines).replace("\r\n", "\n").replace("\r", "\n") + "\n"
+    if isinstance(original_markdown, str) and original_markdown.strip():
+        if preserve_original_markdown:
+            return {"title": title, "markdown": original_markdown}
+        prefix = original_markdown + "\n\n"
+    else:
+        frontmatter = {"title": title, "source": metadata["url"], "type": "video"}
+        for key in ("author", "channel", "published", "duration", "thumbnail"):
+            if metadata.get(key) is not None:
+                frontmatter[key] = metadata[key]
+        lines = ["---", *(f"{key}: {json.dumps(value, ensure_ascii=False)}" for key, value in frontmatter.items()),
+                 "---", "", f"# {title}", ""]
+        for heading, key in (("Description", "description"), ("Original clipping", "markdown")):
+            if metadata.get(key):
+                lines.extend([f"## {heading}", "", str(metadata[key]), ""])
+        prefix = "\n".join(lines).replace("\r\n", "\n").replace("\r", "\n") + "\n"
 
     parts = ["## Transcript\n"]
     length = len(parts[0])
     spans = []
     for segment in result["segments"]:
-        timestamp = f"\n[{_timestamp(segment['start'])}] "
+        start = segment.get("start", segment.get("end"))
+        timestamp = f"\n[{_timestamp(start)}] " if start is not None else "\n"
         text = segment["text"].replace("\r\n", "\n").replace("\r", "\n")
         labels = "&".join(speaker.replace("speaker", "Speaker", 1) for speaker in segment.get("speaker", ()))
         speaker_prefix = f"[{labels}] " if labels else ""

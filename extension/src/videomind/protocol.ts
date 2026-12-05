@@ -1,6 +1,6 @@
 export type Language = 'en' | 'zh-CN' | 'ja';
 export const PROTOCOL_VERSION = 2;
-export const commands = ['GET_CONFIGURATION', 'SWITCH_WHISPER_MODEL', 'SET_DIARIZATION', 'START_TRANSCRIPTION',
+export const commands = ['GET_CONFIGURATION', 'SWITCH_WHISPER_MODEL', 'SET_DIARIZATION', 'START_TRANSCRIPTION', 'START_SUBTITLE_PROCESSING',
  'GET_TASK_STATUS', 'CANCEL_TASK', 'SAVE_ORIGINAL', 'GET_CACHED_MARKDOWN',
  'GET_HISTORY_MARKDOWN', 'UPDATE_CACHED_MARKDOWN', 'DELETE_CACHED_MARKDOWN', 'REMOVE_CACHED_SPEAKERS',
  'GET_HISTORY', 'DELETE_HISTORY', 'CLEAR_HISTORY', 'GET_PENDING_SETTINGS_MIGRATION',
@@ -25,6 +25,7 @@ export interface Configuration {
  diarization_task?: DiarizationTask | null;
 }
 export interface Result { markdown: string; title: string; IsDiarization?: boolean }
+export interface OriginalSubtitle { text: string; start?: number; end?: number }
 export interface Task {
 	task_id: string; kind: 'transcription'; source_url: string; state: string; progress: number;
 	message: string; result: Result | null; error: SafeError | null;

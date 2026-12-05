@@ -1,3 +1,10 @@
+.clipper:has(#action-buttons.transcribing, #note-content-field[data-clipper-plus-markdown='true']) {
+	> .metadata-properties-header,
+	> .metadata-properties {
+		display: none;
+	}
+}
+
 /* Video progress replaces the visible note body while its value stays intact. */
 #note-content-container {
 	#note-content-field[hidden],

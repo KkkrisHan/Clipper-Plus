@@ -43,8 +43,9 @@ def _read_interval(item, location, *, required=True):
     return start, end
 
 
-def _text_units(transcribe_result, *, allow_single_caption_boundary=False):
+def _text_units(transcribe_result, *, allow_single_caption_boundary=False, require_words=False):
     """Yield original text units and the source index for atomic subtitles."""
+    _require_list(transcribe_result, "transcribe_result")
     previous_start = 0
     for index, segment in enumerate(transcribe_result):
         location = f"transcribe_result[{index}]"
@@ -54,6 +55,8 @@ def _text_units(transcribe_result, *, allow_single_caption_boundary=False):
         if words is not None and not isinstance(words, list):
             raise ValueError(f"{location}.words must be a list or None")
         text = "".join(segment["text"].split())
+        if require_words and text and not words:
+            raise ValueError(f"{location} needs word-level timestamps")
         if words or not text:
             _read_interval(segment, location, required=False)
         if not words and not text:
@@ -253,12 +256,16 @@ def _is_single_word(text):
                     for char in text[:token.start()] + text[token.end():]))
 
 
-def get_result(url, page_metadata, video_metadata, transcribe_result, diarization_result=None) -> dict:
+def get_result(url, page_metadata, video_metadata, transcribe_result, diarization_result=None, *,
+               original_subtitles=False) -> dict:
     metadata = _merge_metadata(page_metadata, video_metadata, url)
     _require_list(transcribe_result, "transcribe_result")
     segments = []
     if transcribe_result:
-        if diarization_result is None:
+        if diarization_result is None and original_subtitles:
+            segments = [{key: subtitle[key] for key in ("start", "end", "text") if key in subtitle}
+                        for subtitle in transcribe_result]
+        elif diarization_result is None:
             for _ in _text_units(transcribe_result, allow_single_caption_boundary=True):
                 pass
             segments = segment_transcript(transcribe_result)

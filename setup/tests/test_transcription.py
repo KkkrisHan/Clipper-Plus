@@ -150,20 +150,57 @@ class PipelineTests(unittest.TestCase):
         self.addCleanup(self.url.stop)
         self.addCleanup(self.which.stop)
 
+    def test_original_subtitles_without_diarization_need_no_audio(self):
+        original = [{"start": 1.25, "text": "Original caption."}, {"text": "Untimed caption."}]
+        with tempfile.TemporaryDirectory() as root, patch.object(workflow, "_run_child") as child, \
+                patch.object(workflow.shutil, "which") as which, \
+                patch.object(workflow, "get_result", wraps=get_result.get_result) as assemble:
+            progress = Mock()
+            result = workflow.process_video("https://example.com/v", {}, {}, progress, threading.Event(), root,
+                                            original_subtitles=original)
+            self.assertEqual(list(Path(root).iterdir()), [])
+        child.assert_not_called()
+        which.assert_not_called()
+        self.assertIs(assemble.call_args.kwargs["original_subtitles"], True)
+        self.assertIs(assemble.call_args.args[3], original)
+        self.assertEqual(result["markdown"].split("## Transcript\n", 1)[1],
+                         "\n[00:00:01] Original caption.\n\nUntimed caption.\n")
+        self.assertIs(result["IsDiarization"], False)
+        self.assertEqual([call.args[0] for call in progress.call_args_list], ["GENERATING_MARKDOWN"])
+
+    def test_original_subtitles_run_diarization_without_whisper_or_early_result(self):
+        original = [{"start": 1, "end": 2, "text": "Original caption."}]
+        with tempfile.TemporaryDirectory() as root, patch.object(workflow, "_run_child", side_effect=[
+            {"audio": "audio.webm", "metadata": {}}, [{"start": 0, "end": 3, "speaker": "Alice"}],
+        ]) as child, patch.object(workflow, "get_result") as assemble:
+            progress = Mock()
+            with self.assertRaises(AppError) as caught:
+                workflow.process_video("https://example.com/v", {}, {}, progress, threading.Event(), root,
+                                       original_subtitles=original, is_diarization=True)
+            self.assertEqual(list(Path(root).iterdir()), [])
+        self.assertEqual(caught.exception.code, "SUBTITLE_ALIGNMENT_REQUIRED")
+        self.assertEqual([call.args[0] for call in child.call_args_list], [downloader._download_worker, workflow._diarize_worker])
+        self.assertEqual(child.call_args.args[1], ("audio.webm",))
+        self.assertEqual([call.args[0] for call in progress.call_args_list], ["DOWNLOADING", "DIARIZING"])
+        assemble.assert_not_called()
+
     def test_pipeline_cleans_audio_and_produces_metadata_and_progress(self):
         def run(target, arguments, *rest, **kwargs):
             if target == downloader._download_worker:
                 audio = Path(arguments[1]) / "audio.webm"
                 audio.write_bytes(b"fake audio")
                 return {"audio": str(audio), "metadata": {"title": "Video", "author": "Channel"}}
-            return [{"start": 5, "end": 8, "text": "Transcribed sentence."}]
+            return [{"start": 5, "end": 8, "text": "Transcribed sentence.", "words": [
+                {"start": 5, "end": 7.5, "text": "Transcribed"}, {"start": 7.5, "end": 8, "text": " sentence."},
+            ]}]
         progress = Mock()
         service_config = {"js_runtime_path": r"C:\\VideoMind\\deno.exe"}
         calls = []
         def recording_run(target, arguments, *rest, **kwargs):
             calls.append((target, arguments))
             return run(target, arguments, *rest, **kwargs)
-        with tempfile.TemporaryDirectory() as root, patch.object(workflow, "_run_child", side_effect=recording_run):
+        with tempfile.TemporaryDirectory() as root, patch.object(workflow, "_run_child", side_effect=recording_run), \
+                patch.object(workflow, "get_result", wraps=get_result.get_result) as assemble:
             result = workflow.process_video("https://example.com/v", {"title": "Upstream title", "markdown": "Original page description"}, {}, progress, threading.Event(), root, service_config=service_config)
             self.assertEqual(list(Path(root).iterdir()), [])
         self.assertEqual(calls[0][0], downloader._download_worker)
@@ -174,6 +211,8 @@ class PipelineTests(unittest.TestCase):
         self.assertIn("[00:00:05] Transcribed sentence.", result["markdown"])
         self.assertIn("Original page description", result["markdown"])
         self.assertNotIn("metadata", result)
+        self.assertIs(result["IsDiarization"], False)
+        self.assertIs(assemble.call_args.kwargs["original_subtitles"], False)
         self.assertEqual(progress.call_args.args[0], "GENERATING_MARKDOWN")
 
     def test_diarization_uses_the_downloaded_audio_after_whisper(self):
@@ -192,6 +231,7 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(child.call_args.args[1], ("audio.webm",))
         self.assertEqual(result["markdown"].split("## Transcript\n", 1)[1],
                          "\n[00:00:00] [Speaker1&Speaker2] Overlap.\n")
+        self.assertIs(result["IsDiarization"], True)
         self.assertNotIn("segments", result)
 
     def test_diarization_worker_uses_public_interface_and_surfaces_safe_error(self):
@@ -229,7 +269,8 @@ class PipelineTests(unittest.TestCase):
                 audio.write_bytes(b"downloaded audio")
                 audio.chmod(stat.S_IREAD)
                 return {"audio": str(audio), "metadata": {}}
-            return [{"start": 0, "end": 2, "text": "Complete."}]
+            words = [{"start": 0, "end": 2, "text": "Complete."}]
+            return [{**words[0], "words": words}]
 
         with tempfile.TemporaryDirectory() as root, patch.object(workflow, "_run_child", side_effect=run):
             result = workflow.process_video("https://example.com/v", {}, {}, Mock(), threading.Event(), root)
@@ -259,11 +300,45 @@ class PipelineTests(unittest.TestCase):
             self.assertEqual(caught.exception.code, "NO_SPEECH_DETECTED")
             self.assertEqual(list(Path(root).iterdir()), [])
 
+    def test_missing_or_invalid_word_timestamps_stop_before_diarization(self):
+        segment = {"start": 0, "end": 3, "text": "Recognized words"}
+        for words in ([], [{"start": 0, "end": None, "text": "Recognized words"}],
+                      [{"start": 0, "end": 3, "text": "Recognized"}]):
+            with self.subTest(words=words), tempfile.TemporaryDirectory() as root, \
+                    patch.object(workflow, "_run_child", side_effect=[
+                        {"audio": "audio.webm", "metadata": {}}, [{**segment, "words": words}],
+                    ]) as child, patch.object(workflow, "get_result") as assemble, self.assertRaises(AppError) as caught:
+                workflow.process_video("https://example.com/v", {}, {}, Mock(), threading.Event(), root, is_diarization=True)
+            self.assertEqual(caught.exception.code, "TRANSCRIPTION_FAILED")
+            self.assertEqual([call.args[0] for call in child.call_args_list], [downloader._download_worker, transcription._whisper_worker])
+            assemble.assert_not_called()
+
+    def test_cancellation_after_whisper_result_stops_before_diarization(self):
+        cancel = threading.Event()
+
+        def run(target, *_args, **_kwargs):
+            if target is downloader._download_worker:
+                return {"audio": "audio.webm", "metadata": {}}
+            cancel.set()
+            word = {"start": 0, "end": 3, "text": "Valid"}
+            return [{**word, "words": [word]}]
+
+        with tempfile.TemporaryDirectory() as root, patch.object(workflow, "_run_child", side_effect=run) as child, \
+                patch.object(workflow, "get_result") as assemble:
+            with self.assertRaises(AppError) as caught:
+                workflow.process_video("https://example.com/v", {}, {}, Mock(), cancel, root, is_diarization=True)
+            self.assertEqual(list(Path(root).iterdir()), [])
+        self.assertEqual(caught.exception.code, "CANCELLED")
+        self.assertEqual([call.args[0] for call in child.call_args_list], [downloader._download_worker, transcription._whisper_worker])
+        assemble.assert_not_called()
+
     def test_whisper_batches_with_word_times_and_monotonic_progress(self):
+        from numpy import float64
+
         upstream = [types.SimpleNamespace(
             start=0.2, end=2, text=" Real words ",
-            words=[types.SimpleNamespace(start=.2, end=.8, word=" Real"),
-                   types.SimpleNamespace(start=.8, end=2, word=" words")]),
+            words=[types.SimpleNamespace(start=float64(.2), end=float64(.8), word=" Real"),
+                   types.SimpleNamespace(start=float64(.8), end=float64(2), word=" words")]),
             types.SimpleNamespace(start=1, end=1.5, text="Earlier end"),
             types.SimpleNamespace(start=3, end=4, text="Later end")]
         for configured in ("auto", "zh"):
@@ -285,6 +360,9 @@ class PipelineTests(unittest.TestCase):
                 self.assertEqual(segments[0], {"start": .2, "end": 2, "text": "Real words", "words": [
                     {"start": .2, "end": .8, "text": " Real"}, {"start": .8, "end": 2, "text": " words"},
                 ]})
+                for word, _ in get_result._text_units(segments[:1], require_words=True):
+                    self.assertIs(type(word["start"]), float)
+                    self.assertIs(type(word["end"]), float)
                 self.assertEqual(len(segments), 3)
                 self.assertEqual([call.args[0][1][1] for call in connection.send.call_args_list], [.7, .9])
 

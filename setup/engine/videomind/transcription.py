@@ -1,6 +1,4 @@
 """Whisper model loading and batch inference for a downloaded audio file."""
-import math
-
 from .errors import AppError, _log_exception, _safe_error
 from .whisper_models import DEFAULT_MODEL, load_model
 
@@ -25,21 +23,10 @@ def _whisper_worker(audio, config, connection):
         for segment in segments:
             start, end = float(segment.start), float(segment.end)
             text = str(segment.text).strip()
-            if not (math.isfinite(start) and math.isfinite(end)):
-                continue
             if text:
-                item = {"start": max(0, start), "end": max(0, start, end), "text": text}
-                words = getattr(segment, "words", None)
-                if words:
-                    item["words"] = [
-                        {"start": max(0, float(word.start)),
-                         "end": max(0, float(word.end)),
-                         "text": str(word.word)}
-                        for word in words
-                        if math.isfinite(float(word.start)) and math.isfinite(float(word.end))
-                        and str(word.word)
-                    ]
-                output.append(item)
+                words = [{"start": float(word.start), "end": float(word.end), "text": word.word}
+                         for word in (getattr(segment, "words", None) or [])]
+                output.append({"start": start, "end": end, "text": text, "words": words})
             percent = int(min(100, max(0, end) * 100 / duration))
             if percent > last:
                 last = percent

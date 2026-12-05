@@ -290,6 +290,7 @@ class CompletedMarkdownStoreTests(unittest.TestCase):
                 raise AssertionError("Test did not release the worker")
             if metadata["outcome"] == "FAILED":
                 raise AppError("DIARIZATION_FAILED", "Test failure.")
+            self.assertIs(is_diarization, True)
             return {"title": "New", "markdown": "# Replacement", "IsDiarization": not is_diarization}
 
         app = Application(config, transcriber=transcriber, cache_store=self.store)
@@ -322,7 +323,7 @@ class CompletedMarkdownStoreTests(unittest.TestCase):
                 cached = reopened.handle({"id": "reopen", "type": "GET_CACHED_MARKDOWN", "payload": {"url": self.url}})["data"]
                 if outcome == "COMPLETED":
                     self.assertEqual(cached["entry"]["markdown"], "# Replacement")
-                    self.assertIs(cached["entry"]["IsDiarization"], True)
+                    self.assertIs(cached["entry"]["IsDiarization"], False)
                     self.assertIs(cached["IsDiarization"], False)
                     self.assertNotIn("replace_cache_version", task["result"])
                 else:

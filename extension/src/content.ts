@@ -12,6 +12,7 @@ import { saveFile } from './utils/file-utils';
 import { debugLog } from './utils/debug';
 import { updateSidebarWidth, addResizeHandle, cleanupResizeHandlers } from './utils/iframe-resize';
 import { parseForClip } from './utils/clip-utils';
+import type { OriginalSubtitle } from './videomind/protocol';
 
 declare global {
 	interface Window {
@@ -91,6 +92,7 @@ declare global {
 		content: string;
 		selectedHtml: string;
 		extractedContent: { [key: string]: string };
+		originalSubtitles?: OriginalSubtitle[];
 		schemaOrgData: any;
 		fullHtml: string;
 		highlights: string[];
@@ -224,6 +226,24 @@ declare global {
 				const extractedContent: { [key: string]: string } = {
 					...defuddled.variables,
 				};
+				const captionTracks = Array.from(document.querySelectorAll<HTMLTrackElement>('video track')).filter(({ readyState, track }) =>
+					readyState === HTMLTrackElement.LOADED && track.mode !== 'disabled' &&
+					['captions', 'subtitles'].includes(track.kind) && track.cues?.length);
+				const showingTracks = captionTracks.filter(({ track }) => track.mode === 'showing');
+				const hiddenTracks = captionTracks.filter(({ track }) => track.mode === 'hidden');
+				let originalSubtitles: OriginalSubtitle[] = [];
+				for (const { track } of [...showingTracks, ...hiddenTracks]) {
+					const cues = Array.from(track.cues || []);
+					if (!cues.every(cue => cue instanceof VTTCue)) continue;
+					originalSubtitles = cues.flatMap(cue => {
+						const text = cue.getCueAsHTML().textContent?.trim();
+						if (!text) return [];
+						const { startTime, endTime } = cue;
+						return [{ text, ...(Number.isFinite(startTime) && startTime >= 0 ? { start: startTime } : {}),
+							...(Number.isFinite(endTime) && endTime >= Math.max(0, startTime) ? { end: endTime } : {}) }];
+					});
+					if (originalSubtitles.length) break;
+				}
 
 				// Create a new DOMParser
 				const parser = new DOMParser();
@@ -273,6 +293,7 @@ declare global {
 					description: defuddled.description,
 					domain: getDomain(document.URL),
 					extractedContent: extractedContent,
+					...(originalSubtitles.length ? { originalSubtitles } : {}),
 					favicon: defuddled.favicon,
 					fullHtml: cleanedHtml,
 					highlights: highlighter.getHighlights(),
