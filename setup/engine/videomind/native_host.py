@@ -66,11 +66,10 @@ def bridge(input_stream, output_stream, handler=call_engine):
 
 
 def configure_frozen_installation(executable):
-    # The one-file host extracts Python modules into a temporary directory.
-    # Its installed executable stays in <project>/runtime/host/.
     executable = Path(executable).resolve()
-    os.environ["CLIPPER_PLUS_PROJECT_ROOT"] = str(executable.parents[2])
-    location = executable.with_name("config-location.txt")
+    host_dir = executable.parents[1]
+    os.environ["CLIPPER_PLUS_PROJECT_ROOT"] = str(host_dir.parents[1])
+    location = host_dir / "config-location.txt"
     if location.is_file():
         os.environ["VIDEOMIND_CONFIG"] = location.read_text(encoding="utf-8").strip()
 
@@ -96,6 +95,14 @@ def main(argv=None):
         extension_id = config.get("service", {}).get("extension_id", "")
         if not extension_id or args.origin != f"chrome-extension://{extension_id}/":
             raise AppError("NATIVE_ORIGIN_DENIED", "This extension is not registered with Clipper Plus Setup.")
+        if isinstance(request, dict) and request.get("type") == "GET_TASK_STATUS":
+            try:
+                return call_engine(request, connect_timeout=0.15, response_timeout=5.0)
+            except AppError as error:
+                if error.code != "ENGINE_NOT_READY":
+                    raise
+            ensure_engine_ready(config_file)
+            return call_engine(request, response_timeout=5.0)
         ensure_engine_ready(config_file)
         return call_engine(request)
 

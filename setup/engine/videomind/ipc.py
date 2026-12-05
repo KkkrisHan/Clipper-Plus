@@ -29,7 +29,7 @@ def read_pipe(handle):
     return decode_message(raw)
 
 
-def call_engine(request, address=None, connect_timeout=3.0):
+def call_engine(request, address=None, connect_timeout=3.0, *, response_timeout=None):
     import pywintypes
     import win32con
     import win32file
@@ -58,6 +58,13 @@ def call_engine(request, address=None, connect_timeout=3.0):
                 time.sleep(0.025)
         win32pipe.SetNamedPipeHandleState(handle, win32pipe.PIPE_READMODE_MESSAGE, None, None)
         win32file.WriteFile(handle, raw)
+        if response_timeout is not None:
+            deadline = time.monotonic() + response_timeout
+            while not win32pipe.PeekNamedPipe(handle, 0)[1]:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise AppError("IPC_RESPONSE_TIMEOUT", "The background Engine did not respond in time.", True)
+                time.sleep(min(0.005, remaining))
         return read_pipe(handle)
     except pywintypes.error as exc:
         winerror = getattr(exc, "winerror", None)

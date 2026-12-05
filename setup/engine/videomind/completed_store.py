@@ -11,6 +11,7 @@ import threading
 import time
 from urllib.parse import parse_qs, urlsplit, urlunsplit
 
+from .clip_text import move_speaker_markers, remove_speaker_markers
 from .errors import AppError
 
 _log = logging.getLogger("videomind.cache")
@@ -77,6 +78,21 @@ def canonical_url(value: str) -> str:
 
 def _timestamp() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def _cache_version(entry):
+    return f"{entry.get('task_id') or ''}:{int(entry.get('IsDiarization') is True)}"
+
+
+def _check_cache_version(entry, expected):
+    if expected is not None and (not isinstance(entry, dict) or _cache_version(entry) != expected):
+        raise AppError("VIDEO_CACHE_CHANGED", "The cached clip changed. Reopen the popup to load the latest text.", True)
+
+
+def _public_entry(entry):
+    return {key: entry.get(key) for key in ("url", "title", "markdown", "completed_at", "task_id")} | {
+        "source": "cache", "IsDiarization": entry.get("IsDiarization") is True, "cache_version": _cache_version(entry),
+    }
 
 
 def _path_lock(path: Path) -> threading.RLock:
@@ -192,9 +208,13 @@ class CompletedMarkdownStore:
         title = title[:MAX_TITLE_LENGTH]
         completed_at = _timestamp()
         entry = {"url": source_url, "title": title, "markdown": result["markdown"],
-                 "completed_at": completed_at, "task_id": task_id}
+                 "completed_at": completed_at, "task_id": task_id,
+                 "IsDiarization": result.get("IsDiarization") is True}
+        if entry["IsDiarization"] and result.get("speaker_markers"):
+            entry["speaker_markers"] = result["speaker_markers"]
 
         def save(data):
+            _check_cache_version(data["entries"].get(key), result.get("replace_cache_version"))
             data["entries"][key] = entry
             previous = data["history"].get(key, {})
             history = {"url": source_url, "title": title, "completed_at": completed_at,
@@ -210,7 +230,7 @@ class CompletedMarkdownStore:
         data = self._read()
         entry = data["entries"].get(key)
         if isinstance(entry, dict) and isinstance(entry.get("markdown"), str):
-            return {key: entry.get(key) for key in ("url", "title", "markdown", "completed_at", "task_id")} | {"source": "cache"}
+            return _public_entry(entry)
         return None
 
     def get_history_markdown(self, url: str) -> dict | None:
@@ -218,7 +238,7 @@ class CompletedMarkdownStore:
         data = self._read()
         entry = data["entries"].get(key)
         if isinstance(entry, dict) and isinstance(entry.get("markdown"), str):
-            return {key: entry.get(key) for key in ("url", "title", "markdown", "completed_at", "task_id")} | {"source": "cache"}
+            return _public_entry(entry)
         history = data["history"].get(key)
         local_path = history.get("local_path") if isinstance(history, dict) else None
         if not isinstance(local_path, str):
@@ -240,23 +260,43 @@ class CompletedMarkdownStore:
                 "markdown": markdown, "completed_at": history.get("completed_at", ""),
                 "task_id": history.get("task_id", ""), "source": "file"}
 
-    def update_markdown(self, url: str, markdown: str, title: str | None = None) -> dict:
+    def remove_speakers(self, url: str, cache_version: str) -> dict:
         key = canonical_url(url)
-        if not isinstance(markdown, str) or not markdown.strip() or len(markdown.encode("utf-8")) > MAX_MARKDOWN_BYTES:
-            raise AppError("INVALID_REQUEST", "Markdown must be nonempty and within the cache size limit.")
+
+        def remove(data):
+            entry = data["entries"].get(key)
+            _check_cache_version(entry, cache_version)
+            if entry.get("IsDiarization") is not True:
+                raise AppError("VIDEO_CACHE_CHANGED", "This clip no longer has a speaker classification to remove.", True)
+            entry["markdown"] = remove_speaker_markers(entry["markdown"], entry.get("speaker_markers"))
+            entry["IsDiarization"] = False
+            entry.pop("speaker_markers", None)
+            return _public_entry(entry)
+
+        return self._update(remove)
+
+    def update_markdown(self, url: str, markdown: str, title: str | None = None, cache_version=None) -> dict:
+        key = canonical_url(url)
+        if not isinstance(markdown, str) or len(markdown.encode("utf-8")) > MAX_MARKDOWN_BYTES:
+            raise AppError("INVALID_REQUEST", "Markdown must be text within the cache size limit.")
         now = _timestamp()
 
         def update(data):
             entry = data["entries"].get(key)
+            _check_cache_version(entry, cache_version)
             history = data["history"].get(key)
             if not isinstance(entry, dict):
                 if not isinstance(history, dict):
                     raise AppError("MARKDOWN_NOT_FOUND", "There is no completed Markdown cache for this video.")
                 entry = {"url": history.get("url", url), "title": history.get("title", "Video"),
                          "completed_at": history.get("completed_at", now), "task_id": history.get("task_id", "")}
+            markers = entry.get("speaker_markers")
+            if markers:
+                entry["speaker_markers"] = move_speaker_markers(entry["markdown"], markdown, markers)
             if title:
                 entry["title"] = title
             entry["markdown"] = markdown
+            entry.setdefault("IsDiarization", False)
             entry["edited_at"] = now
             data["entries"][key] = entry
             if isinstance(history, dict):

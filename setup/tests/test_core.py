@@ -192,6 +192,7 @@ class ApplicationTests(unittest.TestCase):
             self.assertEqual(task["source_url"], "https://example.com/v")
             cached = call("GET_CACHED_MARKDOWN", {"url": "https://example.com/v"})["entry"]
             self.assertEqual(cached["markdown"], original["markdown"])
+            self.assertIs(cached["IsDiarization"], False)
             history = call("GET_HISTORY", {"limit": 50, "offset": 0})
             self.assertEqual(history["items"][0]["task_id"], identifier)
             first = call("SAVE_ORIGINAL", {**original, "source_url": "https://example.com/v"})["path"]
@@ -211,7 +212,7 @@ class ApplicationTests(unittest.TestCase):
             config["service"] = {"js_runtime_path": str(Path(root) / "deno.exe")}
             received = []
 
-            def transcriber(url, metadata, whisper_config, progress, cancel, service_config=None):
+            def transcriber(url, metadata, whisper_config, progress, cancel, service_config=None, *, is_diarization):
                 received.append(service_config)
                 return {"title": "Video", "markdown": "# Original"}
 

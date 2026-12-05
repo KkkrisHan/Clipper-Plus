@@ -42,9 +42,9 @@ def probe_transcription(url, service_config):
         result = process_video(url, {}, {"model": "base", "device": "cpu", "compute_type": "int8"},
                                lambda *args: None, threading.Event(), temp_root=directory,
                                service_config=service_config)
-        if not result.get("segments") or not result.get("markdown", "").strip():
+        if "## Transcript\n\n[" not in result.get("markdown", ""):
             raise SystemExit("FAIL: the complete VideoMind pipeline returned no transcript.")
-        print(f"Transcript segments: {len(result['segments'])}; Markdown characters: {len(result['markdown'])}.")
+        print(f"Markdown characters: {len(result['markdown'])}.")
         if list(Path(directory).iterdir()):
             raise SystemExit("FAIL: temporary audio was not cleaned after transcription.")
     print("PASS: complete VideoMind original media-to-Whisper pipeline.")

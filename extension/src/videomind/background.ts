@@ -1,13 +1,8 @@
 import { PROTOCOL_VERSION, commands } from './protocol';
-
-function interfaceLanguage(): 'en' | 'zh-CN' | 'ja' {
- const language = chrome.i18n.getUILanguage().toLowerCase();
- if (language.startsWith('zh')) return 'zh-CN';
- if (language.startsWith('ja')) return 'ja';
- return 'en';
-}
+import { interfaceLanguage } from './i18n';
 
 export function installVideoMindBridge(): void {
+ let pendingEdits = Promise.resolve();
  chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (message?.action !== 'videomind') return;
   // Content scripts share the runtime ID; only private extension pages may invoke native commands.
@@ -51,7 +46,8 @@ export function installVideoMindBridge(): void {
   const forwarded = req.type === 'GET_CACHED_MARKDOWN'
    ? { ...req, payload: { ...req.payload, ui_language: interfaceLanguage() } }
    : req;
-  chrome.runtime.sendNativeMessage('com.videomind.host', forwarded, response => {
+  const send = () => new Promise<void>(done => chrome.runtime.sendNativeMessage('com.videomind.host', forwarded, response => {
+   done();
    const failed = chrome.runtime.lastError;
    if (failed) {
     const detail = (failed.message || '').toLowerCase();
@@ -68,7 +64,11 @@ export function installVideoMindBridge(): void {
        : 'Chrome could not communicate with the Clipper Plus Native Messaging Host.', retryable: true,
     } });
    } else reply(response);
-  });
+  }));
+  // The popup can close while its previous text edit is still being saved.
+  if (req.type === 'UPDATE_CACHED_MARKDOWN') pendingEdits = pendingEdits.then(send, send);
+  else if (req.type === 'GET_CACHED_MARKDOWN') void pendingEdits.then(send, send);
+  else void send();
   return true;
  });
 }

@@ -17,7 +17,7 @@ class NativeEntryTests(unittest.TestCase):
             project = Path(root) / "project"
             host = project / "runtime" / "host"
             host.mkdir(parents=True)
-            executable = host / "videomind-host.exe"
+            executable = host / "videomind-host" / "videomind-host.exe"
             configuration = project / "runtime" / "auth.json"
             (host / "config-location.txt").write_text(str(configuration), encoding="utf-8")
             from unittest.mock import patch

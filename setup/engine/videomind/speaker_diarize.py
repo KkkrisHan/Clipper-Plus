@@ -1,5 +1,6 @@
 """Run speaker diarization with the project-local CPU models."""
 
+from .errors import AppError
 from .runtime import runtime_paths
 
 ONNX_FILE = "onnx/model.onnx"
@@ -42,8 +43,13 @@ def load_diarization(model_dir=None):
 
 def diarize(audio_path: str) -> list[dict]:
     """Return speaker intervals in seconds, rounded to milliseconds."""
+    from av.error import FFmpegError
+
     pipeline = load_diarization()
-    output = pipeline(audio_path)
+    try:
+        output = pipeline(audio_path)
+    except FFmpegError as exc:
+        raise AppError("VIDEO_FORMAT_UNAVAILABLE", "The downloaded audio is missing, unreadable, or uses an unsupported format.") from exc
     return [
         {"start": round(float(turn.start), 3), "end": round(float(turn.end), 3), "speaker": speaker}
         for turn, _, speaker in output.speaker_diarization.itertracks(yield_label=True)

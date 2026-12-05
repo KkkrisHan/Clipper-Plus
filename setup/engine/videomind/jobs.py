@@ -12,6 +12,7 @@ TERMINAL = {"COMPLETED", "FAILED", "CANCELLED"}
 class JobManager:
     def __init__(self, on_completed=None):
         self._lock = threading.RLock()
+        self._completion_lock = threading.Lock()
         self._task = None
         self._cancel = None
         self._on_completed = on_completed
@@ -33,7 +34,7 @@ class JobManager:
             return identifier
 
     def _progress(self, identifier, state, progress, message):
-        if state not in {"DOWNLOADING", "TRANSCRIBING", "GENERATING_MARKDOWN"}:
+        if state not in {"DOWNLOADING", "TRANSCRIBING", "DIARIZING", "GENERATING_MARKDOWN"}:
             return
         with self._lock:
             if self._task["task_id"] == identifier:
@@ -42,18 +43,23 @@ class JobManager:
     def _run(self, identifier, worker, cancel):
         try:
             result = worker(lambda *args: self._progress(identifier, *args), cancel)
+            persists_clip = self._on_completed and self._task["kind"] == "transcription"
+            public_result = result
+            if persists_clip and isinstance(result, dict):
+                public_result = {key: result[key] for key in ("title", "markdown", "IsDiarization") if key in result}
             # Leave room for the envelope and state fields.
-            if len(encode_message(result)) > 850_000:
+            if len(encode_message(public_result)) > 850_000:
                 raise AppError("MESSAGE_TOO_LARGE", "Result exceeds the native message limit. Clip a shorter source.")
-            with self._lock:
+            with self._completion_lock:
                 if cancel.is_set():
                     raise AppError("CANCELLED", "Task cancelled.")
                 # Keep cancellation and completion persistence linearizable: a
                 # concurrent cancel either wins before this point or observes
                 # the completed task after the cache commit.
-                if self._on_completed and self._task["kind"] == "transcription":
+                if persists_clip:
                     self._on_completed(identifier, self._task["source_url"], result)
-                self._task.update(state="COMPLETED", progress=1.0, message="Task completed.", result=result)
+                with self._lock:
+                    self._task.update(state="COMPLETED", progress=1.0, message="Task completed.", result=public_result)
         except Exception as exc:
             error = exc if isinstance(exc, AppError) else AppError("PROCESSING_FAILED", "The task failed. Check the installation and try again.")
             with self._lock:
@@ -61,14 +67,16 @@ class JobManager:
                 cancelled = error.code == "CANCELLED" or (cancel.is_set() and error.code not in cache_errors)
                 self._task.update(state="CANCELLED" if cancelled else "FAILED", message="Task cancelled." if cancelled else error.message, result=None, error=AppError("CANCELLED", "Task cancelled.").to_dict() if cancelled else error.to_dict())
 
-    def status(self, identifier=None):
+    def status(self, identifier=None, *, include_result=True):
         with self._lock:
             if identifier is not None and (not self._task or identifier != self._task["task_id"]):
                 raise AppError("TASK_NOT_FOUND", "This task is no longer available.")
+            if self._task and not include_result:
+                return deepcopy(self._task | {"result": None})
             return deepcopy(self._task)
 
     def cancel(self, identifier):
-        with self._lock:
+        with self._completion_lock, self._lock:
             self.status(identifier)
             if self._task["state"] not in TERMINAL:
                 self._cancel.set()

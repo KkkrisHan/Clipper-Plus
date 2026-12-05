@@ -11,9 +11,10 @@ from .diarization_setup import run_diarization_setup
 from .errors import AppError
 from .jobs import JobManager, TERMINAL
 from .storage import save_markdown
-from .completed_store import CompletedMarkdownStore, MAX_MARKDOWN_BYTES
+from .completed_store import CompletedMarkdownStore, MAX_MARKDOWN_BYTES, canonical_url
 from .runtime import atomic_json, runtime_paths
 from .workflow import process_video
+from .downloader import _validate_url
 from .whisper_models import MODELS, model_options, prepare_model
 
 _log = logging.getLogger("videomind.engine")
@@ -77,6 +78,19 @@ class Application:
         _log.info("request_received command=%s protocol_version=%s", request_type, request_version)
         try:
             command, payload = validate_request(request)
+            if command == "GET_TASK_STATUS":
+                task_id = payload.get("task_id")
+                if task_id is not None and not isinstance(task_id, str):
+                    raise AppError("INVALID_REQUEST", "Invalid task id.")
+                url = required_text(payload, "url", 8192) if "url" in payload else None
+                task = self.jobs.status(task_id, include_result=url is None)
+                data = {"task": task}
+                if url is not None:
+                    data["matches_source"] = bool(task and task["source_url"] and
+                                                  canonical_url(task["source_url"]) == canonical_url(url))
+                response = {"id": identifier, "status": "ok", "data": data}
+                encode_message(response)
+                return response
             model_switch = self.model_jobs.status() if command == "GET_CONFIGURATION" else None
             diarization_task = self.diarization_jobs.status() if command == "GET_CONFIGURATION" else None
             config = self.config if self.config is not None else load_config()
@@ -103,21 +117,28 @@ class Application:
                 status, data = "accepted", {"task_id": task_id}
             elif command == "START_TRANSCRIPTION":
                 url = required_text(payload, "url", 8192)
+                _validate_url(url)
                 metadata = payload.get("metadata", {})
                 if not isinstance(metadata, dict) or len(encode_message(metadata)) > MAX_MARKDOWN_BYTES + 100_000:
                     raise AppError("INVALID_REQUEST", "Invalid page metadata.")
-                worker = lambda progress, cancel: self.transcriber(
-                    url, metadata, config["whisper"], progress, cancel,
-                    service_config=config.get("service", {}),
-                )
+                replace_version = required_text(payload, "replace_cache_version", 256) if "replace_cache_version" in payload else None
                 with self._diarization_lock:
+                    config = self.config if self.config is not None else load_config()
+                    is_diarization = config.get("IsDiarization", False)
+                    if replace_version is not None:
+                        if not is_diarization:
+                            raise AppError("DIARIZATION_SETTING_CHANGED", "Speaker diarization is now disabled. Reopen the popup.", True)
+                        entry = self.cache_store.get_markdown(url)
+                        if not entry or entry["IsDiarization"] or entry["cache_version"] != replace_version:
+                            raise AppError("VIDEO_CACHE_CHANGED", "The cached clip changed. Reopen the popup to load the latest text.", True)
+
+                    def worker(progress, cancel):
+                        result = self.transcriber(url, metadata, config["whisper"], progress, cancel,
+                                                  service_config=config.get("service", {}), is_diarization=is_diarization)
+                        return {**result, "IsDiarization": is_diarization, "replace_cache_version": replace_version}
+
                     task_id = self.jobs.start("transcription", worker, source_url=url)
                 status, data = "accepted", {"task_id": task_id}
-            elif command == "GET_TASK_STATUS":
-                task_id = payload.get("task_id")
-                if task_id is not None and not isinstance(task_id, str):
-                    raise AppError("INVALID_REQUEST", "Invalid task id.")
-                data = {"task": self.jobs.status(task_id)}
             elif command == "CANCEL_TASK":
                 data = {"task": self.jobs.cancel(required_text(payload, "task_id", 128))}
             elif command == "SAVE_ORIGINAL":
@@ -133,20 +154,34 @@ class Application:
                 data = {"path": path}
             elif command == "GET_CACHED_MARKDOWN":
                 url = required_text(payload, "url", 8192)
+                key = canonical_url(url)
                 language = payload.get("ui_language", "en")
                 if language not in {"en", "zh-CN", "ja"}:
                     language = "en"
-                data = {"entry": self.cache_store.get_markdown(url), "language": language}
+                current = self.jobs.status()
+                active_task = current if (current and current["state"] not in TERMINAL and current["source_url"]
+                                          and canonical_url(current["source_url"]) == key) else None
+                data = {"entry": self.cache_store.get_markdown(url), "language": language,
+                        "IsDiarization": config.get("IsDiarization", False), "active_task": active_task}
+            elif command == "REMOVE_CACHED_SPEAKERS":
+                url = required_text(payload, "url", 8192)
+                cache_version = required_text(payload, "cache_version", 256)
+                with self._diarization_lock:
+                    config = self.config if self.config is not None else load_config()
+                    if config.get("IsDiarization", False):
+                        raise AppError("DIARIZATION_SETTING_CHANGED", "Speaker diarization is now enabled. Reopen the popup.", True)
+                    data = {"entry": self.cache_store.remove_speakers(url, cache_version)}
             elif command == "GET_HISTORY_MARKDOWN":
                 url = required_text(payload, "url", 8192)
                 data = {"entry": self.cache_store.get_history_markdown(url)}
             elif command == "UPDATE_CACHED_MARKDOWN":
                 url = required_text(payload, "url", 8192)
-                markdown = required_text(payload, "markdown", MAX_MARKDOWN_BYTES)
+                markdown = payload.get("markdown")
                 title = payload.get("title")
                 if title is not None and (not isinstance(title, str) or len(title) > 1000):
                     raise AppError("INVALID_REQUEST", "Invalid video title.")
-                data = self.cache_store.update_markdown(url, markdown, title)
+                cache_version = required_text(payload, "cache_version", 256) if "cache_version" in payload else None
+                data = self.cache_store.update_markdown(url, markdown, title, cache_version)
             elif command == "DELETE_CACHED_MARKDOWN":
                 url = required_text(payload, "url", 8192)
                 local_path = payload.get("local_path")

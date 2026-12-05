@@ -341,10 +341,14 @@ class SchedulerTests(unittest.TestCase):
 
             def build(_python, output):
                 builds.append(1)
-                (output / "videomind-host.exe").write_bytes(b"host")
+                folder = output / "videomind-host"
+                folder.mkdir(exist_ok=True)
+                (folder / "videomind-host.exe").write_bytes(b"host")
 
             with patch.object(windows_integration, "os", types.SimpleNamespace(name="posix")):
-                register_native_host("python.exe", paths, paths.auth, "a" * 32, build)
+                manifest = register_native_host("python.exe", paths, paths.auth, "a" * 32, build)
+                self.assertEqual(Path(json.loads(manifest.read_text(encoding="utf-8"))["path"]),
+                                 paths.host / "videomind-host" / "videomind-host.exe")
                 register_native_host("python.exe", paths, paths.auth, "a" * 32, build)
                 source.write_text("# changed engine module", encoding="utf-8")
                 register_native_host("python.exe", paths, paths.auth, "a" * 32, build)

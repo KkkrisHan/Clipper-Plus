@@ -22,7 +22,7 @@ from videomind.ipc import call_engine, serve
 from videomind.native_host import read_message, write_message
 
 
-def _delayed_transcriber(url, metadata, config, progress, cancel, service_config=None):
+def _delayed_transcriber(url, metadata, config, progress, cancel, service_config=None, *, is_diarization):
     progress("TRANSCRIBING", 0.5, "Test worker is processing independently.")
     # Keep processing past the bridge's lifetime. Cancellation completes cleanup
     # before the task manager exposes terminal state.
@@ -35,8 +35,14 @@ def _delayed_transcriber(url, metadata, config, progress, cancel, service_config
 
 
 def _engine_process(config, address, ready, cache_path):
-    serve(Application(config, transcriber=_delayed_transcriber,
-                     cache_store=CompletedMarkdownStore(cache_path)), address=address, ready=ready)
+    class TestApplication(Application):
+        def handle(self, request):
+            if isinstance(request, dict) and request.get("id") == "slow-response":
+                time.sleep(0.5)
+            return super().handle(request)
+
+    serve(TestApplication(config, transcriber=_delayed_transcriber,
+                          cache_store=CompletedMarkdownStore(cache_path)), address=address, ready=ready)
 
 
 @unittest.skipUnless(os.name == "nt", "Windows named pipes")
@@ -129,6 +135,26 @@ class NativeLifecycleTests(unittest.TestCase):
         self.assertIn("Complete after Chrome", recovered["data"]["task"]["result"]["markdown"])
         cached = self.call("GET_CACHED_MARKDOWN", {"url": "https://example.com/video"})
         self.assertEqual(cached["data"]["entry"]["markdown"], recovered["data"]["task"]["result"]["markdown"])
+
+    def test_popup_status_matches_canonical_source_without_returning_markdown(self):
+        url = "https://www.youtube.com/watch?v=Clipper1234"
+        started = self.call("START_TRANSCRIPTION", {"url": url})
+        identifier = started["data"]["task_id"]
+        self.wait_terminal(identifier)
+        response = self.call("GET_TASK_STATUS", {"url": "https://youtu.be/Clipper1234"})["data"]
+        self.assertTrue(response["matches_source"])
+        self.assertEqual(response["task"]["task_id"], identifier)
+        self.assertEqual(response["task"]["state"], "COMPLETED")
+        self.assertIsNone(response["task"]["result"])
+        self.assertFalse(self.call("GET_TASK_STATUS", {"url": "https://youtu.be/another1234"})["data"]["matches_source"])
+        self.assertIsNotNone(self.call("GET_TASK_STATUS")["data"]["task"]["result"])
+
+    def test_timed_out_pipe_response_does_not_block_the_next_observer(self):
+        request = {"id": "slow-response", "type": "GET_TASK_STATUS", "payload": {}}
+        with self.assertRaises(AppError) as failure:
+            call_engine(request, self.address, response_timeout=0.05)
+        self.assertEqual(failure.exception.code, "IPC_RESPONSE_TIMEOUT")
+        self.assertEqual(self.call("GET_TASK_STATUS")["status"], "ok")
 
     def test_cancel_busy_and_restart_never_resume(self):
         identifier = self.call("START_TRANSCRIPTION", {"url": "https://example.com/video"})["data"]["task_id"]

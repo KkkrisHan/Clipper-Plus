@@ -11,6 +11,8 @@ import tempfile
 import threading
 import time
 
+from .clip_text import render_clip_text
+from .diarization import diarize
 from .downloader import _download_worker, _validate_url
 from .errors import AppError, _diagnostic_log, _log_exception, _safe_diagnostic, _safe_error
 from .get_result import get_result
@@ -185,9 +187,20 @@ def _run_child(target, arguments, cancel_event, on_progress=None, timeout=90):
                 send.close()
 
 
+def _diarize_worker(audio_path, _connection):
+    try:
+        return diarize(audio_path)
+    except AppError:
+        raise
+    except Exception as exc:
+        if isinstance(exc, (ImportError, FileNotFoundError)):
+            raise AppError("SETUP_REQUIRED", "Speaker diarization is missing components. Run Setup.") from exc
+        raise AppError("DIARIZATION_FAILED", "Speaker diarization failed. Check the installation and try again.", True) from exc
+
+
 def process_video(url: str, page_metadata: dict, whisper_config: dict,
                   on_progress, cancel_event: threading.Event, temp_root=None,
-                  service_config=None) -> dict:
+                  service_config=None, *, is_diarization=False) -> dict:
     _cancelled(cancel_event)
     _validate_url(url)
     if not isinstance(page_metadata, dict) or not isinstance(whisper_config, dict):
@@ -205,12 +218,20 @@ def process_video(url: str, page_metadata: dict, whisper_config: dict,
             downloaded = _run_child(_download_worker, (url, directory, service_config or {}), cancel_event, on_progress, timeout=7200)
             _cancelled(cancel_event)
             on_progress("TRANSCRIBING", 0.5, "Loading Whisper and detecting the spoken language.")
-            segments = _run_child(_whisper_worker, (downloaded["audio"], whisper_config), cancel_event, on_progress, timeout=28800)
+            transcribe_result = _run_child(_whisper_worker, (downloaded["audio"], whisper_config), cancel_event, on_progress, timeout=28800)
             _cancelled(cancel_event)
-            if not segments:
+            if not transcribe_result:
                 raise AppError("NO_SPEECH_DETECTED", "No speech was detected in this video.")
+            diarize_result = None
+            if is_diarization:
+                on_progress("DIARIZING", 0.9, "Identifying speakers.")
+                diarize_result = _run_child(_diarize_worker, (downloaded["audio"],), cancel_event, on_progress, timeout=28800)
+            _cancelled(cancel_event)
             on_progress("GENERATING_MARKDOWN", 0.95, "Preparing the original Markdown.")
-            return get_result(url, page_metadata, downloaded["metadata"], segments)
+            result = get_result(url, page_metadata, downloaded["metadata"], transcribe_result, diarize_result)
+            if not result["segments"]:
+                raise AppError("NO_SPEECH_DETECTED", "No speech was detected in this video.")
+            return render_clip_text(result)
         except _WorkerCleanupError:
             directory = None
             raise

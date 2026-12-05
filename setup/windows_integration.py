@@ -89,7 +89,7 @@ def _native_host_fingerprint(project_root):
 
 def register_native_host(python, paths: RuntimePaths, configuration, extension_id, build_host):
     paths = ensure_runtime(paths)
-    host_exe = paths.host / "videomind-host.exe"
+    host_exe = paths.host / "videomind-host" / "videomind-host.exe"
     fingerprint = _native_host_fingerprint(paths.project_root)
     fingerprint_file = paths.host / "build-fingerprint.txt"
     try:

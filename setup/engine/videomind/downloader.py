@@ -8,7 +8,7 @@ import socket
 import stat
 from urllib.parse import urlsplit
 
-from .errors import AppError, _log_exception, _safe_error
+from .errors import AppError, _diagnostic_log, _safe_error
 
 
 def js_runtime_options(service_config):
@@ -26,6 +26,9 @@ def yt_dlp_options(service_config=None):
         "quiet": True, "no_warnings": True, "logger": _QuietLogger(),
         "noplaylist": True, "socket_timeout": 20, "retries": 2,
         "cachedir": False, "enable_file_urls": False,
+        "external_downloader": "native",
+        # Native HLS can fall back to FFmpeg. Keep that path from opening network inputs.
+        "external_downloader_args": {"ffmpeg_i": ["-protocol_whitelist", "pipe"]},
         "js_runtimes": js_runtime_options(service_config or {}),
         # Python extra installs EJS locally. Never fetch scripts on each video.
         "remote_components": [],
@@ -40,8 +43,16 @@ class _QuietLogger:
 
 def classify_download_error(exc, phase="download"):
     """Return safe actionable errors without retaining yt-dlp's private URL text."""
-    if isinstance(exc, AppError):
-        return exc
+    pending, seen = [exc], set()
+    while pending:
+        error = pending.pop()
+        if not isinstance(error, BaseException) or id(error) in seen:
+            continue
+        if isinstance(error, AppError):
+            return error
+        seen.add(id(error))
+        pending.extend((error.__cause__, getattr(error, "cause", None),
+                        (getattr(error, "exc_info", None) or (None, None))[1]))
     kind = type(exc).__name__
     text = str(exc).lower()
     if any(term in text for term in ("no supported javascript runtime", "no supported js runtime", "javascript runtime is not available")):
@@ -67,34 +78,96 @@ def classify_download_error(exc, phase="download"):
     return AppError("VIDEO_DOWNLOAD_FAILED", "Video processing failed. Check the Clipper Plus diagnostic log for its safe error type and stage.", True)
 
 
-def safe_video_host(url):
-    try:
-        return (urlsplit(url).hostname or "unknown")[:253]
-    except (ValueError, TypeError):
-        return "unknown"
+_NAT64 = ipaddress.IPv6Network("64:ff9b::/96")
+_IPV6_DOCUMENTATION = ipaddress.IPv6Network("3fff::/20")
+_IPV4_PROTOCOL_ASSIGNMENTS = ipaddress.IPv4Network("192.0.0.0/24")
 
 
-def _validate_url(url):
-    if not isinstance(url, str) or not url or len(url) > 8192:
-        raise AppError("INVALID_URL", "Enter a valid public video URL.")
+def _is_public_ip(address):
+    if isinstance(address, ipaddress.IPv6Address):
+        if (address.scope_id is not None or address.is_site_local or address.teredo or address.sixtofour
+                or address in _IPV6_DOCUMENTATION):
+            return False
+        if address.ipv4_mapped is not None:
+            address = address.ipv4_mapped
+        elif address in _NAT64:
+            address = ipaddress.IPv4Address(int(address) & 0xffffffff)
+    # Older supported Python releases may classify part of this IANA block as global.
+    if address in _IPV4_PROTOCOL_ASSIGNMENTS and str(address) not in {"192.0.0.9", "192.0.0.10"}:
+        return False
+    return address.is_global and not (address.is_multicast or address.is_reserved)
+
+
+class _VideoDiagnostic(RuntimeError):
+    pass
+
+
+def _target_error(code, message, stage, host, reason, retryable=False):
+    error = AppError(code, message, retryable)
+    error.__cause__ = _VideoDiagnostic(f"stage={stage} host={host} reason={reason}")
+    return error
+
+
+def _video_target(url):
+    """Parse a network URL and reject local names and addresses without resolving DNS."""
     try:
+        if not isinstance(url, str) or re.search(r"[\x00-\x20\x7f]", url):
+            raise ValueError()
         parsed = urlsplit(url)
         if (parsed.scheme not in {"http", "https"} or not parsed.hostname
                 or parsed.username is not None or parsed.password is not None
-                or parsed.port not in {None, 80, 443}):
+                or parsed.port not in {None, 80, 443}
+                or not re.fullmatch(r"(?:\[[^\[\]]+\]|[^:]+)(?::[0-9]+)?", parsed.netloc)):
             raise ValueError()
-        host = parsed.hostname.rstrip(".").lower()
-        if host == "localhost" or host.endswith((".localhost", ".local", ".internal")):
+        name = parsed.hostname.encode("idna").decode("ascii").lower()
+        if not re.fullmatch(r"[a-z0-9._:-]{1,253}\.?", name) or not name.rstrip("."):
             raise ValueError()
-        addresses = socket.getaddrinfo(host, parsed.port or 443, type=socket.SOCK_STREAM)
-        if not addresses or any(not ipaddress.ip_address(item[4][0].split("%")[0]).is_global
-                                for item in addresses):
-            raise ValueError()
-    except socket.gaierror:
-        raise AppError("NETWORK_ERROR", "The video host could not be reached.", True) from None
-    except (ValueError, TypeError):
-        raise AppError("INVALID_URL", "Only public HTTP or HTTPS video URLs are allowed.") from None
+        host = name.rstrip(".")
+    except ValueError:
+        raise _target_error("INVALID_URL", "Enter a valid HTTP or HTTPS video URL.",
+                            "url_validation", "unknown", "invalid_url")
+
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        address = None
+    if (host in {"localhost", "local", "internal"} or host.endswith((".localhost", ".local", ".internal"))
+            or (address is not None and not _is_public_ip(address))):
+        raise _target_error("VIDEO_DNS_NON_PUBLIC", "The video target is not a public network address.",
+                            "url_validation", host, "non_public_target")
+    return parsed, name, address
+
+
+def _validate_url(url):
+    try:
+        if isinstance(url, str) and len(url) > 8192:
+            raise _target_error("INVALID_URL", "Enter a valid HTTP or HTTPS video URL.",
+                                "url_validation", "unknown", "url_too_long")
+        _video_target(url)
+    except AppError as exc:
+        _diagnostic_log.warning("error_code=%s %s", exc.code, exc.__cause__)
+        raise
     return url
+
+
+def _public_addresses(host, port, address, route):
+    if address is not None:
+        return (str(address),)
+    try:
+        answers = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except socket.gaierror as exc:
+        reason = f"resolver_error errno={exc.errno}"
+    else:
+        addresses = [ipaddress.ip_address(answer[4][0]) for answer in answers]
+        public = tuple(dict.fromkeys(str(ip) for ip in addresses if _is_public_ip(ip)))
+        if public:
+            return public
+        if addresses:
+            raise _target_error("VIDEO_DNS_NON_PUBLIC", "The video target has no public network address.",
+                                "dns_resolution", host, f"no_public_answer count={len(addresses)} route={route}")
+        reason = "empty_answer"
+    raise _target_error("VIDEO_DNS_RESOLUTION_FAILED", "The video host name could not be resolved.",
+                        "dns_resolution", host, f"{reason} route={route}", True)
 
 
 def _normalise_metadata(info, url):
@@ -115,7 +188,7 @@ def _normalise_metadata(info, url):
 def _download_worker(url, directory, service_config, connection):
     try:
         import av
-        import yt_dlp
+        from .download_network import GuardedYoutubeDL
         options = yt_dlp_options(service_config)
         task_root = Path(directory).resolve(strict=True)
         completed_files: list[str] = []
@@ -133,11 +206,12 @@ def _download_worker(url, directory, service_config, connection):
         options.update({"format": "bestaudio/best", "outtmpl": str(task_root / "audio.%(ext)s"),
                         "progress_hooks": [progress], "restrictfilenames": True,
                         "post_hooks": [completed_files.append]})
-        with yt_dlp.YoutubeDL(options) as downloader:
+        with GuardedYoutubeDL(options) as downloader:
             info = downloader.extract_info(url, download=True)
         audio = _downloaded_audio(task_root, completed_files)
         try:
-            with av.open(str(audio), mode="r", metadata_errors="ignore") as media:
+            with audio.open("rb") as stream, av.open(stream, mode="r", metadata_errors="ignore",
+                                                     options={"protocol_whitelist": ""}) as media:
                 if not media.streams.audio:
                     raise AppError("VIDEO_FORMAT_UNAVAILABLE", "The downloaded media has no audio stream.")
         except av.error.FFmpegError:
@@ -146,10 +220,16 @@ def _download_worker(url, directory, service_config, connection):
     except Exception as exc:
         error = (_safe_error(exc, "download") if isinstance(exc, ImportError)
                  else classify_download_error(exc, "download"))
-        _log_exception(f"yt_dlp_download:{error.code}", exc)
-        if error is exc:
-            raise
-        raise error from exc
+        diagnostic = error.__cause__
+        if not isinstance(diagnostic, _VideoDiagnostic):
+            try:
+                host = _video_target(url)[1]
+            except AppError:
+                host = "unknown"
+            cause = exc.__cause__ or getattr(exc, "cause", None) or exc
+            diagnostic = _VideoDiagnostic(f"stage=yt_dlp_download host={host} error_type={type(cause).__name__}")
+        _diagnostic_log.error("error_code=%s %s", error.code, diagnostic)
+        raise error from diagnostic
 
 
 def _downloaded_audio(task_root: Path, completed_files: list[str]) -> Path:

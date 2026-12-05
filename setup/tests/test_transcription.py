@@ -17,15 +17,13 @@ from unittest.mock import Mock, patch
 
 from videomind.errors import AppError
 from videomind import downloader, errors, get_result, transcription, workflow
+from videomind.clip_text import render_clip_text
 
 
 def write_pcm(path):
     with wave.open(str(path), "wb") as output:
         output.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
         output.writeframes(b"\x00\x20" * 320)
-
-
-PUBLIC = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))]
 
 
 def wait_worker(connection):
@@ -56,25 +54,26 @@ def descendant_worker(connection):
 
 
 class UrlTests(unittest.TestCase):
-    def test_rejects_local_and_non_http_urls(self):
-        for url in ("file:///C:/secret", "https://localhost/video", "http://example.local/v",
-                    "http://user:password@example.com/video", "http://example.com:22/v", "invalid"):
-            with self.subTest(url=url), self.assertRaises(AppError) as caught:
-                downloader._validate_url(url)
-            self.assertEqual(caught.exception.code, "INVALID_URL")
+    def test_bad_input_never_starts_a_download_worker(self):
+        invalid = ("file:///C:/secret", "ftp://example.com/v", "http://user:password@example.com/video",
+                   "http://example.com:22/v", "https://[2606:4700::1]suffix/v", "invalid")
+        non_public = ("https://localhost/video", "http://example.local/v", "http://127.0.0.1/v",
+                      "http://10.0.0.5/v", "http://169.254.0.1/v", "https://[::1]/v",
+                      "https://[::ffff:192.168.1.2]/v", "https://[2001::1]/v")
+        for code, urls in (("INVALID_URL", invalid), ("VIDEO_DNS_NON_PUBLIC", non_public)):
+            for url in urls:
+                with self.subTest(url=url), patch.object(workflow, "_run_child") as child:
+                    with self.assertRaises(AppError) as caught:
+                        workflow.process_video(url, {}, {}, Mock(), threading.Event())
+                    self.assertEqual(caught.exception.code, code)
+                    child.assert_not_called()
 
-    def test_rejects_private_and_mixed_dns_answers(self):
-        for address in ("127.0.0.1", "10.0.0.5", "169.254.169.254", "::1", "192.168.1.2"):
-            answers = PUBLIC + [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, 443))]
-            with patch.object(socket, "getaddrinfo", return_value=answers), self.assertRaises(AppError):
-                downloader._validate_url("https://public.example/video")
-
-    def test_public_url_and_dns_failure(self):
-        with patch.object(socket, "getaddrinfo", return_value=PUBLIC):
-            self.assertEqual(downloader._validate_url("https://example.com/watch?v=1"), "https://example.com/watch?v=1")
-        with patch.object(socket, "getaddrinfo", side_effect=socket.gaierror()), self.assertRaises(AppError) as caught:
-            downloader._validate_url("https://example.com/video")
-        self.assertEqual(caught.exception.code, "NETWORK_ERROR")
+    def test_valid_initial_urls_require_no_dns_preflight(self):
+        for url in ("https://example.com/watch?v=1", "http://example.com/v",
+                    "http://8.8.8.8/v", "https://[2606:4700::1]/v"):
+            with self.subTest(url=url), patch.object(socket, "getaddrinfo") as resolve:
+                self.assertEqual(downloader._validate_url(url), url)
+                resolve.assert_not_called()
 
 
 class MarkdownTests(unittest.TestCase):
@@ -86,8 +85,10 @@ class MarkdownTests(unittest.TestCase):
         self.assertEqual(result["description"], "Video description")
 
     def test_formatter_handles_yaml_characters_and_timestamps(self):
-        markdown = get_result.format_markdown({"title": "A: \"quoted\"\nTitle", "url": "https://example.com/v", "author": "A\nB", "markdown": "Upstream content"},
-                                          [{"start": 3661.9, "text": "Source words", "speaker": "Alice"}, {"start": 0, "text": "Unlabelled"}])
+        result = get_result.get_result("https://example.com/v",
+            {"title": "A: \"quoted\"\nTitle", "author": "A\nB", "markdown": "Upstream content"}, {},
+            [{"start": 0, "text": "Unlabelled"}, {"start": 3661.9, "text": "Source words", "speaker": "Alice"}])
+        markdown = render_clip_text(result)["markdown"]
         self.assertIn('title: "A: \\"quoted\\" Title"', markdown)
         self.assertIn("[01:01:01] Source words", markdown)
         self.assertNotIn("Alice:", markdown)
@@ -168,11 +169,39 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(calls[0][0], downloader._download_worker)
         self.assertEqual(calls[0][1][2], service_config)
         self.assertEqual(calls[1][1][0], str(Path(calls[0][1][1]) / "audio.webm"))
+        self.assertEqual([target for target, _ in calls], [downloader._download_worker, transcription._whisper_worker])
         self.assertEqual(result["title"], "Upstream title")
         self.assertIn("[00:00:05] Transcribed sentence.", result["markdown"])
         self.assertIn("Original page description", result["markdown"])
-        self.assertNotIn("markdown", result["metadata"])
+        self.assertNotIn("metadata", result)
         self.assertEqual(progress.call_args.args[0], "GENERATING_MARKDOWN")
+
+    def test_diarization_uses_the_downloaded_audio_after_whisper(self):
+        transcribed = [{"start": 0, "end": 3, "text": "Overlap. Other.", "words": [
+            {"start": 0, "end": 1, "text": "Overlap."}, {"start": 2, "end": 3, "text": " Other."},
+        ]}]
+        turns = [{"start": 0, "end": 1, "speaker": "Alice"}, {"start": 0, "end": 1, "speaker": "Bob"}]
+        with tempfile.TemporaryDirectory() as root, patch.object(workflow, "_run_child", side_effect=[
+            {"audio": "audio.webm", "metadata": {}}, transcribed, turns,
+        ]) as child:
+            result = workflow.process_video("https://example.com/v", {}, {}, Mock(), threading.Event(), root,
+                                            is_diarization=True)
+            self.assertEqual(list(Path(root).iterdir()), [])
+        self.assertEqual([call.args[0] for call in child.call_args_list],
+                         [downloader._download_worker, transcription._whisper_worker, workflow._diarize_worker])
+        self.assertEqual(child.call_args.args[1], ("audio.webm",))
+        self.assertEqual(result["markdown"].split("## Transcript\n", 1)[1],
+                         "\n[00:00:00] [Speaker1&Speaker2] Overlap.\n")
+        self.assertNotIn("segments", result)
+
+    def test_diarization_worker_uses_public_interface_and_surfaces_safe_error(self):
+        with patch.object(workflow, "diarize", return_value=[]) as diarize:
+            self.assertEqual(workflow._diarize_worker("audio.webm", Mock()), [])
+            diarize.assert_called_once_with("audio.webm")
+        with patch.object(workflow, "diarize", side_effect=ValueError("private detail")), self.assertRaises(AppError) as caught:
+            workflow._diarize_worker("audio.webm", Mock())
+        self.assertEqual(caught.exception.code, "DIARIZATION_FAILED")
+        self.assertNotIn("private detail", str(caught.exception))
 
     def test_failed_worker_cleans_temp_directory(self):
         with tempfile.TemporaryDirectory() as root, patch.object(workflow, "_run_child", side_effect=AppError("DOWNLOAD_FAILED", "Failed.")):
@@ -237,8 +266,8 @@ class PipelineTests(unittest.TestCase):
                    types.SimpleNamespace(start=.8, end=2, word=" words")]),
             types.SimpleNamespace(start=1, end=1.5, text="Earlier end"),
             types.SimpleNamespace(start=3, end=4, text="Later end")]
-        for configured, language in (("auto", None), ("zh", "zh")):
-            with self.subTest(language=language):
+        for configured in ("auto", "zh"):
+            with self.subTest(configured=configured):
                 library = Mock()
                 pipeline = library.BatchedInferencePipeline.return_value
                 pipeline.transcribe.return_value = (iter(upstream), types.SimpleNamespace(duration=4))
@@ -250,8 +279,9 @@ class PipelineTests(unittest.TestCase):
                 library.WhisperModel.assert_called_once_with("small", device="cpu", compute_type="int8",
                                                              cpu_threads=8, local_files_only=False)
                 library.BatchedInferencePipeline.assert_called_once_with(library.WhisperModel.return_value)
-                pipeline.transcribe.assert_called_once_with("audio.webm", language=language, batch_size=8,
-                                                           beam_size=5, vad_filter=True, word_timestamps=True)
+                pipeline.transcribe.assert_called_once_with("audio.webm", language=None, task="transcribe",
+                                                           multilingual=True, batch_size=8, beam_size=5,
+                                                           vad_filter=True, word_timestamps=True)
                 self.assertEqual(segments[0], {"start": .2, "end": 2, "text": "Real words", "words": [
                     {"start": .2, "end": .8, "text": " Real"}, {"start": .8, "end": 2, "text": " words"},
                 ]})
@@ -271,9 +301,10 @@ class PipelineTests(unittest.TestCase):
         self.assertNotIn("private inference detail", str(caught.exception))
 
     def test_video_markdown_keeps_unicode_and_special_symbols(self):
-        markdown = get_result.format_markdown({"title": "中文 日本語 🌏", "url": "https://example.com/v",
-                                           "description": "引号 ' 和符号 & < >"},
-                                          [{"start": 1, "end": 2, "text": "你好 / Hello / こんにちは 🎬"}])
+        result = get_result.get_result("https://example.com/v",
+            {"title": "中文 日本語 🌏", "description": "引号 ' 和符号 & < >"}, {},
+            [{"start": 1, "end": 2, "text": "你好 / Hello / こんにちは 🎬"}])
+        markdown = render_clip_text(result)["markdown"]
         self.assertIn("中文 日本語 🌏", markdown)
         self.assertIn("你好 / Hello / こんにちは 🎬", markdown)
         self.assertIn("[00:00:01]", markdown)
@@ -288,7 +319,7 @@ class PipelineTests(unittest.TestCase):
         self.assertNotIn("secret", str(caught.exception))
 
     def download_from_hook(self, root, *paths):
-        with patch("yt_dlp.YoutubeDL") as factory:
+        with patch("videomind.download_network.GuardedYoutubeDL") as factory:
             def extract(url, download):
                 for path in paths:
                     factory.call_args.args[0]["post_hooks"][0](str(path))

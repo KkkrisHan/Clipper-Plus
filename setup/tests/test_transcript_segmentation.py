@@ -1,7 +1,7 @@
 import unittest
 
 from videomind.transcript_segmentation import segment_transcript
-from videomind.get_result import format_markdown
+from videomind.clip_text import render_clip_text
 
 
 def words(items):
@@ -69,7 +69,7 @@ class TranscriptSegmentationTests(unittest.TestCase):
         result = segment_transcript([{"start": 0, "end": 4, "text": "Hi. There!", "words": words([
             (0.2, .5, " Hi."), (2.3, 2.8, " There!"),
         ])}])
-        markdown = format_markdown({"title": "Example", "url": "https://example.com/v"}, result)
+        markdown = render_clip_text({"title": "Example", "metadata": {"url": "https://example.com/v"}, "segments": result})["markdown"]
         self.assertIn("[00:00:00] Hi.", markdown)
         self.assertIn("[00:00:02] There!", markdown)
 

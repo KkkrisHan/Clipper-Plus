@@ -381,7 +381,7 @@ def configure_ytdlp_version(python, setup_dir, current_version):
 
 def build_native_host(python, host_dir):
     host_dir = Path(host_dir)
-    run([python, "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile", "--name", "videomind-host",
+    run([python, "-m", "PyInstaller", "--noconfirm", "--clean", "--onedir", "--name", "videomind-host",
          "--paths", SETUP / "engine", "--hidden-import", "win32timezone", "--hidden-import", "win32event",
          "--distpath", host_dir, "--workpath", SETUP / ".build" / "pyinstaller",
          "--specpath", SETUP / ".build" / "pyinstaller", SETUP / "native_entry.py"])

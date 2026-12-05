@@ -23,7 +23,7 @@ import { sanitizeFileName } from '../utils/string-utils';
 import { saveFile } from '../utils/file-utils';
 import { translatePage, getMessage, setupLanguageAndDirection } from '../utils/i18n';
 import { formatPropertyValue } from '../utils/shared';
-import { initializeVideoPopupIfNeeded, markOriginalPopupReady } from '../videomind/popup';
+import { flushEditedMarkdown, initializeVideoPopupIfNeeded, markOriginalPopupReady } from '../videomind/popup';
 
 interface ReaderModeResponse {
 	success: boolean;
@@ -361,8 +361,16 @@ document.addEventListener('DOMContentLoaded', async function() {
 		// Native Messaging or the local speech engine.
 		let firstExtraction: Promise<ContentResponse | null> | undefined;
 		const getFirstExtraction = () => firstExtraction ??= memoizedExtractPageContent(tab.id);
+		let videoDisplayed = false;
+		const revealClipper = () => {
+			clearError();
+			document.querySelector('.clipper')?.removeAttribute('inert');
+		};
 		const videoInitialization = openBehavior === 'popup' && !isIframe && !isSidePanel
-			? initializeVideoPopupIfNeeded(tab.url, getFirstExtraction).catch(error => {
+			? initializeVideoPopupIfNeeded(tab.url, getFirstExtraction, () => {
+				videoDisplayed = true;
+				revealClipper();
+			}).catch(error => {
 				console.error('Error resolving video popup state:', error);
 			})
 			: Promise.resolve();
@@ -385,7 +393,7 @@ document.addEventListener('DOMContentLoaded', async function() {
 			const initialized = await initializeExtension(currentTabId);
 			if (!initialized) {
 				markOriginalPopupReady(false);
-				showError(getMessage('failedToInitialize'));
+				if (!videoDisplayed) showError(getMessage('failedToInitialize'));
 				return;
 			}
 
@@ -412,17 +420,16 @@ document.addEventListener('DOMContentLoaded', async function() {
 					stage: 'T4_markdown_first_render', at_ms: Math.round(performance.timeOrigin + performance.now())
 				});
 				markOriginalPopupReady(extracted);
-				if (extracted) {
-					await videoInitialization;
-					const clipper = document.querySelector('.clipper');
-					clipper?.removeAttribute('inert');
+				if (extracted || videoDisplayed) revealClipper();
+				void videoInitialization.then(() => {
+					if (!extracted) return;
 					const clipButton = document.getElementById('clip-btn') as HTMLButtonElement | null;
 					if (clipButton) clipButton.disabled = document.getElementById('action-buttons')?.classList.contains('transcribing') || false;
-				}
+				});
 			} catch (error) {
 				markOriginalPopupReady(false);
 				console.error('Error initializing popup:', error);
-				showError(getMessage('pleaseReload'));
+				if (!videoDisplayed) showError(getMessage('pleaseReload'));
 			}
 		} else {
 			markOriginalPopupReady(false);
@@ -491,15 +498,7 @@ function setupEventListeners(tabId: number) {
 	}
 
 	if (copyContentButton) {
-		copyContentButton.addEventListener('click', async () => {
-			const properties = getPropertiesFromDOM();
-
-			const noteContentField = document.getElementById('note-content-field') as HTMLTextAreaElement;
-			const frontmatter = await generateFrontmatter(properties);
-			const fileContent = frontmatter + noteContentField.value;
-			
-			await copyToClipboard(fileContent);
-		});
+		copyContentButton.addEventListener('click', copyContent);
 	}
 
 	if (saveDownloadsButton) {
@@ -509,19 +508,8 @@ function setupEventListeners(tabId: number) {
 	const shareButtons = document.querySelectorAll('.share-content');
 	if (shareButtons) {
 		shareButtons.forEach(button => {
-			button.addEventListener('click', async (e) => {
-				// Get content synchronously
-				const properties = getPropertiesFromDOM();
-
-				const noteContentField = document.getElementById('note-content-field') as HTMLTextAreaElement;
-				
-				// Use Promise.all to prepare the data
-				Promise.all([
-					generateFrontmatter(properties),
-					Promise.resolve(noteContentField.value)
-				]).then(([frontmatter, noteContent]) => {
-					const fileContent = frontmatter + noteContent;
-					
+			button.addEventListener('click', () => {
+				void currentNoteText().then(fileContent => {
 					// Call share directly from the click handler
 					const noteNameField = document.getElementById('note-name-field') as HTMLInputElement;
 					let fileName = noteNameField?.value || 'untitled';
@@ -651,7 +639,7 @@ function clearError(): void {
 
 	if (errorMessage && clipper) {
 		errorMessage.style.display = 'none';
-		clipper.style.display = 'block';
+		clipper.style.removeProperty('display');
 
 		document.body.classList.remove('has-error');
 	}
@@ -952,7 +940,9 @@ async function fillTemplateFieldValues(currentTabId: number, template: Template 
 	}
 
 	const noteNameField = document.getElementById('note-name-field') as HTMLTextAreaElement;
-	if (noteNameField) {
+	const noteContentField = document.getElementById('note-content-field') as HTMLTextAreaElement;
+	const videoReady = noteContentField?.dataset.clipperPlusMarkdown === 'true';
+	if (noteNameField && !videoReady) {
 		noteNameField.value = formattedNoteName.trim();
 		adjustNoteNameHeight(noteNameField);
 	}
@@ -962,8 +952,7 @@ async function fillTemplateFieldValues(currentTabId: number, template: Template 
 		pathField.value = formattedPath;
 	}
 
-	const noteContentField = document.getElementById('note-content-field') as HTMLTextAreaElement;
-	if (noteContentField) {
+	if (noteContentField && !videoReady) {
 		noteContentField.value = template.noteContentFormat ? formattedContent : '';
 	}
 
@@ -1280,11 +1269,7 @@ async function handleSaveToDownloads() {
 		const path = pathField?.value || '';
 		const vault = vaultDropdown?.value || '';
 		
-		const properties = getPropertiesFromDOM();
-
-		const noteContentField = document.getElementById('note-content-field') as HTMLTextAreaElement;
-		const frontmatter = await generateFrontmatter(properties);
-		const fileContent = frontmatter + noteContentField.value;
+		const fileContent = await currentNoteText();
 
 		await saveFile({
 			content: fileContent,
@@ -1356,8 +1341,7 @@ async function handleClipObsidian(): Promise<void> {
 	}
 
 	try {
-		const videoSaveBridge = window as Window & { clipperPlusPrepareSave?: () => Promise<void> };
-		await videoSaveBridge.clipperPlusPrepareSave?.();
+		await flushEditedMarkdown();
 
 		// Handle interpreter if needed
 		if (generalSettings.interpreterEnabled && interpretBtn && collectPromptVariables(currentTemplate).length > 0) {
@@ -1369,13 +1353,7 @@ async function handleClipObsidian(): Promise<void> {
 			}
 		}
 
-		// Gather content
-		const properties = getPropertiesFromDOM();
-
-		const isCompleteVideoMarkdown = noteContentField.dataset.clipperPlusMarkdown === 'true' &&
-			/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/.test(noteContentField.value);
-		const frontmatter = isCompleteVideoMarkdown ? '' : await generateFrontmatter(properties);
-		const fileContent = frontmatter + noteContentField.value;
+		const fileContent = await currentNoteText();
 
 		// Save to Obsidian
 		const selectedVault = vaultDropdown.value || currentTemplate.vault || '';
@@ -1436,13 +1414,15 @@ function getActionIcon(actionType: string): string {
 	}
 }
 
-async function copyContent() {
-	const properties = getPropertiesFromDOM();
-
+async function currentNoteText(): Promise<string> {
 	const noteContentField = document.getElementById('note-content-field') as HTMLTextAreaElement;
-	const frontmatter = await generateFrontmatter(properties);
-	const fileContent = frontmatter + noteContentField.value;
-	await copyToClipboard(fileContent);
+	const body = noteContentField.value;
+	if (noteContentField.dataset.clipperPlusMarkdown === 'true') return body;
+	return (await generateFrontmatter(getPropertiesFromDOM())) + body;
+}
+
+async function copyContent() {
+	await copyToClipboard(await currentNoteText());
 }
 
 // Update the resize event listener to use the debounced version

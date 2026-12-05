@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 from videomind.completed_store import CompletedMarkdownStore, canonical_url
 from videomind.api import Application
+from videomind.clip_text import render_clip_text
 from videomind.errors import AppError
 from videomind.jobs import JobManager
 
@@ -232,6 +233,101 @@ class CompletedMarkdownStoreTests(unittest.TestCase):
         self.assertEqual(response["status"], "ok")
         self.assertEqual(response["data"]["entry"]["markdown"], "# Persisted success")
 
+    def test_remove_generated_speakers_preserves_clipping_and_edits(self):
+        result = render_clip_text({"title": "Sample", "metadata": {
+            "url": self.url, "markdown": "Speaker1: My clipping. 🎬",
+        }, "segments": [
+            {"start": 1.25, "text": "They said Speaker2: hello.\n[00:00:02] Quoted line.————Speaker1&Speaker2", "speaker": ["speaker1", "speaker2"]},
+            {"start": 3, "text": "Other words.", "speaker": ["unknown"]},
+        ]})
+        self.store.store_task_result(self.url, "original", {**result, "IsDiarization": True})
+        app = Application({"IsDiarization": False}, cache_store=self.store)
+
+        def call(command, **payload):
+            return app.handle({"id": command, "type": command, "payload": {"url": self.url, **payload}})
+
+        cached = call("GET_CACHED_MARKDOWN")["data"]
+        entry = cached["entry"]
+        self.assertFalse(cached["IsDiarization"])
+        self.assertIs(entry["IsDiarization"], True)
+        self.assertNotIn("speaker_markers", entry)
+        version = entry["cache_version"]
+        edited = entry["markdown"].replace("My clipping.", "My edited clipping.") + "\nMy note.————Speaker2"
+        call("UPDATE_CACHED_MARKDOWN", markdown=edited, cache_version=version)
+        converted = call("REMOVE_CACHED_SPEAKERS", cache_version=version)["data"]["entry"]
+        expected = edited.replace("————Speaker1&Speaker2————Speaker1&Speaker2\n", "————Speaker1&Speaker2\n")
+        expected = expected.replace("[00:00:03] Other words.————unknown\n", "[00:00:03] Other words.\n")
+        self.assertNotEqual(expected, edited)
+        self.assertEqual(converted["markdown"], expected)
+        self.assertIs(converted["IsDiarization"], False)
+        self.assertIsNone(app.jobs.status())
+        self.assertEqual(call("UPDATE_CACHED_MARKDOWN", markdown=edited, cache_version=version)["error"]["code"],
+                         "VIDEO_CACHE_CHANGED")
+        self.assertEqual(CompletedMarkdownStore(self.path).get_markdown(self.url), converted)
+
+    def test_remove_ambiguous_speakers_preserves_edited_text_and_flag(self):
+        result = render_clip_text({"title": "Sample", "metadata": {"url": self.url}, "segments": [
+            {"start": 0, "text": "Words.", "speaker": ["speaker1"]},
+        ]})
+        self.store.store_task_result(self.url, "original", {**result, "IsDiarization": True})
+        version = self.store.get_markdown(self.url)["cache_version"]
+        self.store.update_markdown(self.url, result["markdown"].replace("Words.", "Edited words."))
+        before = self.path.read_bytes()
+        with self.assertRaises(AppError) as caught:
+            self.store.remove_speakers(self.url, version)
+        self.assertEqual(caught.exception.code, "SPEAKER_MARKERS_UNVERIFIABLE")
+        self.assertEqual(self.path.read_bytes(), before)
+
+    def test_reprocess_keeps_edits_until_success_and_uses_start_setting(self):
+        self.seed(markdown="# Generated")
+        self.store.update_markdown(self.url, "# Edited original")
+        old_entry = self.store.get_markdown(self.url)
+        config = {"IsDiarization": True, "whisper": {}}
+        release = threading.Event()
+
+        def transcriber(_url, metadata, _config, _progress, _cancel, *, is_diarization, **_options):
+            if not release.wait(3):
+                raise AssertionError("Test did not release the worker")
+            if metadata["outcome"] == "FAILED":
+                raise AppError("DIARIZATION_FAILED", "Test failure.")
+            return {"title": "New", "markdown": "# Replacement", "IsDiarization": not is_diarization}
+
+        app = Application(config, transcriber=transcriber, cache_store=self.store)
+
+        def call(command, **payload):
+            return app.handle({"id": command, "type": command, "payload": payload})
+
+        for outcome in ("FAILED", "CANCELLED", "COMPLETED"):
+            with self.subTest(outcome=outcome):
+                config["IsDiarization"] = True
+                release.clear()
+                response = call("START_TRANSCRIPTION", url=self.url, metadata={"outcome": outcome},
+                                replace_cache_version=old_entry["cache_version"])
+                self.assertEqual(response["status"], "accepted", response)
+                task_id = response["data"]["task_id"]
+                cached = call("GET_CACHED_MARKDOWN", url="https://m.youtube.com/watch?v=abc123DEF_0")["data"]
+                self.assertEqual(cached["entry"], old_entry)
+                self.assertEqual(cached["active_task"]["task_id"], task_id)
+                config["IsDiarization"] = False
+                if outcome == "CANCELLED":
+                    self.assertEqual(call("CANCEL_TASK", task_id=task_id)["status"], "ok")
+                release.set()
+                deadline = time.monotonic() + 3
+                task = app.jobs.status(task_id)
+                while task["state"] not in {"FAILED", "CANCELLED", "COMPLETED"} and time.monotonic() < deadline:
+                    time.sleep(.005)
+                    task = app.jobs.status(task_id)
+                self.assertEqual(task["state"], outcome, task)
+                reopened = Application(config, cache_store=CompletedMarkdownStore(self.path))
+                cached = reopened.handle({"id": "reopen", "type": "GET_CACHED_MARKDOWN", "payload": {"url": self.url}})["data"]
+                if outcome == "COMPLETED":
+                    self.assertEqual(cached["entry"]["markdown"], "# Replacement")
+                    self.assertIs(cached["entry"]["IsDiarization"], True)
+                    self.assertIs(cached["IsDiarization"], False)
+                    self.assertNotIn("replace_cache_version", task["result"])
+                else:
+                    self.assertEqual(cached["entry"], old_entry)
+
     def test_task_without_markdown_fails_and_does_not_persist(self):
         config = {"version": 1, "language": "en", "storage": {"original_dir": str(self.root)},
                   "whisper": {"model": "base", "device": "cpu", "compute_type": "int8"}}
@@ -255,7 +351,7 @@ class CompletionOrderingTests(unittest.TestCase):
         self.assertEqual(response["status"], "error")
         self.assertEqual(response["error"]["code"], "INVALID_REQUEST")
 
-    def test_completed_state_is_visible_only_after_persistence_callback_returns(self):
+    def test_status_stays_responsive_without_reporting_completion_before_persistence(self):
         entered, release, persisted = threading.Event(), threading.Event(), threading.Event()
 
         def persist(task_id, url, result):
@@ -271,11 +367,17 @@ class CompletionOrderingTests(unittest.TestCase):
         status_read = threading.Event()
         reader = threading.Thread(target=lambda: (status_result.append(manager.status(task_id)), status_read.set()))
         reader.start()
-        self.assertFalse(status_read.wait(0.03), "Status must not expose completion before cache persistence commits.")
-        release.set()
-        self.assertTrue(status_read.wait(2))
-        reader.join(2)
-        task = status_result[0]
+        try:
+            self.assertTrue(status_read.wait(1), "Reading status must not wait for persistence.")
+            self.assertEqual(status_result[0]["state"], "QUEUED")
+            self.assertFalse(persisted.is_set())
+            with self.assertRaises(AppError) as busy:
+                manager.start("transcription", lambda *_: {})
+            self.assertEqual(busy.exception.code, "TASK_BUSY")
+        finally:
+            release.set()
+            reader.join(2)
+        task = manager.status(task_id)
         deadline = time.monotonic() + 2
         while task["state"] not in {"COMPLETED", "FAILED", "CANCELLED"} and time.monotonic() < deadline:
             time.sleep(0.005)

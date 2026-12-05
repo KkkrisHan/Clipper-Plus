@@ -1,28 +1,35 @@
-import { request, Configuration, Task, NativeError, MarkdownEntry, Result, terminal } from './protocol';
-import { texts } from './i18n';
+import { request, Configuration, Task, NativeError, MarkdownEntry, terminal } from './protocol';
+import { interfaceLanguage, texts } from './i18n';
 import { translatePage, setupLanguageAndDirection } from '../utils/i18n';
 import type { ContentResponse } from '../utils/content-extractor';
 
-type CachedResponse = { entry: MarkdownEntry | null; language: Configuration['language'] };
-type VideoMarkdownSaveBridge = Window & { clipperPlusPrepareSave?: () => Promise<void> };
+type CachedResponse = { entry: MarkdownEntry | null; language: Configuration['language']; IsDiarization: boolean; active_task: Task | null };
+type TaskStatus = { task: Task | null; matches_source?: boolean };
+type TranscriptionInput = { url: string; metadata: Record<string, unknown> };
 
 let text = texts('en');
 let config: Configuration | null = null;
 let task: Task | null = null;
-let pending: { url: string; metadata: Record<string, unknown> } | null = null;
+let pending: TranscriptionInput | null = null;
 let originalTranscriptText = '';
 let startingTranscription = false;
+let cancelling = false;
+let diarizationChange: 'remove' | 'reprocess' | null = null;
+let applyingDiarizationChange = false;
+let loadReprocessInput: (() => Promise<TranscriptionInput>) | undefined;
+let cacheVersion: string | undefined;
 let generation = 0;
 let popupOpenedAt = performance.now();
 let timer: ReturnType<typeof setTimeout> | undefined;
 let editRevision = 0;
 let savedRevision = 0;
 let editSaveTimer: ReturnType<typeof setTimeout> | undefined;
-let persistenceQueue: Promise<void> = Promise.resolve();
+let persistenceQueue: Promise<void> | null = null;
 let sourceUrl = '';
 let controlsAttached = false;
 let originalPopupReadyResolve!: (success: boolean) => void;
 let originalPopupReadySignalled = false;
+let originalPopupSucceeded = false;
 const originalPopupReady = new Promise<boolean>(resolve => { originalPopupReadyResolve = resolve; });
 const element = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
 const titleField = (): HTMLTextAreaElement => element('note-name-field');
@@ -36,28 +43,32 @@ function measure(stage: string, started: number): void {
 export function markOriginalPopupReady(success = true): void {
 	if (originalPopupReadySignalled) return;
 	originalPopupReadySignalled = true;
+	originalPopupSucceeded = success;
 	originalPopupReadyResolve(success);
 }
 
 function localize(): void {
 	document.documentElement.lang = config?.language || 'en';
 	element('cancel').textContent = text.cancel;
-	element('confirmation-title').textContent = text.confirm;
+	element('confirmation-title').textContent = task?.state === 'FAILED' || task?.state === 'CANCELLED'
+		? text.retryPrompt : text.confirm;
 	element('yes').textContent = text.yes;
 	element('no').textContent = text.no;
+	element('keep-speakers').textContent = text.keepSpeakers;
 }
 
 function setStatus(value: string): void {
-	element('status').textContent = value;
+	const status = element('status');
+	if (status.textContent !== value) status.textContent = value;
 }
 
-function setError(error: unknown): void {
+function setError(error: unknown, updateStatus = true): void {
 	const target = element('error');
 	const native = error instanceof NativeError ? error : null;
 	const message = native ? ((text.errors as Record<string, string>)[native.code] || text.failed) : text.failed;
 	target.textContent = native ? `${message} (${native.code})` : message;
 	target.hidden = false;
-	setStatus(message);
+	if (updateStatus) setStatus(message);
 }
 
 function showControls(): void {
@@ -67,38 +78,57 @@ function showControls(): void {
 
 function updateControls(): void {
 	const active = !!task && !terminal(task);
+	const locked = active || applyingDiarizationChange;
 	element('transcription-progress').hidden = !active;
+	const cancelled = element('cancelled-status');
+	cancelled.hidden = task?.state !== 'CANCELLED';
+	if (!cancelled.hidden) cancelled.textContent = text.cancelled;
 	markdownField().hidden = active;
-	element('action-buttons').classList.toggle('transcribing', active);
+	markdownField().readOnly = locked;
+	titleField().readOnly = locked;
+	element('action-buttons').classList.toggle('transcribing', locked);
 	const progress = element<HTMLProgressElement>('progress');
 	progress.hidden = !active;
 	progress.value = task?.progress || 0;
 	element('cancel').hidden = !active;
-	element<HTMLButtonElement>('cancel').disabled = false;
-	element<HTMLButtonElement>('clip-btn').disabled = active;
+	element<HTMLButtonElement>('cancel').disabled = cancelling;
+	element<HTMLButtonElement>('clip-btn').disabled = locked ||
+		(!originalPopupSucceeded && markdownField().dataset.clipperPlusMarkdown !== 'true');
+	element('diarization-confirmation').hidden = !diarizationChange || locked;
+	if (diarizationChange) {
+		const remove = diarizationChange === 'remove';
+		element('diarization-confirmation-title').textContent = remove ? text.removeSpeakersPrompt : text.reprocessPrompt;
+		element('change-speakers').textContent = remove ? text.removeSpeakers : text.reprocess;
+	}
 }
 
-function setMarkdown(markdown: string, title: string, url: string, taskId?: string): void {
+function displayCached(entry: MarkdownEntry, isDiarization: boolean, url: string): void {
 	sourceUrl = url;
-	titleField().value = title || 'Video';
-	markdownField().value = markdown;
-	markdownField().dataset.clipperPlusMarkdown = 'true';
+	cacheVersion = entry.cache_version;
+	titleField().value = entry.title || 'Video';
+	markdownField().value = entry.markdown;
+	delete markdownField().dataset.clipperPlusMarkdown;
 	titleField().dispatchEvent(new Event('input', { bubbles: true }));
+	markdownField().dataset.clipperPlusMarkdown = 'true';
 	editRevision = 0;
 	savedRevision = 0;
 	if (editSaveTimer) clearTimeout(editSaveTimer);
 	editSaveTimer = undefined;
 	const clip = element<HTMLButtonElement>('clip-btn');
 	clip.textContent = text.save;
-	void taskId;
+	diarizationChange = typeof isDiarization === 'boolean' && typeof entry.IsDiarization === 'boolean' &&
+		isDiarization !== entry.IsDiarization ? (isDiarization ? 'reprocess' : 'remove') : null;
+	setStatus(text.completed);
+	updateControls();
 }
 
-function enqueueCacheUpdate(revision: number, url: string, markdown: string, title: string, epoch = generation): Promise<void> {
-	const operation = persistenceQueue.catch(() => undefined).then(async () => {
-		await request('UPDATE_CACHED_MARKDOWN', { url, markdown, title });
+function enqueueCacheUpdate(revision: number, url: string, markdown: string, title: string, version = cacheVersion, epoch = generation): Promise<void> {
+	const operation = request('UPDATE_CACHED_MARKDOWN', { url, markdown, title, ...(version ? { cache_version: version } : {}) }).then(() => {
 		if (epoch === generation && url === sourceUrl) savedRevision = Math.max(savedRevision, revision);
 	});
 	persistenceQueue = operation;
+	const clear = () => { if (persistenceQueue === operation) persistenceQueue = null; };
+	void operation.then(clear, clear);
 	return operation;
 }
 
@@ -109,10 +139,14 @@ function onMarkdownEdited(): void {
 	editRevision += 1;
 	const revision = editRevision;
 	const epoch = generation;
+	const url = sourceUrl;
+	const version = cacheVersion;
+	const markdown = markdownField().value;
+	const title = titleField().value;
 	if (editSaveTimer) clearTimeout(editSaveTimer);
 	editSaveTimer = setTimeout(() => {
 		editSaveTimer = undefined;
-		void enqueueCacheUpdate(revision, sourceUrl, markdownField().value, titleField().value, epoch).catch(setError);
+		void enqueueCacheUpdate(revision, url, markdown, title, version, epoch).catch(error => { if (epoch === generation) setError(error); });
 	}, 350);
 }
 
@@ -128,25 +162,35 @@ function onTitleEdited(): void {
 	onMarkdownEdited();
 }
 
-async function flushEditedMarkdown(): Promise<void> {
+export async function flushEditedMarkdown(): Promise<void> {
 	if (editSaveTimer) {
 		clearTimeout(editSaveTimer);
 		editSaveTimer = undefined;
 	}
 	if (savedRevision >= editRevision || !sourceUrl || markdownField().dataset.clipperPlusMarkdown !== 'true') {
-		await persistenceQueue.catch(() => undefined);
+		await persistenceQueue?.catch(() => undefined);
 		return;
 	}
-	await enqueueCacheUpdate(editRevision, sourceUrl, markdownField().value, titleField().value, generation);
+	await enqueueCacheUpdate(editRevision, sourceUrl, markdownField().value, titleField().value);
 }
 
 function taskLabel(current: Task): string {
 	const states: Record<string, string> = {
 		QUEUED: text.queued, DOWNLOADING: text.downloading,
-		TRANSCRIBING: text.transcribing, GENERATING_MARKDOWN: text.generating,
+		TRANSCRIBING: text.transcribing, DIARIZING: text.diarizing, GENERATING_MARKDOWN: text.generating,
 		COMPLETED: text.completed, FAILED: text.failed, CANCELLED: text.cancelled,
 	};
 	return `${states[current.state] || text.ready}${terminal(current) ? '' : ` · ${Math.round((current.progress || 0) * 100)}%`}`;
+}
+
+function displayTask(current: Task | null): void {
+	task = current;
+	if (!current || terminal(current)) cancelling = false;
+	if (current) setStatus(taskLabel(current));
+	updateControls();
+	if (current?.state === 'FAILED' && current.error) {
+		setError(new NativeError(current.error.code, current.error.message));
+	}
 }
 
 function nextGeneration(): number {
@@ -154,8 +198,13 @@ function nextGeneration(): number {
 	if (timer) clearTimeout(timer);
 	timer = undefined;
 	task = null;
+	pending = null;
 	originalTranscriptText = '';
 	startingTranscription = false;
+	cancelling = false;
+	diarizationChange = null;
+	applyingDiarizationChange = false;
+	loadReprocessInput = undefined;
 	return generation;
 }
 
@@ -165,8 +214,7 @@ async function currentTabStillMatches(url: string, epoch: number): Promise<boole
 	return epoch === generation && tab?.url === url;
 }
 
-async function detectVideoPage(): Promise<{ url: string; metadata: Record<string, unknown> } | null> {
-	const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+async function detectVideoPage(tab: chrome.tabs.Tab | undefined): Promise<TranscriptionInput | null> {
 	if (!tab?.id || !tab.url || !/^https?:\/\//i.test(tab.url)) return null;
 	const url = tab.url;
 	const parsed = new URL(url);
@@ -203,30 +251,43 @@ function hasTranscriptText(value: unknown): boolean {
 	return /[\p{L}\p{N}]/u.test(spokenText);
 }
 
+function transcriptionInput(candidate: TranscriptionInput, extracted: ContentResponse): TranscriptionInput {
+	return { url: candidate.url, metadata: {
+		...candidate.metadata,
+		title: extracted.title || candidate.metadata.title,
+		author: extracted.author || '',
+		description: extracted.description || '',
+	} };
+}
+
+function preserveClipping(markdown: string, transcript: string): string {
+	return transcript ? markdown.replace(transcript, '').trimEnd() : markdown;
+}
+
+async function runTranscription({ url, metadata }: TranscriptionInput, epoch: number, replaceVersion?: string): Promise<void> {
+	setStatus(text.queued);
+	const accepted = await request<{ task_id: string }>('START_TRANSCRIPTION', {
+		url, metadata, ...(replaceVersion ? { replace_cache_version: replaceVersion } : {}),
+	});
+	measure('T5_whisper_task_started', popupOpenedAt);
+	if (!await currentTabStillMatches(url, epoch)) return;
+	cancelling = false;
+	task = { task_id: accepted.task_id, kind: 'transcription', source_url: url,
+		state: 'QUEUED', progress: 0, message: '', error: null, result: null };
+	sourceUrl = url;
+	updateControls();
+	await poll(epoch, url, accepted.task_id);
+}
+
 async function startTranscription(epoch = generation): Promise<void> {
 	if (!pending || epoch !== generation || startingTranscription || (task && !terminal(task))) return;
 	startingTranscription = true;
 	element('confirmation').hidden = true;
 	element('error').hidden = true;
-	setStatus(text.queued);
 	try {
-		// The engine persists the completed result even after this Popup closes.
-		// Send the upstream note with its existing transcript removed so Whisper
-		// replaces that text without discarding the rest of the clip.
-		const upstreamMarkdown = markdownField().value;
-		const preservedMarkdown = originalTranscriptText
-			? upstreamMarkdown.replace(originalTranscriptText, '').trimEnd()
-			: upstreamMarkdown;
-		const accepted = await request<{ task_id: string }>('START_TRANSCRIPTION', {
-			url: pending.url, metadata: { ...pending.metadata, markdown: preservedMarkdown },
-		});
-		measure('T5_whisper_task_started', popupOpenedAt);
-		if (epoch !== generation || !await currentTabStillMatches(pending.url, epoch)) return;
-		task = { task_id: accepted.task_id, kind: 'transcription', source_url: pending.url,
-			state: 'QUEUED', progress: 0, message: '', error: null, result: null };
-		sourceUrl = pending.url;
-		updateControls();
-		await poll(epoch, pending.url, accepted.task_id);
+		await runTranscription({ ...pending, metadata: {
+			...pending.metadata, markdown: preserveClipping(markdownField().value, originalTranscriptText),
+		} }, epoch);
 	} catch (error) {
 		if (epoch === generation) setError(error);
 	} finally {
@@ -234,33 +295,69 @@ async function startTranscription(epoch = generation): Promise<void> {
 	}
 }
 
-async function poll(epoch: number, url: string, taskId: string): Promise<void> {
-	if (timer) clearTimeout(timer);
+async function applyDiarizationChange(): Promise<void> {
+	if (!diarizationChange || !cacheVersion || applyingDiarizationChange || (task && !terminal(task))) return;
+	const change = diarizationChange;
+	const epoch = generation;
+	const url = sourceUrl;
+	const version = cacheVersion;
+	applyingDiarizationChange = true;
+	element('error').hidden = true;
+	updateControls();
 	try {
-		const { task: latest } = await request<{ task: Task | null }>('GET_TASK_STATUS');
-		if (epoch !== generation || !await currentTabStillMatches(url, epoch)) return;
-		if (!latest || latest.task_id !== taskId || latest.source_url !== url) {
-			task = null;
-			setStatus(text.ready);
-			updateControls();
-			return;
+		await flushEditedMarkdown();
+		if (!await currentTabStillMatches(url, epoch)) return;
+		if (change === 'remove') {
+			const { entry } = await request<{ entry: MarkdownEntry }>('REMOVE_CACHED_SPEAKERS', { url, cache_version: version });
+			if (await currentTabStillMatches(url, epoch)) displayCached(entry, false, url);
+		} else if (loadReprocessInput) {
+			const input = await loadReprocessInput();
+			if (await currentTabStillMatches(url, epoch)) await runTranscription(input, epoch, version);
 		}
-		task = latest;
-		setStatus(taskLabel(latest));
-		updateControls();
-		if (latest.state === 'FAILED' && latest.error) setError(new NativeError(latest.error.code, latest.error.message));
-		if (latest.state === 'COMPLETED') {
-			if (latest.result) {
-				const result = latest.result as Result;
-				setMarkdown(result.markdown, result.title, url, latest.task_id);
-				setStatus(text.completed);
-			}
-			updateControls();
-			return;
-		}
-		if (!terminal(latest)) timer = setTimeout(() => { void poll(epoch, url, taskId); }, 600);
 	} catch (error) {
 		if (epoch === generation) setError(error);
+	} finally {
+		if (epoch === generation) {
+			applyingDiarizationChange = false;
+			updateControls();
+		}
+	}
+}
+
+function schedulePoll(epoch: number, url: string, taskId: string, retrying = false): void {
+	if (epoch !== generation) return;
+	timer = setTimeout(() => { void poll(epoch, url, taskId, retrying); }, 600);
+}
+
+async function poll(epoch: number, url: string, taskId: string, retrying = false): Promise<void> {
+	if (epoch !== generation) return;
+	let observed: Task | null = null;
+	try {
+		const { task: latest } = await request<TaskStatus>('GET_TASK_STATUS', { url });
+		if (!await currentTabStillMatches(url, epoch)) return;
+		if (retrying) element('error').hidden = true;
+		observed = latest?.task_id === taskId ? latest : null;
+		const hasCachedEditor = markdownField().dataset.clipperPlusMarkdown === 'true';
+		if (!observed || observed.state === 'COMPLETED' || (terminal(observed) && !hasCachedEditor)) {
+			const cached = await request<CachedResponse>('GET_CACHED_MARKDOWN', { url });
+			await originalPopupReady;
+			if (!await currentTabStillMatches(url, epoch)) return;
+			task = observed;
+			if (cached.entry) displayCached(cached.entry, cached.IsDiarization, url);
+			else setStatus(text.ready);
+		}
+		displayTask(observed);
+		if (observed && !terminal(observed)) schedulePoll(epoch, url, taskId);
+	} catch (error) {
+		if (await currentTabStillMatches(url, epoch)) {
+			if (observed?.state === 'FAILED' || observed?.state === 'CANCELLED') {
+				displayTask(observed);
+				if (!observed.error || observed.state === 'CANCELLED') setError(error, false);
+				return;
+			}
+			setError(error, false);
+			if (error instanceof NativeError && error.retryable) schedulePoll(epoch, url, taskId, true);
+		}
 	}
 }
 
@@ -270,29 +367,37 @@ function attachVideoControls(): void {
 	const content = markdownField();
 	content.addEventListener('input', onMarkdownEdited);
 	titleField().addEventListener('input', onTitleEdited);
-	(window as VideoMarkdownSaveBridge).clipperPlusPrepareSave = flushEditedMarkdown;
 	element('yes').addEventListener('click', () => { void startTranscription(); });
 	element('no').addEventListener('click', () => {
 		element('confirmation').hidden = true;
 		setStatus(text.ready);
 	});
+	element('keep-speakers').addEventListener('click', () => {
+		diarizationChange = null;
+		updateControls();
+	});
+	element('change-speakers').addEventListener('click', () => { void applyDiarizationChange(); });
 	element('cancel').addEventListener('click', async () => {
-		if (!task || terminal(task)) return;
+		if (!task || terminal(task) || cancelling) return;
 		const active = task;
-		element<HTMLButtonElement>('cancel').disabled = true;
+		const epoch = generation;
+		cancelling = true;
+		updateControls();
 		try {
 			await request('CANCEL_TASK', { task_id: active.task_id });
-			await poll(generation, active.source_url, active.task_id);
 		} catch (error) {
-			element<HTMLButtonElement>('cancel').disabled = false;
-			setError(error);
+			if (epoch === generation && task?.task_id === active.task_id && !terminal(task)) {
+				cancelling = false;
+				updateControls();
+				setError(error, false);
+			}
 		}
 	});
 	window.addEventListener('pagehide', () => {
 		void flushEditedMarkdown().catch(() => undefined);
 		generation += 1;
 		if (timer) clearTimeout(timer);
-	});
+	}, { once: true });
 }
 
 function useLanguage(language: Configuration['language']): Promise<void> {
@@ -308,18 +413,9 @@ async function applyConfiguredLanguage(): Promise<void> {
 	localize();
 }
 
-async function useStoredLanguage(): Promise<void> {
-	const stored = await chrome.storage.local.get('language');
-	const language = stored.language === 'zh_CN' ? 'zh-CN'
-		: stored.language === 'ja' ? 'ja' : 'en';
-	config = { language, protocol_version: 2 };
-	text = texts(language);
-	localize();
-}
-
 /** The upstream popup owns extraction and rendering; only video pages use the engine cache. */
 export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined,
-	getOriginalContent: () => Promise<ContentResponse | null>): Promise<void> {
+	getOriginalContent: () => Promise<ContentResponse | null>, onVideoReady: () => void = () => {}): Promise<void> {
 	const epoch = nextGeneration();
 	popupOpenedAt = performance.now();
 	measure('T0_popup_initialization', popupOpenedAt);
@@ -329,102 +425,110 @@ export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined
 	measure('active_url', urlStarted);
 	if (!pageUrl || !/^https?:\/\//i.test(pageUrl) || (tab?.url && pageUrl !== tab.url)) return;
 	const detectionStarted = performance.now();
-	const candidate = await detectVideoPage();
+	const candidate = await detectVideoPage(tab);
 	measure('page_type_detection', detectionStarted);
 	if (!candidate || candidate.url !== pageUrl || epoch !== generation) return;
-
-	let cached: CachedResponse;
-	const cacheStarted = performance.now();
-	try {
-		cached = await request<CachedResponse>('GET_CACHED_MARKDOWN', { url: pageUrl });
-		measure('cache_lookup', cacheStarted);
-		measure('T1_history_lookup_completed', popupOpenedAt);
-	} catch (error) {
-		measure('cache_lookup_failed', cacheStarted);
-		await useStoredLanguage();
+	void useLanguage(interfaceLanguage()).then(async () => {
 		await originalPopupReady;
-		if (!await currentTabStillMatches(pageUrl, epoch)) return;
-		await applyConfiguredLanguage();
-		showControls();
-		attachVideoControls();
-		setError(error);
-		return;
-	}
-	if (epoch !== generation) return;
-	// Setup's interface language applies to ordinary clips too. Start applying
-	// it without holding up the original popup initialization or page detection.
-	const languageReady = useLanguage(cached.language).then(async () => {
-		await originalPopupReady;
-		if (epoch === generation && await currentTabStillMatches(pageUrl, epoch)) {
-			await applyConfiguredLanguage();
-		}
-	});
-	void languageReady.catch(() => undefined);
-	if (cached.entry) {
-		await languageReady;
-		if (!await currentTabStillMatches(pageUrl, epoch)) return;
-		showControls();
-		attachVideoControls();
-		setMarkdown(cached.entry.markdown, cached.entry.title, pageUrl, cached.entry.task_id);
-		setStatus(text.completed);
-		updateControls();
-		return;
-	}
-
-	let extracted: ContentResponse | null = null;
-	try {
-		extracted = await getOriginalContent();
-	} catch {
-		// The upstream popup reports extraction failures through its own error UI.
-	}
-	const upstreamSucceeded = await originalPopupReady;
-	measure('original_extraction', detectionStarted);
-	measure('T2_original_extraction_completed', popupOpenedAt);
-	if (!upstreamSucceeded || !extracted || epoch !== generation) return;
-	const readyStarted = performance.now();
-	if (!await currentTabStillMatches(pageUrl, epoch)) return;
-	measure('original_popup_ready', readyStarted);
+		if (await currentTabStillMatches(pageUrl, epoch)) await applyConfiguredLanguage();
+	}).catch(() => undefined);
 	showControls();
 	attachVideoControls();
-	pending = { url: candidate.url, metadata: {
-		...candidate.metadata,
-		title: extracted.title || candidate.metadata.title,
-		author: extracted.author || '',
-		description: extracted.description || '',
-	} };
-	const hasTranscript = hasTranscriptText(extracted.extractedContent?.transcript);
-	originalTranscriptText = hasTranscript ? extracted.extractedContent.transcript : '';
-	if (hasTranscript) {
-		element('confirmation').hidden = false;
-		setStatus(text.confirm);
-	}
-	measure('transcript_detection', readyStarted);
-	measure('T3_transcript_detection_completed', popupOpenedAt);
-	try {
-		const { task: current } = await request<{ task: Task | null }>('GET_TASK_STATUS');
-		if (epoch !== generation || !await currentTabStillMatches(pageUrl, epoch)) return;
-		if (startingTranscription || (task && !terminal(task))) return;
-		if (current && !terminal(current) && current.kind !== 'transcription') {
-			element('confirmation').hidden = true;
-			setStatus(text.busy);
+	const originalClipping = originalPopupReady.then(success => success ? markdownField().value : null);
+	loadReprocessInput = async () => {
+		const clipping = await originalClipping;
+		const extracted = await getOriginalContent().catch(() => null);
+		if (clipping === null || !extracted) {
+			throw new NativeError('VIDEO_REPROCESS_SOURCE_UNAVAILABLE', 'Could not read the original clipping.');
+		}
+		const input = transcriptionInput(candidate, extracted);
+		const transcript = extracted.extractedContent?.transcript;
+		input.metadata.markdown = preserveClipping(clipping, typeof transcript === 'string' ? transcript : '');
+		return input;
+	};
+
+	const resume = (current: Task) => {
+		sourceUrl = pageUrl;
+		element('error').hidden = true;
+		element('confirmation').hidden = true;
+		displayTask(current);
+		onVideoReady();
+		measure('task_progress_rendered', popupOpenedAt);
+		schedulePoll(epoch, pageUrl, current.task_id);
+	};
+
+	const observe = async (retry = true): Promise<void> => {
+		let snapshot: TaskStatus;
+		const statusStarted = performance.now();
+		try {
+			snapshot = await request<TaskStatus>('GET_TASK_STATUS', { url: pageUrl });
+			measure('task_status_lookup', statusStarted);
+		} catch (error) {
+			if (!await currentTabStillMatches(pageUrl, epoch)) return;
+			setError(error);
+			if (retry && error instanceof NativeError && error.retryable) {
+				timer = setTimeout(() => { void observe(false); }, 600);
+			}
 			return;
 		}
-		if (current && !terminal(current)) {
-			if (current.source_url !== pageUrl) {
+		if (!await currentTabStillMatches(pageUrl, epoch)) return;
+		const current = snapshot.task;
+		const matchesSource = snapshot.matches_source ?? (current?.source_url === pageUrl);
+		if (current && !terminal(current) && matchesSource) {
+			resume(current);
+			return;
+		}
+
+		element('error').hidden = true;
+		try {
+			const cacheStarted = performance.now();
+			const cached = await request<CachedResponse>('GET_CACHED_MARKDOWN', { url: pageUrl });
+			measure('cache_lookup', cacheStarted);
+			measure('T1_history_lookup_completed', popupOpenedAt);
+			if (!await currentTabStillMatches(pageUrl, epoch)) return;
+			if (cached.active_task) {
+				resume(cached.active_task);
+				return;
+			}
+			if (cached.entry) {
+				await originalPopupReady;
+				if (!await currentTabStillMatches(pageUrl, epoch)) return;
 				element('confirmation').hidden = true;
+				displayCached(cached.entry, cached.IsDiarization, pageUrl);
+				onVideoReady();
+				return;
+			}
+
+			const settled = matchesSource && (current?.state === 'FAILED' || current?.state === 'CANCELLED') ? current : null;
+			if (settled) {
+				displayTask(settled);
+				onVideoReady();
+			}
+			const extracted = await getOriginalContent().catch(() => null);
+			const upstreamSucceeded = await originalPopupReady;
+			measure('original_extraction', detectionStarted);
+			measure('T2_original_extraction_completed', popupOpenedAt);
+			if (!upstreamSucceeded || !extracted || !await currentTabStillMatches(pageUrl, epoch)) return;
+			const readyStarted = performance.now();
+			pending = transcriptionInput(candidate, extracted);
+			const hasTranscript = hasTranscriptText(extracted.extractedContent?.transcript);
+			originalTranscriptText = hasTranscript ? extracted.extractedContent.transcript : '';
+			measure('transcript_detection', readyStarted);
+			measure('T3_transcript_detection_completed', popupOpenedAt);
+			if (current && !terminal(current)) {
 				setStatus(text.busy);
 				return;
 			}
-			element('confirmation').hidden = true;
-			task = current;
-			setStatus(taskLabel(current));
-			updateControls();
-			await poll(epoch, pageUrl, current.task_id);
-			return;
+			if (hasTranscript || settled) {
+				localize();
+				element('confirmation').hidden = false;
+				if (!settled) setStatus(text.confirm);
+			}
+			if (!settled && !hasTranscript) await startTranscription(epoch);
+		} catch (error) {
+			if (await currentTabStillMatches(pageUrl, epoch)) setError(error);
 		}
-		if (!hasTranscript) await startTranscription(epoch);
-	} catch (error) {
-		if (epoch === generation) setError(error);
-	}
+	};
+	await observe();
 }
 

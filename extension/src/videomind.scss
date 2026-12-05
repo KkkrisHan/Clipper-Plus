@@ -1,8 +1,4 @@
 /* Video progress replaces the visible note body while its value stays intact. */
-.clipper[inert] {
-	visibility: hidden;
-}
-
 #note-content-container {
 	#note-content-field[hidden],
 	#transcription-progress[hidden] {
@@ -74,7 +70,7 @@
 	color: var(--text-muted);
 	font-size: var(--font-ui-small);
 
-	&:not(:has(#error:not([hidden]), #confirmation:not([hidden]))) {
+	&:not(:has(#error:not([hidden]), #cancelled-status:not([hidden]), #confirmation:not([hidden]), #diarization-confirmation:not([hidden]))) {
 		display: none;
 	}
 
@@ -89,7 +85,7 @@
 		overflow-wrap: anywhere;
 	}
 
-	#confirmation {
+	#confirmation, #diarization-confirmation {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
