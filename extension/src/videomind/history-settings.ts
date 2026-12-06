@@ -1,4 +1,4 @@
-import { request, HistoryItem, MarkdownEntry, NativeError } from './protocol';
+import { request, type CachedResultEntry, type HistoryItem, type MarkdownEntry } from './protocol';
 import { renderMarkdown } from './render';
 import { getUrlParameters } from '../utils/routing';
 
@@ -32,7 +32,7 @@ function availability(item: HistoryItem): string {
 	return 'Markdown unavailable';
 }
 
-function showViewer(entry: MarkdownEntry | null, sourceUrl: string): void {
+function showViewer(entry: CachedResultEntry | MarkdownEntry | null, sourceUrl: string): void {
 	const viewer = element('history-viewer');
 	const content = element('history-viewer-content');
 	const title = element('history-viewer-title');	
@@ -46,11 +46,11 @@ function showViewer(entry: MarkdownEntry | null, sourceUrl: string): void {
 		element('history-viewer-status').textContent = 'The cache and recorded local file are unavailable. Open the video tab and use Clipper Plus to process it again.';
 		return;
 	}
-	title.textContent = entry.title;
+	title.textContent = 'result' in entry ? entry.result.properties.title : entry.title;
 	element('history-viewer-status').textContent = entry.source === 'file'
 		? `Restored from the saved Markdown file (${entry.completed_at}).`
 		: `Restored from the completed Markdown cache (${entry.completed_at}).`;
-	renderMarkdown(content, entry.markdown);
+	renderMarkdown(content, 'result' in entry ? entry.result.content : entry.markdown);
 }
 
 function showViewerError(error: unknown): void {
@@ -61,7 +61,7 @@ function showViewerError(error: unknown): void {
 
 async function loadViewer(url: string, requestGeneration: number): Promise<void> {
 	try {
-		const { entry } = await request<{ entry: MarkdownEntry | null }>('GET_HISTORY_MARKDOWN', { url });
+		const { entry } = await request<{ entry: CachedResultEntry | MarkdownEntry | null }>('GET_HISTORY_MARKDOWN', { url, structured: true });
 		if (requestGeneration !== viewerGeneration) return;
 		showViewer(entry, url);
 	} catch (error) {

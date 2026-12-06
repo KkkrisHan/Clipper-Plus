@@ -23,7 +23,8 @@ import { sanitizeFileName } from '../utils/string-utils';
 import { saveFile } from '../utils/file-utils';
 import { translatePage, getMessage, setupLanguageAndDirection } from '../utils/i18n';
 import { formatPropertyValue } from '../utils/shared';
-import { flushEditedMarkdown, initializeVideoPopupIfNeeded, isVideoTaskFailed, markOriginalPopupReady, recordOriginalTemplateMarkdown } from '../videomind/popup';
+import { initializeVideoPopupIfNeeded, isVideoTaskFailed, markOriginalPopupReady, readLatestVideoResult, recordOriginalTemplateMarkdown } from '../videomind/popup';
+import { serializeVideoNote } from '../videomind/obsidian';
 
 interface ReaderModeResponse {
 	success: boolean;
@@ -513,17 +514,15 @@ function setupEventListeners(tabId: number) {
 	if (shareButtons) {
 		shareButtons.forEach(button => {
 			button.addEventListener('click', () => {
-				void currentNoteText().then(fileContent => {
+				void currentNote().then(({ title, markdown }) => {
 					// Call share directly from the click handler
-					const noteNameField = document.getElementById('note-name-field') as HTMLInputElement;
-					let fileName = noteNameField?.value || 'untitled';
-					fileName = sanitizeFileName(fileName);
+					let fileName = sanitizeFileName(title || 'untitled');
 					if (!fileName.toLowerCase().endsWith('.md')) {
 						fileName += '.md';
 					}
 
 					if (navigator.share && navigator.canShare) {
-						const blob = new Blob([fileContent], { type: 'text/markdown;charset=utf-8' });
+						const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' });
 						const file = new File([blob], fileName, { type: 'text/markdown;charset=utf-8' });
 						
 						const shareData = {
@@ -551,6 +550,9 @@ function setupEventListeners(tabId: number) {
 								});
 						}
 					}
+				}).catch(error => {
+					console.error('Could not load note to share:', error);
+					showError('failedToSaveFile');
 				});
 			});
 		});
@@ -1178,19 +1180,17 @@ export async function copyToClipboard(content: string) {
 
 async function handleSaveToDownloads() {
 	try {
-		const noteNameField = document.getElementById('note-name-field') as HTMLInputElement;
 		const pathField = document.getElementById('path-name-field') as HTMLInputElement;
 		const vaultDropdown = document.getElementById('vault-select') as HTMLSelectElement;
 		
-		let fileName = noteNameField?.value || 'untitled';
 		const path = pathField?.value || '';
 		const vault = vaultDropdown?.value || '';
 		
-		const fileContent = await currentNoteText();
+		const { title, markdown } = await currentNote();
 
 		await saveFile({
-			content: fileContent,
-			fileName,
+			content: markdown,
+			fileName: title || 'untitled',
 			mimeType: 'text/markdown',
 			tabId: currentTabId,
 			onError: (error) => showError('failedToSaveFile')
@@ -1248,7 +1248,6 @@ async function handleClipObsidian(): Promise<void> {
 
 	const vaultDropdown = document.getElementById('vault-select') as HTMLSelectElement;
 	const noteContentField = document.getElementById('note-content-field') as HTMLTextAreaElement;
-	const noteNameField = document.getElementById('note-name-field') as HTMLInputElement;
 	const pathField = document.getElementById('path-name-field') as HTMLInputElement;
 	const interpretBtn = document.getElementById('interpret-btn') as HTMLButtonElement;
 
@@ -1258,8 +1257,6 @@ async function handleClipObsidian(): Promise<void> {
 	}
 
 	try {
-		await flushEditedMarkdown();
-
 		// Handle interpreter if needed
 		if (noteContentField.dataset.clipperPlusMarkdown !== 'true' && generalSettings.interpreterEnabled && interpretBtn && collectPromptVariables(currentTemplate).length > 0) {
 			if (interpretBtn.classList.contains('processing')) {
@@ -1270,15 +1267,15 @@ async function handleClipObsidian(): Promise<void> {
 			}
 		}
 
-		const fileContent = await currentNoteText();
+		const { title, markdown } = await currentNote();
 
 		// Save to Obsidian
 		const selectedVault = vaultDropdown.value || currentTemplate.vault || '';
 		const isDailyNote = currentTemplate.behavior === 'append-daily' || currentTemplate.behavior === 'prepend-daily';
-		const noteName = isDailyNote ? '' : noteNameField?.value || '';
+		const noteName = isDailyNote ? '' : title;
 		const path = isDailyNote ? '' : pathField?.value || '';
 
-		await saveToObsidian(fileContent, noteName, path, selectedVault, currentTemplate.behavior);
+		await saveToObsidian(markdown, noteName, path, selectedVault, currentTemplate.behavior);
 		const tabInfo = await getCurrentTabInfo();
 		await incrementStat('addToObsidian', selectedVault, path, tabInfo.url, tabInfo.title);
 
@@ -1331,15 +1328,27 @@ function getActionIcon(actionType: string): string {
 	}
 }
 
-async function currentNoteText(): Promise<string> {
+async function currentNote(): Promise<{ title: string; markdown: string }> {
 	const noteContentField = document.getElementById('note-content-field') as HTMLTextAreaElement;
+	if (noteContentField.dataset.clipperPlusMarkdown === 'true') {
+		const entry = await readLatestVideoResult();
+		if (!entry) throw new Error('The video result is no longer available.');
+		return serializeVideoNote(entry);
+	}
+	const noteNameField = document.getElementById('note-name-field') as HTMLTextAreaElement | null;
 	const body = noteContentField.value;
-	if (noteContentField.dataset.clipperPlusMarkdown === 'true') return body;
-	return (await generateFrontmatter(getPropertiesFromDOM())) + body;
+	const frontmatter = await generateFrontmatter(getPropertiesFromDOM());
+	return { title: noteNameField?.value || '', markdown: frontmatter + body };
 }
 
 async function copyContent() {
-	await copyToClipboard(await currentNoteText());
+	try {
+		const { markdown } = await currentNote();
+		await copyToClipboard(markdown);
+	} catch (error) {
+		console.error('Could not load note to copy:', error);
+		showError('failedToCopyText');
+	}
 }
 
 // Update the resize event listener to use the debounced version

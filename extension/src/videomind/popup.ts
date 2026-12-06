@@ -1,4 +1,4 @@
-import { request, Configuration, Task, NativeError, MarkdownEntry, CachedResultEntry, OriginalSubtitle, terminal } from './protocol';
+import { request, Configuration, Task, NativeError, MarkdownEntry, CachedResultEntry, OriginalSubtitle, terminal, videoPropertyTypes } from './protocol';
 import type { Command, ResultPatch, SafeError, VideoProperty, VideoResult } from './protocol';
 import { interfaceLanguage, texts } from './i18n';
 import { translatePage, setupLanguageAndDirection } from '../utils/i18n';
@@ -22,9 +22,6 @@ type TranscriptionInput = {
 };
 
 const awaitingSubtitleDecision = 'WAITING_FOR_SUBTITLE_DECISION';
-const propertyTypes: Record<VideoProperty, string> = {
-	title: 'text', source: 'text', author: 'multitext', published: 'date', created: 'date', description: 'text', tags: 'multitext',
-};
 let text = texts('en');
 let config: Configuration | null = null;
 let task: Task | null = null;
@@ -183,7 +180,7 @@ function updateControls(loading = false): void {
 
 function renderProperties(result: VideoResult): void {
 	properties().dataset.videoResult = 'true';
-	const rows = (Object.keys(propertyTypes) as VideoProperty[]).map(key => {
+	const rows = (Object.keys(videoPropertyTypes) as VideoProperty[]).map(key => {
 		const field = document.createElement('textarea');
 		field.id = `video-property-${key}`;
 		field.dataset.videoResultField = 'true';
@@ -197,7 +194,7 @@ function renderProperties(result: VideoResult): void {
 			}
 			saveResultEdit(key, { properties: { [key]: field.value } });
 		});
-		return createPopupProperty(key, propertyTypes[key], field);
+		return createPopupProperty(key, videoPropertyTypes[key], field);
 	});
 	properties().replaceChildren(...rows);
 	initializeIcons(properties());

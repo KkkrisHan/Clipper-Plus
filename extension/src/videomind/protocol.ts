@@ -37,7 +37,10 @@ export interface MarkdownEntry {
  IsDiarization?: boolean;
  cache_version?: string;
 }
-export type VideoProperty = 'title' | 'source' | 'author' | 'published' | 'created' | 'description' | 'tags';
+export const videoPropertyTypes = {
+ title: 'text', source: 'text', author: 'multitext', published: 'date', created: 'date', description: 'text', tags: 'multitext',
+};
+export type VideoProperty = keyof typeof videoPropertyTypes;
 export interface VideoResult {
  properties: Record<VideoProperty, string>;
  content: string;

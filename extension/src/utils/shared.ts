@@ -138,14 +138,22 @@ export function addSchemaOrgDataToVariables(schemaData: any, variables: Record<s
 // Frontmatter generation
 // ---------------------------------------------------------------------------
 
+function quoteYamlString(value: string): string {
+	// Also escape characters YAML may reject or treat as line breaks.
+	return JSON.stringify(value).replace(/[\u007f-\u009f\u2028\u2029\ufeff\ufffe\uffff]/g,
+		character => '\\u' + character.charCodeAt(0).toString(16).padStart(4, '0'));
+}
+
 /**
  * Generate YAML frontmatter from compiled properties.
  * Property types are passed in as a map rather than read from browser storage.
  */
 export function generateFrontmatter(
 	properties: Property[],
-	propertyTypes: Record<string, string> = {}
+	propertyTypes: Record<string, string> = {},
+	preserveStringValues = false
 ): string {
+	const quote = preserveStringValues ? quoteYamlString : (value: string) => `"${escapeDoubleQuotes(value)}"`;
 	let frontmatter = '---\n';
 	for (const property of properties) {
 		const trimmedName = property.name.trim();
@@ -167,6 +175,9 @@ export function generateFrontmatter(
 				if (property.value.trim().startsWith('["') && property.value.trim().endsWith('"]')) {
 					try {
 						items = JSON.parse(property.value);
+						if (preserveStringValues && items.some(item => typeof item !== 'string')) {
+							items = property.value.split(',').map(item => item.trim());
+						}
 					} catch {
 						items = property.value.split(',').map(item => item.trim());
 					}
@@ -177,10 +188,10 @@ export function generateFrontmatter(
 				if (items.length > 0) {
 					frontmatter += '\n';
 					items.forEach(item => {
-						frontmatter += `  - "${escapeDoubleQuotes(item)}"\n`;
+						frontmatter += `  - ${quote(item)}\n`;
 					});
 				} else {
-					frontmatter += '\n';
+					frontmatter += preserveStringValues ? ' []\n' : '\n';
 				}
 				break;
 			}
@@ -199,7 +210,7 @@ export function generateFrontmatter(
 				frontmatter += property.value.trim() !== '' ? ` ${property.value}\n` : '\n';
 				break;
 			default:
-				frontmatter += property.value.trim() !== '' ? ` "${escapeDoubleQuotes(property.value)}"\n` : '\n';
+				frontmatter += preserveStringValues || property.value.trim() !== '' ? ` ${quote(property.value)}\n` : '\n';
 		}
 	}
 	frontmatter += '---\n';
