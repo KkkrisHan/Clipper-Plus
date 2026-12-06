@@ -2,7 +2,7 @@ export type Language = 'en' | 'zh-CN' | 'ja';
 export const PROTOCOL_VERSION = 2;
 export const commands = ['GET_CONFIGURATION', 'SWITCH_WHISPER_MODEL', 'SET_DIARIZATION', 'START_TRANSCRIPTION', 'START_SUBTITLE_PROCESSING',
  'GET_TASK_STATUS', 'CANCEL_TASK', 'RESOLVE_SUBTITLE_ALIGNMENT', 'SAVE_ORIGINAL', 'GET_CACHED_MARKDOWN',
- 'GET_HISTORY_MARKDOWN', 'UPDATE_CACHED_MARKDOWN', 'DELETE_CACHED_MARKDOWN', 'REMOVE_CACHED_SPEAKERS',
+ 'GET_HISTORY_MARKDOWN', 'UPDATE_CACHED_MARKDOWN', 'UPDATE_CACHED_RESULT', 'DELETE_CACHED_MARKDOWN', 'REMOVE_CACHED_SPEAKERS',
  'GET_HISTORY', 'DELETE_HISTORY', 'CLEAR_HISTORY', 'GET_PENDING_SETTINGS_MIGRATION',
  'COMPLETE_SETTINGS_MIGRATION'] as const;
 export type Command = typeof commands[number];
@@ -36,6 +36,16 @@ export interface MarkdownEntry {
  source?: 'cache' | 'file';
  IsDiarization?: boolean;
  cache_version?: string;
+}
+export type VideoProperty = 'title' | 'source' | 'author' | 'published' | 'created' | 'description' | 'tags';
+export interface VideoResult {
+ properties: Record<VideoProperty, string>;
+ content: string;
+}
+export type ResultPatch = { properties?: Partial<VideoResult['properties']>; content?: string };
+export interface CachedResultEntry extends Omit<MarkdownEntry, 'title' | 'markdown'> {
+ result: VideoResult;
+ legacy_content?: true;
 }
 export interface HistoryItem {
  url: string; title: string; completed_at: string; task_id: string;

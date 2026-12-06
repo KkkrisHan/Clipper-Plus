@@ -3,13 +3,15 @@ import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { compile } from 'sass';
-import type { MarkdownEntry, OriginalSubtitle, Task } from './protocol';
+import type { CachedResultEntry, MarkdownEntry, OriginalSubtitle, Task, VideoProperty } from './protocol';
+import { setupPropertiesToggle } from '../utils/popup-properties';
 
 vi.mock('../utils/i18n', () => ({ translatePage: async () => {}, setupLanguageAndDirection: async () => {} }));
 vi.mock('../utils/browser-detection', () => ({ addBrowserClassToHtml: async () => {} }));
 
 const markup = readFileSync(resolve('src/popup.html'), 'utf8');
 const videoStyles = compile(resolve('src/videomind.scss')).css;
+const propertyStyles = compile(resolve('src/styles/properties.scss')).css;
 let calls: string[];
 let requests: Array<{ type: string; payload: Record<string, unknown> }>;
 let current: Task | null;
@@ -20,6 +22,8 @@ let resolveDelayedStatus: ((value: { task: Task | null }) => void) | null;
 let activeUrl: string;
 let pageHasVideo: boolean;
 let cachedEntry: MarkdownEntry | null;
+let structuredEntry: CachedResultEntry | null;
+let failedSave: string | null;
 let isDiarization: boolean;
 let processingOnStart: boolean;
 let startError: Task['error'];
@@ -37,7 +41,8 @@ let originalExtractionCalls: number;
 beforeEach(async () => {
 	vi.resetModules();
 	document.documentElement.innerHTML = markup.replace(/^[\s\S]*?<html[^>]*>|<\/html>[\s\S]*$/g, '');
-	calls = []; requests = []; current = null; cachedEntry = null; cacheLookupFails = false; selectedUiLanguage = undefined; backendUiLanguage = 'en';
+	calls = []; requests = []; current = null; cachedEntry = null; structuredEntry = null; failedSave = null;
+	cacheLookupFails = false; selectedUiLanguage = undefined; backendUiLanguage = 'en';
 	isDiarization = false; processingOnStart = false; removalFails = false; startError = null;
 	startCalls = 0; beforeStartReply = null;
 	statusCalls = 0; delayedStatusCall = null; timedOutStatusCall = null; resolveDelayedStatus = null;
@@ -55,7 +60,7 @@ beforeEach(async () => {
 			if (req.type === 'GET_CACHED_MARKDOWN') {
 				if (cacheLookupFails) return { id: req.id, status: 'error', error: { code: 'CACHE_READ_FAILED', message: 'Could not read saved Markdown.', retryable: true } };
 				const active = current && !['COMPLETED', 'FAILED', 'CANCELLED'].includes(current.state);
-				data = { entry: cachedEntry, language: backendUiLanguage, IsDiarization: isDiarization,
+				data = { entry: structuredEntry ?? legacyCacheResponse(), language: backendUiLanguage, IsDiarization: isDiarization,
 					active_task: active && current?.source_url === req.payload.url ? current : null,
 					current_task_id: current?.task_id ?? null };
 			}
@@ -94,12 +99,22 @@ beforeEach(async () => {
 			if (req.type === 'UPDATE_CACHED_MARKDOWN' && cachedEntry) {
 				cachedEntry = { ...cachedEntry, markdown: req.payload.markdown, title: req.payload.title };
 			}
+			if (req.type === 'UPDATE_CACHED_RESULT' && structuredEntry) {
+				const { patch, url, cache_version } = req.payload;
+				if (url !== structuredEntry.url || cache_version !== structuredEntry.cache_version) throw new Error('Changed cache identity');
+				if (failedSave && Object.prototype.hasOwnProperty.call(patch.properties ?? patch, failedSave)) return { id: req.id, status: 'error',
+					error: { code: 'MARKDOWN_PERSISTENCE_FAILED', message: '', retryable: true } };
+				structuredEntry.result = {
+					properties: { ...structuredEntry.result.properties, ...patch.properties },
+					content: patch.content ?? structuredEntry.result.content,
+				};
+			}
 			if (req.type === 'REMOVE_CACHED_SPEAKERS' && cachedEntry) {
 				if (removalFails) return { id: req.id, status: 'error',
 					error: { code: 'SPEAKER_MARKERS_UNVERIFIABLE', message: '', retryable: false } };
 				cachedEntry = { ...cachedEntry, markdown: cachedEntry.markdown.replace('Old text.————Speaker1', 'Old text.'),
 					IsDiarization: false, cache_version: 'cached-task:0' };
-				data = { entry: cachedEntry };
+				data = { entry: legacyCacheResponse() };
 			}
 			if (req.type === 'CANCEL_TASK' && current) current = { ...current, state: 'CANCELLED' };
 			if (req.type === 'RESOLVE_SUBTITLE_ALIGNMENT' && current) {
@@ -118,7 +133,15 @@ beforeEach(async () => {
 afterEach(() => window.dispatchEvent(new Event('pagehide')));
 
 const click = (id: string) => (document.getElementById(id) as HTMLButtonElement).click();
+const titleField = () => document.getElementById('note-name-field') as HTMLTextAreaElement;
 const editor = () => document.getElementById('note-content-field') as HTMLTextAreaElement;
+const propertyField = (key: VideoProperty) => document.getElementById(`video-property-${key}`) as HTMLTextAreaElement;
+const propertiesToggle = () => document.querySelector<HTMLButtonElement>('.metadata-properties-header')!;
+const propertyPanel = () => document.getElementById('popup-properties')!;
+const edit = (field: HTMLTextAreaElement, value: string) => {
+	field.value = value;
+	field.dispatchEvent(new Event('input', { bubbles: true }));
+};
 const errorAlert = () => document.getElementById('error') as HTMLElement;
 const diarizationPrompt = () => document.getElementById('diarization-confirmation') as HTMLElement;
 const botError = { code: 'VIDEO_BOT_VERIFICATION_REQUIRED', message: 'Raw failure', retryable: false };
@@ -130,7 +153,7 @@ function close(): void {
 }
 function installPropertyFormFixture(): void {
 	const style = document.createElement('style');
-	style.textContent = videoStyles;
+	style.textContent = videoStyles + propertyStyles;
 	document.head.append(style);
 	document.querySelector('.metadata-properties')!.innerHTML = '<div class="metadata-property"><input id="review-status"></div>';
 }
@@ -145,6 +168,25 @@ const seedCache = (enabled: boolean) => {
 		markdown: `# Saved heading\n\nEdited notes.\n\n[00:00:01] Old text.${enabled ? '————Speaker1' : ''}`,
 		IsDiarization: enabled, cache_version: `cached-task:${Number(enabled)}` };
 };
+
+function seedResult(enabled = false): CachedResultEntry {
+	return structuredEntry = { url: activeUrl, task_id: 'structured-task', completed_at: '',
+		IsDiarization: enabled, cache_version: `structured-task:${Number(enabled)}`, result: {
+			properties: {
+				title: 'Recorded video', source: activeUrl, author: '[[Original author]]', published: '2026-07-03',
+				created: '2026-12-06', description: 'Full description\n\nLine two', tags: 'clippings',
+			},
+			content: '## Transcript\n\n**0:00** · Original transcript.',
+		} };
+}
+
+function legacyCacheResponse(): CachedResultEntry | null {
+	if (!cachedEntry) return null;
+	const { title, markdown, ...entry } = cachedEntry;
+	return { ...entry, legacy_content: true, result: { content: markdown, properties: {
+		title, source: entry.url, author: '', published: '', created: entry.completed_at.slice(0, 10), description: '', tags: '',
+	} } };
+}
 async function open(clipping?: string): Promise<void> {
 	const { initializeVideoPopupIfNeeded, markOriginalPopupReady } = await import('./popup');
 	(document.getElementById('note-content-field') as HTMLTextAreaElement).value =
@@ -162,6 +204,118 @@ describe('Video integration in the upstream popup', () => {
 		expect(document.querySelector('.clipper')?.hasAttribute('inert')).toBe(true);
 		expect((document.getElementById('clip-btn') as HTMLButtonElement).disabled).toBe(true);
 		expect((document.getElementById('transcription-progress') as HTMLElement).hidden).toBe(true);
+	});
+
+	it('renders the fixed property form and body from Runtime after task completion', async () => {
+		installPropertyFormFixture();
+		const { result } = seedResult();
+		current = { task_id: 'stale-completion', kind: 'transcription', source_url: activeUrl, state: 'COMPLETED',
+			progress: 1, message: '', error: null, result: { title: 'Stale title', markdown: 'Stale task body' } };
+		await open();
+		expect(requests).toEqual(['GET_TASK_STATUS', 'GET_CACHED_MARKDOWN'].map(type => ({ type, payload: { url: activeUrl, structured: true } })));
+		expect(titleField().value).toBe(result.properties.title);
+		const labels = Array.from(propertyPanel().querySelectorAll('label'));
+		expect(labels.map(label => label.textContent)).toEqual(['title', 'source', 'author', 'published', 'created', 'description', 'tags']);
+		expect(labels.map(label => (label.control as HTMLTextAreaElement).value)).toEqual(Object.values(result.properties));
+		expect(Array.from(propertyPanel().querySelectorAll('textarea'), field => field.dataset.type)).toEqual(['text', 'text', 'multitext', 'date', 'date', 'text', 'multitext']);
+		expect(Array.from(propertyPanel().querySelectorAll('textarea')).every(field => !field.disabled)).toBe(true);
+		expect(editor().value).toBe(result.content);
+		expect(editor().readOnly || titleField().readOnly || propertiesToggle().disabled).toBe(false);
+		expect(startCalls).toBe(0);
+	});
+
+	it('synchronizes both title inputs immediately through collapse, clear, wrap, and rapid edits', async () => {
+		const entry = seedResult();
+		installPropertyFormFixture();
+		const saveCollapsed = vi.fn();
+		setupPropertiesToggle(async () => false, saveCollapsed);
+		await open();
+		const propertyTitle = propertyField('title');
+		const body = editor().value;
+		edit(titleField(), 'first');
+		expect(propertyTitle.value).toBe('first');
+		edit(propertyTitle, 'second');
+		expect(titleField().value).toBe('second');
+		propertiesToggle().click();
+		expect(propertiesToggle().getAttribute('aria-expanded')).toBe('false');
+		expect(getComputedStyle(propertyPanel()).display).toBe('none');
+		expect(titleField().readOnly).toBe(false);
+		edit(titleField(), 'the long title with spaces '.repeat(30));
+		propertiesToggle().click();
+		expect(propertiesToggle().getAttribute('aria-expanded')).toBe('true');
+		expect(saveCollapsed.mock.calls).toEqual([[true], [false]]);
+		expect(propertyTitle.value).toBe(titleField().value);
+		edit(propertyTitle, '');
+		expect(titleField().value).toBe('');
+		const { flushEditedMarkdown } = await import('./popup');
+		await flushEditedMarkdown();
+		expect(editor().value).toBe(body);
+		expect(entry.result.properties.title).toBe('');
+		expect(requests.filter(request => request.type === 'UPDATE_CACHED_RESULT').map(request => request.payload.patch)).toEqual([
+			'first', 'second', 'the long title with spaces '.repeat(30), '',
+		].map(title => ({ properties: { title } })));
+	});
+
+	it('patches each leaf by original cache identity and retains values after immediate close', async () => {
+		const entry = seedResult();
+		const original = structuredClone(entry.result);
+		await open();
+		const editedProperties = {
+			title: '', source: 'https://example.org/new-source', author: '[[李雷]], [[山田]]', published: '',
+			created: '2026-12-07', description: '“很长”\n\n' + '完全な説明 😃 [link] #tag \\'.repeat(200), tags: '  tag-a\ntag-b  ',
+		};
+		for (const [key, value] of Object.entries(editedProperties)) edit(propertyField(key as VideoProperty), value);
+		expect(entry.result.content).toBe(original.content);
+		edit(editor(), '## 自由 Markdown\n\nA line without the original heading.');
+		edit(editor(), '');
+		expect(entry.result.properties).toEqual(editedProperties);
+		close();
+		expect(requests.filter(request => request.type === 'UPDATE_CACHED_RESULT')).toHaveLength(9);
+		expect(entry.result).toEqual({ properties: editedProperties, content: '' });
+		await open();
+		expect(requests[requests.length - 1]?.payload.url).toBe(activeUrl);
+		expect(editor().value).toBe('');
+		expect(titleField().value).toBe(propertyField('title').value);
+		for (const [key, value] of Object.entries(editedProperties)) expect(propertyField(key as VideoProperty).value).toBe(value);
+		const { readLatestVideoResult } = await import('./popup');
+		expect(await readLatestVideoResult()).toEqual(entry);
+		expect(startCalls).toBe(0);
+	});
+
+	it('reports persistence failure and keeps flushing blocked until the failed leaf is saved', async () => {
+		const entry = seedResult();
+		failedSave = 'description';
+		await open();
+		edit(propertyField('description'), 'My full draft');
+		edit(propertyField('source'), 'https://example.org/source');
+		const { flushEditedMarkdown } = await import('./popup');
+		await expect(flushEditedMarkdown()).rejects.toMatchObject({ code: 'MARKDOWN_PERSISTENCE_FAILED' });
+		expect(document.getElementById('edit-error')?.textContent).toContain('description');
+		expect(propertyField('description').value).toBe('My full draft');
+		expect(entry.result.properties.source).toBe('https://example.org/source');
+		expect(entry.result.properties.description).toBe('Full description\n\nLine two');
+		failedSave = null;
+		edit(propertyField('description'), 'My full draft\nRetry');
+		await flushEditedMarkdown();
+		expect(document.getElementById('edit-error')?.hidden).toBe(true);
+		expect(entry.result.properties.description).toBe('My full draft\nRetry');
+	});
+
+	it('locks the Properties toggle and structured fields during processing and failure', async () => {
+		seedResult();
+		isDiarization = true;
+		processingOnStart = true;
+		setupPropertiesToggle(async () => false, vi.fn());
+		await open();
+		click('change-speakers');
+		await vi.waitFor(() => expect(editor().hidden).toBe(true));
+		expect(propertiesToggle().disabled).toBe(true);
+		propertiesToggle().dispatchEvent(new MouseEvent('click', { bubbles: true }));
+		expect(propertiesToggle().getAttribute('aria-expanded')).toBe('true');
+		expect(titleField().readOnly && editor().readOnly && propertyField('title').disabled).toBe(true);
+		current = { ...current!, state: 'FAILED', error: botError };
+		await vi.waitFor(() => expect(errorAlert().hidden).toBe(false), { timeout: 2000 });
+		expect(titleField().readOnly && editor().readOnly && propertyField('title').disabled && propertiesToggle().disabled).toBe(true);
 	});
 
 	it('keeps the editor inert while an existing task is being resolved', async () => {

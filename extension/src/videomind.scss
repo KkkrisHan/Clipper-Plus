@@ -1,8 +1,18 @@
-.clipper:has(#action-buttons.transcribing, #note-content-field[data-clipper-plus-markdown='true']) {
+.clipper:has(#note-content-field[data-clipper-plus-markdown='true']):not(:has(#popup-properties[data-video-result='true'])),
+.clipper:has(#action-buttons.transcribing) {
 	> .metadata-properties-header,
 	> .metadata-properties {
 		display: none;
 	}
+}
+
+.clipper:has(#popup-properties[data-video-result='true']) #note-content-container {
+	min-height: 0;
+}
+
+.clipper:has(#popup-properties[data-video-result='true']) #note-name-field {
+	flex-shrink: 0;
+	overflow-wrap: anywhere;
 }
 
 /* Video progress replaces the visible note body while its value stays intact. */
@@ -86,7 +96,7 @@
 		display: none !important;
 	}
 
-	#error {
+	#error, #edit-error {
 		flex: 1 0 100%;
 		color: var(--text-error);
 		overflow-wrap: anywhere;

@@ -50,6 +50,37 @@ describe('Clipper Plus Native bridge', () => {
 		callbacks.shift()?.();
 	});
 
+	it.each([false, true])('reports a failed structured leaf on reopen until that leaf saves (oversize: %s)', async oversized => {
+		const error = { code: 'MARKDOWN_PERSISTENCE_FAILED', message: '', retryable: true };
+		const cache_version = 'task-id:0';
+		const url = 'https://example.com/video';
+		sendNativeMessage.mockImplementation((_host, request, reply) => {
+			nativeRequests.push(request);
+			reply(request.id === 'failed-description' ? { id: request.id, status: 'error', error } : {
+				id: request.id, status: 'ok', data: request.id.startsWith('read') ? { entry: { cache_version } } : {},
+			});
+		});
+		const send = (id: string, type: string, payload: Record<string, unknown>) => new Promise<any>(reply => {
+			runtimeMessage?.({ action: 'videomind', request: { id, type, payload: { url, ...payload } } },
+				{ id: 'extension-id', url: 'chrome-extension://extension-id/popup.html' }, reply);
+		});
+		const edit = (id: string, key: string, value = 'edited') => send(id, 'UPDATE_CACHED_RESULT', {
+			cache_version, patch: { properties: { [key]: value } },
+		});
+		void edit('failed-description', 'description', oversized ? 'x'.repeat(900_000) : 'edited');
+		void edit('successful-title', 'title');
+		const reopen = await send('read-1', 'GET_CACHED_MARKDOWN', { structured: true });
+		expect(reopen.data.edit_error).toMatchObject({
+			leaf: 'description', error: { code: oversized ? 'MESSAGE_TOO_LARGE' : error.code },
+		});
+		void edit('retried-description', 'description');
+		const retry = await send('read-2', 'GET_CACHED_MARKDOWN', { structured: true });
+		expect(retry.data).not.toHaveProperty('edit_error');
+		expect(nativeRequests.map(request => request.id)).toEqual([
+			...(oversized ? [] : ['failed-description']), 'successful-title', 'read-1', 'retried-description', 'read-2',
+		]);
+	});
+
 	it('does not handle or delete cache for the removed Download Markdown action', () => {
 		const reply = vi.fn();
 		const handled = runtimeMessage?.({ action: 'trackMarkdownDownload', downloadId: 42, url: 'https://youtu.be/abc123DEF_0' },

@@ -1,12 +1,19 @@
-import { request, Configuration, Task, NativeError, MarkdownEntry, OriginalSubtitle, terminal } from './protocol';
+import { request, Configuration, Task, NativeError, MarkdownEntry, CachedResultEntry, OriginalSubtitle, terminal } from './protocol';
+import type { Command, ResultPatch, SafeError, VideoProperty, VideoResult } from './protocol';
 import { interfaceLanguage, texts } from './i18n';
 import { translatePage, setupLanguageAndDirection } from '../utils/i18n';
 import type { ContentResponse } from '../utils/content-extractor';
 import { createMarkdownContent } from 'defuddle/full';
+import { initializeIcons } from '../icons/icons';
+import { createPopupProperty } from '../utils/popup-properties';
+import { adjustNoteNameHeight } from '../utils/ui-utils';
 
+type EditorEntry = CachedResultEntry | MarkdownEntry;
+type EditableLeaf = VideoProperty | 'content' | 'legacy';
 type CachedResponse = {
-	entry: MarkdownEntry | null; language: Configuration['language']; IsDiarization: boolean;
+	entry: EditorEntry | null; language: Configuration['language']; IsDiarization: boolean;
 	active_task: Task | null;
+	edit_error?: { leaf: EditableLeaf; error: SafeError };
 };
 type TaskStatus = { task: Task | null; matches_source?: boolean };
 type TranscriptionInput = {
@@ -15,6 +22,9 @@ type TranscriptionInput = {
 };
 
 const awaitingSubtitleDecision = 'WAITING_FOR_SUBTITLE_DECISION';
+const propertyTypes: Record<VideoProperty, string> = {
+	title: 'text', source: 'text', author: 'multitext', published: 'date', created: 'date', description: 'text', tags: 'multitext',
+};
 let text = texts('en');
 let config: Configuration | null = null;
 let task: Task | null = null;
@@ -32,10 +42,11 @@ let cacheVersion: string | undefined;
 let generation = 0;
 let popupOpenedAt = performance.now();
 let timer: ReturnType<typeof setTimeout> | undefined;
-let editRevision = 0;
-let savedRevision = 0;
-let editSaveTimer: ReturnType<typeof setTimeout> | undefined;
-let persistenceQueue: Promise<void> | null = null;
+const saves = new Map<EditableLeaf, Promise<void>>();
+const editErrors = new Map<EditableLeaf, unknown>();
+let resultMode: 'structured' | 'legacy' | null = null;
+let resultReady = false;
+let sourcePreview = false;
 let sourceUrl = '';
 
 export function isVideoTaskFailed(): boolean {
@@ -49,6 +60,9 @@ const originalPopupReady = new Promise<boolean>(resolve => { originalPopupReadyR
 const element = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
 const titleField = (): HTMLTextAreaElement => element('note-name-field');
 const markdownField = (): HTMLTextAreaElement => element('note-content-field');
+const properties = (): HTMLElement => element('popup-properties');
+const propertiesToggle = () => document.querySelector<HTMLButtonElement>('.metadata-properties-header')!;
+const propertyField = (key: VideoProperty): HTMLTextAreaElement => element(`video-property-${key}`);
 
 function measure(stage: string, started: number): void {
 	console.info('[Clipper Plus] video_init_timing', { stage, duration_ms: Math.round(performance.now() - started),
@@ -102,15 +116,29 @@ function clearError(): void {
 	target.textContent = '';
 }
 
+function showEditErrors(): void {
+	const target = element('edit-error');
+	const failure = editErrors.entries().next().value;
+	target.hidden = !failure;
+	if (!failure) {
+		target.textContent = '';
+		return;
+	}
+	const [leaf, error] = failure;
+	const code = error instanceof NativeError ? error.code : undefined;
+	target.textContent = `${text.editFailed} (${leaf === 'legacy' ? 'content' : leaf}${code ? ` · ${code}` : ''})`;
+}
+
 function showControls(): void {
 	element('videomind-controls').hidden = false;
 	localize();
 }
 
-function updateControls(): void {
+function updateControls(loading = false): void {
 	const active = !!task && !terminal(task);
 	const subtitleDecision = task?.state === awaitingSubtitleDecision;
 	const locked = active || applyingDiarizationChange || startingTranscription;
+	const editable = !locked && (resultMode ? resultReady && task?.state !== 'FAILED' : sourcePreview);
 	const progressSection = element('transcription-progress');
 	progressSection.hidden = !active;
 	const confirmation = element('confirmation');
@@ -130,8 +158,12 @@ function updateControls(): void {
 	cancelled.hidden = task?.state !== 'CANCELLED';
 	if (!cancelled.hidden) cancelled.textContent = text.cancelled;
 	markdownField().hidden = active;
-	markdownField().readOnly = locked;
-	titleField().readOnly = locked;
+	markdownField().readOnly = !editable;
+	titleField().readOnly = !editable;
+	propertiesToggle().disabled = resultMode !== 'structured' || !editable;
+	properties().querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea').forEach(field => {
+		field.disabled = resultMode === 'structured' ? !editable : locked;
+	});
 	element('action-buttons').classList.toggle('transcribing', locked);
 	const progress = element<HTMLProgressElement>('progress');
 	progress.hidden = !active || subtitleDecision;
@@ -139,7 +171,7 @@ function updateControls(): void {
 	element('cancel').hidden = !active;
 	element<HTMLButtonElement>('cancel').disabled = cancelling;
 	element('process-video').hidden = task?.state !== 'FAILED';
-	element<HTMLButtonElement>('clip-btn').disabled = locked ||
+	element<HTMLButtonElement>('clip-btn').disabled = loading || locked ||
 		(!originalPopupSucceeded && markdownField().dataset.clipperPlusMarkdown !== 'true');
 	element('diarization-confirmation').hidden = !diarizationChange || locked;
 	if (diarizationChange) {
@@ -149,57 +181,99 @@ function updateControls(): void {
 	}
 }
 
-function displayCached(entry: MarkdownEntry, isDiarization: boolean, url: string): void {
+function renderProperties(result: VideoResult): void {
+	properties().dataset.videoResult = 'true';
+	const rows = (Object.keys(propertyTypes) as VideoProperty[]).map(key => {
+		const field = document.createElement('textarea');
+		field.id = `video-property-${key}`;
+		field.dataset.videoResultField = 'true';
+		field.rows = key === 'description' ? 2 : 1;
+		field.value = result.properties[key];
+		field.addEventListener('input', () => {
+			if (field.disabled || !resultReady) return;
+			if (key === 'title') {
+				titleField().value = field.value;
+				adjustNoteNameHeight(titleField());
+			}
+			saveResultEdit(key, { properties: { [key]: field.value } });
+		});
+		return createPopupProperty(key, propertyTypes[key], field);
+	});
+	properties().replaceChildren(...rows);
+	initializeIcons(properties());
+}
+
+function displayCached(entry: EditorEntry, isDiarization: boolean, url: string, editError?: CachedResponse['edit_error']): void {
 	clearError();
 	sourceUrl = url;
 	cacheVersion = entry.cache_version;
-	titleField().value = entry.title || 'Video';
-	markdownField().value = entry.markdown;
-	delete markdownField().dataset.clipperPlusMarkdown;
-	titleField().dispatchEvent(new Event('input', { bubbles: true }));
+	resultReady = true;
+	if ('result' in entry) {
+		resultMode = entry.legacy_content ? 'legacy' : 'structured';
+		titleField().value = entry.result.properties.title;
+		markdownField().value = entry.result.content;
+		if (!entry.legacy_content) renderProperties(entry.result);
+	} else {
+		resultMode = 'legacy';
+		titleField().value = entry.title;
+		markdownField().value = entry.markdown;
+	}
+	adjustNoteNameHeight(titleField());
 	markdownField().dataset.clipperPlusMarkdown = 'true';
-	editRevision = 0;
-	savedRevision = 0;
-	if (editSaveTimer) clearTimeout(editSaveTimer);
-	editSaveTimer = undefined;
-	const clip = element<HTMLButtonElement>('clip-btn');
-	clip.textContent = text.save;
+	titleField().dataset.videoResultField = 'true';
+	markdownField().dataset.videoResultField = 'true';
+	const interpreter = element('interpreter');
+	if (interpreter) interpreter.style.display = 'none';
+	if (resultMode === 'legacy') element('clip-btn').textContent = text.save;
+	saves.clear();
+	editErrors.clear();
+	if (editError) editErrors.set(editError.leaf, new NativeError(editError.error.code, editError.error.message, editError.error.retryable));
+	showEditErrors();
 	diarizationChange = typeof isDiarization === 'boolean' && typeof entry.IsDiarization === 'boolean' &&
 		isDiarization !== entry.IsDiarization ? (isDiarization ? 'reprocess' : 'remove') : null;
 	setStatus(text.completed);
 	updateControls();
 }
 
-function enqueueCacheUpdate(revision: number, url: string, markdown: string, title: string, version = cacheVersion, epoch = generation): Promise<void> {
-	const operation = request('UPDATE_CACHED_MARKDOWN', { url, markdown, title, ...(version ? { cache_version: version } : {}) }).then(() => {
-		if (epoch === generation && url === sourceUrl) savedRevision = Math.max(savedRevision, revision);
-	});
-	persistenceQueue = operation;
-	const clear = () => { if (persistenceQueue === operation) persistenceQueue = null; };
-	void operation.then(clear, clear);
-	return operation;
+function saveEdit(leaf: EditableLeaf, command: Command, payload: Record<string, unknown>): void {
+	const operation = request(command, { url: sourceUrl, ...payload, ...(cacheVersion ? { cache_version: cacheVersion } : {}) }).then(() => {});
+	saves.set(leaf, operation);
+	const finish = (error?: unknown) => {
+		if (saves.get(leaf) !== operation) return;
+		saves.delete(leaf);
+		if (error) editErrors.set(leaf, error);
+		else editErrors.delete(leaf);
+		showEditErrors();
+	};
+	void operation.then(() => finish(), finish);
+}
+
+function saveResultEdit(leaf: EditableLeaf, patch: ResultPatch): void {
+	saveEdit(leaf, 'UPDATE_CACHED_RESULT', { patch });
 }
 
 function onMarkdownEdited(): void {
-	if (!sourceUrl || markdownField().dataset.clipperPlusMarkdown !== 'true') return;
+	if (!resultReady || markdownField().readOnly) return;
+	if (resultMode === 'structured') {
+		saveResultEdit('content', { content: markdownField().value });
+		return;
+	}
 	const heading = markdownField().value.match(/^#\s+(.+?)\s*#*\s*$/m)?.[1]?.trim();
-	if (heading) titleField().value = heading;
-	editRevision += 1;
-	const revision = editRevision;
-	const epoch = generation;
-	const url = sourceUrl;
-	const version = cacheVersion;
-	const markdown = markdownField().value;
-	const title = titleField().value;
-	if (editSaveTimer) clearTimeout(editSaveTimer);
-	editSaveTimer = setTimeout(() => {
-		editSaveTimer = undefined;
-		void enqueueCacheUpdate(revision, url, markdown, title, version, epoch).catch(error => { if (epoch === generation) setError(error); });
-	}, 350);
+	if (heading) {
+		titleField().value = heading;
+		adjustNoteNameHeight(titleField());
+	}
+	saveEdit('legacy', 'UPDATE_CACHED_MARKDOWN', { markdown: markdownField().value, title: titleField().value });
 }
 
 function onTitleEdited(): void {
-	if (!sourceUrl || markdownField().dataset.clipperPlusMarkdown !== 'true') return;
+	if (!resultReady || titleField().readOnly) return;
+	if (resultMode === 'structured') {
+		const title = titleField().value;
+		propertyField('title').value = title;
+		saveResultEdit('title', { properties: { title } });
+		return;
+	}
 	const title = titleField().value.replace(/[\r\n]+/g, ' ').trim();
 	let markdown = markdownField().value;
 	if (/^---\r?\n/.test(markdown)) {
@@ -211,15 +285,20 @@ function onTitleEdited(): void {
 }
 
 export async function flushEditedMarkdown(): Promise<void> {
-	if (editSaveTimer) {
-		clearTimeout(editSaveTimer);
-		editSaveTimer = undefined;
+	while (saves.size) await Promise.allSettled(saves.values());
+	if (editErrors.size) throw editErrors.values().next().value;
+}
+
+export async function readLatestVideoResult(): Promise<EditorEntry | null> {
+	if (!resultReady) return null;
+	const url = sourceUrl;
+	await flushEditedMarkdown();
+	const cached = await request<CachedResponse>('GET_CACHED_MARKDOWN', { url, structured: true });
+	if (!cached.entry || cached.active_task || cached.entry.cache_version !== cacheVersion) {
+		throw new NativeError('VIDEO_CACHE_CHANGED', text.errors.VIDEO_CACHE_CHANGED, true);
 	}
-	if (savedRevision >= editRevision || !sourceUrl || markdownField().dataset.clipperPlusMarkdown !== 'true') {
-		await persistenceQueue?.catch(() => undefined);
-		return;
-	}
-	await enqueueCacheUpdate(editRevision, sourceUrl, markdownField().value, titleField().value);
+	if (cached.edit_error) throw new NativeError(cached.edit_error.error.code, cached.edit_error.error.message, cached.edit_error.error.retryable);
+	return cached.entry;
 }
 
 function taskLabel(current: Task): string {
@@ -278,6 +357,9 @@ function nextGeneration(): number {
 	diarizationChange = null;
 	applyingDiarizationChange = false;
 	loadReprocessInput = undefined;
+	resultMode = null;
+	resultReady = false;
+	sourcePreview = false;
 	return generation;
 }
 
@@ -533,7 +615,7 @@ async function applyDiarizationChange(): Promise<void> {
 		await flushEditedMarkdown();
 		if (!await currentTabStillMatches(url, epoch)) return;
 		if (change === 'remove') {
-			const { entry } = await request<{ entry: MarkdownEntry }>('REMOVE_CACHED_SPEAKERS', { url, cache_version: version });
+			const { entry } = await request<{ entry: EditorEntry }>('REMOVE_CACHED_SPEAKERS', { url, cache_version: version, structured: true });
 			if (await currentTabStillMatches(url, epoch)) displayCached(entry, false, url);
 		} else if (loadReprocessInput) {
 			const input = await loadReprocessInput();
@@ -558,7 +640,7 @@ async function poll(epoch: number, url: string, taskId: string, retrying = false
 	if (epoch !== generation) return;
 	let observed: Task | null = null;
 	try {
-		const { task: latest } = await request<TaskStatus>('GET_TASK_STATUS', { url, task_id: taskId }).catch(error => {
+		const { task: latest } = await request<TaskStatus>('GET_TASK_STATUS', { url, task_id: taskId, structured: true }).catch(error => {
 			if (error instanceof NativeError && error.code === 'TASK_NOT_FOUND') return { task: null };
 			throw error;
 		});
@@ -575,11 +657,11 @@ async function poll(epoch: number, url: string, taskId: string, retrying = false
 		observed = latest;
 		const hasCachedEditor = markdownField().dataset.clipperPlusMarkdown === 'true';
 		if (!observed || observed.state === 'COMPLETED' || (terminal(observed) && !hasCachedEditor)) {
-			const cached = await request<CachedResponse>('GET_CACHED_MARKDOWN', { url });
+			const cached = await request<CachedResponse>('GET_CACHED_MARKDOWN', { url, structured: true });
 			await originalPopupReady;
 			if (!await currentTabStillMatches(url, epoch)) return;
 			task = observed;
-			if (cached.entry) displayCached(cached.entry, cached.IsDiarization, url);
+			if (cached.entry) displayCached(cached.entry, cached.IsDiarization, url, cached.edit_error);
 			else setStatus(text.ready);
 		}
 		displayTask(observed);
@@ -644,7 +726,6 @@ function attachVideoControls(): void {
 		}
 	});
 	window.addEventListener('pagehide', () => {
-		void flushEditedMarkdown().catch(() => undefined);
 		advanceGeneration();
 	}, { once: true });
 }
@@ -684,6 +765,7 @@ export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined
 	}).catch(() => undefined);
 	showControls();
 	attachVideoControls();
+	updateControls(true);
 	loadReprocessInput = async () => {
 		const ready = await originalPopupReady;
 		const extracted = await getOriginalContent().catch(() => null);
@@ -706,6 +788,8 @@ export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined
 		input.original_subtitles = readOriginalSubtitles(extracted, transcriptHtml);
 		originalTranscriptBlocks = transcriptBlocks(extracted, transcriptHtml, pageUrl);
 		pending = input;
+		sourcePreview = true;
+		updateControls();
 		measure('transcript_detection', readyStarted);
 		measure('T3_transcript_detection_completed', popupOpenedAt);
 		return true;
@@ -728,7 +812,7 @@ export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined
 			const cacheStarted = performance.now();
 			let cached: CachedResponse | undefined;
 			try {
-				cached = await request<CachedResponse>('GET_CACHED_MARKDOWN', { url: pageUrl });
+				cached = await request<CachedResponse>('GET_CACHED_MARKDOWN', { url: pageUrl, structured: true });
 			} catch (error) {
 				if (!settled) throw error;
 				if (!await currentTabStillMatches(pageUrl, operation)) return;
@@ -745,7 +829,7 @@ export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined
 				await originalPopupReady;
 				if (!await currentTabStillMatches(pageUrl, operation)) return;
 				element('confirmation').hidden = true;
-				displayCached(cached.entry, cached.IsDiarization, pageUrl);
+				displayCached(cached.entry, cached.IsDiarization, pageUrl, cached.edit_error);
 				onVideoReady();
 				return;
 			}
@@ -792,7 +876,7 @@ export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined
 		let snapshot: TaskStatus;
 		const statusStarted = performance.now();
 		try {
-			snapshot = await request<TaskStatus>('GET_TASK_STATUS', { url: pageUrl });
+			snapshot = await request<TaskStatus>('GET_TASK_STATUS', { url: pageUrl, structured: true });
 			measure('task_status_lookup', statusStarted);
 		} catch (error) {
 			if (!await currentTabStillMatches(pageUrl, epoch)) return;

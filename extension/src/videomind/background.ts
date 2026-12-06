@@ -1,8 +1,10 @@
 import { PROTOCOL_VERSION, commands } from './protocol';
+import type { SafeError } from './protocol';
 import { interfaceLanguage } from './i18n';
 
 export function installVideoMindBridge(): void {
  let pendingEdits = Promise.resolve();
+ const failedEdits = new Map<string, Map<string, { version?: string; error: SafeError }>>();
  chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (message?.action !== 'videomind') return;
   // Content scripts share the runtime ID; only private extension pages may invoke native commands.
@@ -39,35 +41,65 @@ export function installVideoMindBridge(): void {
    reject('INVALID_REQUEST_SCHEMA', 'payload', 'The extension sent an invalid request payload. Reload the extension and try again.');
    return;
   }
-  if (new TextEncoder().encode(JSON.stringify(req)).length > 900000) {
-   reply({ id: req.id, status: 'error', error: { code: 'MESSAGE_TOO_LARGE', message: 'This document is too large for Native Messaging.', retryable: false } });
-   return;
-  }
+  const exceedsLimit = new TextEncoder().encode(JSON.stringify(req)).length > 900000;
   const forwarded = req.type === 'GET_CACHED_MARKDOWN'
    ? { ...req, payload: { ...req.payload, ui_language: interfaceLanguage() } }
    : req;
-  const send = () => new Promise<void>(done => chrome.runtime.sendNativeMessage('com.videomind.host', forwarded, response => {
-   done();
-   const failed = chrome.runtime.lastError;
-   if (failed) {
-    const detail = (failed.message || '').toLowerCase();
-    const code = detail.includes('host not found') || detail.includes('not registered')
-     ? 'NATIVE_HOST_NOT_REGISTERED'
-     : detail.includes('host has exited') || detail.includes('failed to start')
-      ? 'NATIVE_HOST_FAILED_TO_START' : 'NATIVE_MESSAGING_FAILED';
-    console.error('[Clipper Plus] Native host call failed', { code, command: safeCommand, protocol_version: PROTOCOL_VERSION });
-    reply({ id: req.id, status: 'error', error: {
-     code, message: code === 'NATIVE_HOST_NOT_REGISTERED'
-      ? 'Chrome cannot find the Clipper Plus Native Messaging Host. Check its registration.'
-      : code === 'NATIVE_HOST_FAILED_TO_START'
-       ? 'The Clipper Plus Native Messaging Host could not start. Check its executable path and permissions.'
-       : 'Chrome could not communicate with the Clipper Plus Native Messaging Host.', retryable: true,
-    } });
-   } else reply(response);
-  }));
+  const writing = req.type === 'UPDATE_CACHED_MARKDOWN' || req.type === 'UPDATE_CACHED_RESULT';
+  const url = req.payload.url;
+  const leaves = req.type === 'UPDATE_CACHED_MARKDOWN' ? ['legacy'] : [
+   ...Object.keys(req.payload.patch?.properties ?? {}),
+   ...(typeof req.payload.patch?.content === 'string' ? ['content'] : []),
+  ];
+  const respond = (response: any) => {
+   if (writing && typeof url === 'string') {
+    const failures = failedEdits.get(url) ?? new Map();
+    for (const leaf of leaves) {
+     if (response?.status === 'error' && response.error) {
+      failures.set(leaf, { version: req.payload.cache_version, error: response.error });
+     } else if (response?.status === 'ok') failures.delete(leaf);
+    }
+    if (failures.size) failedEdits.set(url, failures);
+    else failedEdits.delete(url);
+   } else if (req.type === 'GET_CACHED_MARKDOWN' && response?.status === 'ok' && response.data?.entry) {
+    const failures = failedEdits.get(url);
+    for (const [leaf, failure] of failures ?? []) {
+     if (failure.version && failure.version !== response.data.entry.cache_version) failures?.delete(leaf);
+    }
+    const failure = failures?.entries().next().value;
+    if (failure) response.data.edit_error = { leaf: failure[0], error: failure[1].error };
+    else failedEdits.delete(url);
+   }
+   reply(response);
+  };
+  const send = () => new Promise<void>(done => {
+   if (exceedsLimit) {
+    respond({ id: req.id, status: 'error', error: { code: 'MESSAGE_TOO_LARGE', message: 'This document is too large for Native Messaging.', retryable: false } });
+    done();
+    return;
+   }
+   chrome.runtime.sendNativeMessage('com.videomind.host', forwarded, response => {
+    done();
+    const failed = chrome.runtime.lastError;
+    if (failed) {
+     const detail = (failed.message || '').toLowerCase();
+     const code = detail.includes('host not found') || detail.includes('not registered')
+      ? 'NATIVE_HOST_NOT_REGISTERED'
+      : detail.includes('host has exited') || detail.includes('failed to start')
+       ? 'NATIVE_HOST_FAILED_TO_START' : 'NATIVE_MESSAGING_FAILED';
+     console.error('[Clipper Plus] Native host call failed', { code, command: safeCommand, protocol_version: PROTOCOL_VERSION });
+     respond({ id: req.id, status: 'error', error: {
+      code, message: code === 'NATIVE_HOST_NOT_REGISTERED'
+       ? 'Chrome cannot find the Clipper Plus Native Messaging Host. Check its registration.'
+       : code === 'NATIVE_HOST_FAILED_TO_START'
+        ? 'The Clipper Plus Native Messaging Host could not start. Check its executable path and permissions.'
+        : 'Chrome could not communicate with the Clipper Plus Native Messaging Host.', retryable: true,
+     } });
+    } else respond(response);
+   });
+  });
   // The popup can close while its previous text edit is still being saved.
-  if (req.type === 'UPDATE_CACHED_MARKDOWN') pendingEdits = pendingEdits.then(send, send);
-  else if (req.type === 'GET_CACHED_MARKDOWN') void pendingEdits.then(send, send);
+  if (writing || req.type === 'GET_CACHED_MARKDOWN' || req.type === 'REMOVE_CACHED_SPEAKERS') pendingEdits = pendingEdits.then(send, send);
   else void send();
   return true;
  });

@@ -453,6 +453,7 @@ export function collectPromptVariables(template: Template | null): PromptVariabl
 
 	const allInputs = document.querySelectorAll('input, textarea');
 	allInputs.forEach((input) => {
+		if (input.hasAttribute('data-video-result-field')) return;
 		if (input instanceof HTMLInputElement || input instanceof HTMLTextAreaElement) {
 			let inputValue = input.value;
 			while ((match = promptRegex.exec(inputValue)) !== null) {

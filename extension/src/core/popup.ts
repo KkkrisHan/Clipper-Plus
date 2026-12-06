@@ -4,16 +4,16 @@ import { incrementStat, addHistoryEntry, getClipHistory } from '../utils/storage
 import { generateFrontmatter, saveToObsidian } from '../utils/obsidian-note-creator';
 import { extractPageContent, initializePageContent, type ContentResponse } from '../utils/content-extractor';
 import { compileTemplate } from '../utils/template-compiler';
-import { initializeIcons, getPropertyTypeIcon } from '../icons/icons';
+import { initializeIcons } from '../icons/icons';
 import { findMatchingTemplate, initializeTriggers } from '../utils/triggers';
 import { getLocalStorage, setLocalStorage, loadSettings, generalSettings, Settings } from '../utils/storage-utils';
 import { escapeHtml, unescapeValue } from '../utils/string-utils';
 import { loadTemplates, createDefaultTemplate } from '../managers/template-manager';
 import browser from '../utils/browser-polyfill';
 import { addBrowserClassToHtml, detectBrowser } from '../utils/browser-detection';
-import { createElementWithClass } from '../utils/dom-utils';
 import { initializeInterpreter, handleInterpreterUI, collectPromptVariables } from '../utils/interpreter';
 import { adjustNoteNameHeight } from '../utils/ui-utils';
+import { createPopupProperty, setupPropertiesToggle } from '../utils/popup-properties';
 import { debugLog, isDebugMode } from '../utils/debug';
 import { showVariables, initializeVariablesPanel, updateVariablesPanel } from '../managers/inspect-variables';
 import { isBlankPage, isValidUrl, isRestrictedUrl } from '../utils/active-tab-manager';
@@ -344,6 +344,9 @@ document.addEventListener('DOMContentLoaded', async function() {
 		// integrate with the original clipper fields; ordinary pages use the
 		// unchanged upstream initialization.
 		browser.runtime.connect({ name: 'popup' });
+		setupPropertiesToggle(() => getLocalStorage('propertiesCollapsed'), collapsed => {
+			void setLocalStorage('propertiesCollapsed', collapsed).catch(console.error);
+		});
 		const settingsButton = document.getElementById('open-settings');
 		if (settingsButton) {
 			settingsButton.addEventListener('click', async function() {
@@ -712,7 +715,6 @@ async function refreshFields(tabId: number, { checkTemplateTriggers = true, rebu
 
 		if (rebuildSkeleton) {
 			buildTemplateFieldsSkeleton(currentTemplate);
-			setupMetadataToggle();
 		}
 
 		const extractedData = await extractionPromise;
@@ -800,57 +802,19 @@ function buildTemplateFieldsSkeleton(template: Template | null) {
 		}
 	}
 
-	const existingTemplateProperties = document.querySelector('.metadata-properties') as HTMLElement;
-
-	const newTemplateProperties = createElementWithClass('div', 'metadata-properties');
-
-	if (Array.isArray(template.properties)) {
-		for (const property of template.properties) {
-			const propertyDiv = createElementWithClass('div', 'metadata-property');
-			const propertyType = generalSettings.propertyTypes.find(p => p.name === property.name)?.type || 'text';
-
-			// Create metadata property key container
-			const metadataPropertyKey = document.createElement('div');
-			metadataPropertyKey.className = 'metadata-property-key';
-
-			const propertyIconSpan = document.createElement('span');
-			propertyIconSpan.className = 'metadata-property-icon';
-			const iconElement = document.createElement('i');
-			iconElement.setAttribute('data-lucide', getPropertyTypeIcon(propertyType));
-			propertyIconSpan.appendChild(iconElement);
-
-			const propertyLabel = document.createElement('label');
-			propertyLabel.setAttribute('for', property.name);
-			propertyLabel.textContent = property.name;
-
-			metadataPropertyKey.appendChild(propertyIconSpan);
-			metadataPropertyKey.appendChild(propertyLabel);
-
-			// Create metadata property value container with empty input
-			const metadataPropertyValue = document.createElement('div');
-			metadataPropertyValue.className = 'metadata-property-value';
-
-			const inputElement = document.createElement('input');
-			inputElement.id = property.name;
-			inputElement.setAttribute('data-type', propertyType);
-			inputElement.setAttribute('data-template-value', property.value);
-			inputElement.type = propertyType === 'checkbox' ? 'checkbox' : 'text';
-
-			metadataPropertyValue.appendChild(inputElement);
-
-			propertyDiv.appendChild(metadataPropertyKey);
-			propertyDiv.appendChild(metadataPropertyValue);
-			newTemplateProperties.appendChild(propertyDiv);
-		}
+	const properties = document.getElementById('popup-properties');
+	if (properties && properties.dataset.videoResult !== 'true') {
+		const rows = (Array.isArray(template.properties) ? template.properties : []).map(property => {
+			const type = generalSettings.propertyTypes.find(p => p.name === property.name)?.type || 'text';
+			const field = document.createElement('input');
+			field.id = property.name;
+			field.dataset.templateValue = property.value;
+			field.type = type === 'checkbox' ? 'checkbox' : 'text';
+			return createPopupProperty(property.name, type, field);
+		});
+		properties.replaceChildren(...rows);
+		initializeIcons(properties);
 	}
-
-	// Replace the existing element
-	if (existingTemplateProperties && existingTemplateProperties.parentNode) {
-		existingTemplateProperties.parentNode.replaceChild(newTemplateProperties, existingTemplateProperties);
-		existingTemplateProperties.remove();
-	}
-
-	initializeIcons(newTemplateProperties);
 
 	// Set up note name and path fields with template values
 	const noteNameField = document.getElementById('note-name-field') as HTMLTextAreaElement;
@@ -878,7 +842,7 @@ function buildTemplateFieldsSkeleton(template: Template | null) {
 	// Show/hide interpreter section based on template prompt variables
 	const interpreterContainer = document.getElementById('interpreter');
 	const interpretBtn = document.getElementById('interpret-btn');
-	const hasPromptVars = generalSettings.interpreterEnabled && collectPromptVariables(template).length > 0;
+	const hasPromptVars = properties?.dataset.videoResult !== 'true' && generalSettings.interpreterEnabled && collectPromptVariables(template).length > 0;
 	if (interpreterContainer) interpreterContainer.style.display = hasPromptVars ? 'flex' : 'none';
 	if (interpretBtn) interpretBtn.style.display = hasPromptVars ? 'inline-block' : 'none';
 
@@ -921,22 +885,19 @@ async function fillTemplateFieldValues(currentTabId: number, template: Template 
 			: Promise.resolve('')
 	]);
 
-	// Fill property values into existing DOM elements
-	for (let i = 0; i < template.properties.length; i++) {
-		const property = template.properties[i];
-		const inputElement = document.getElementById(property.name) as HTMLInputElement;
-		if (!inputElement) continue;
-
-		let value = compiledPropertyValues[i];
-		const propertyType = inputElement.getAttribute('data-type') || 'text';
-
-		// Apply type-specific parsing
-		value = formatPropertyValue(value, propertyType, property.value);
-
-		if (propertyType === 'checkbox') {
-			inputElement.checked = value === 'true';
-		} else {
-			inputElement.value = value;
+	// The current template can still change the Vault and Folder for a cached result.
+	if (document.getElementById('popup-properties')?.dataset.videoResult !== 'true') {
+		for (let i = 0; i < template.properties.length; i++) {
+			const property = template.properties[i];
+			const inputElement = document.getElementById(property.name) as HTMLInputElement;
+			if (!inputElement) continue;
+			const propertyType = inputElement.getAttribute('data-type') || 'text';
+			const value = formatPropertyValue(compiledPropertyValues[i], propertyType, property.value);
+			if (propertyType === 'checkbox') {
+				inputElement.checked = value === 'true';
+			} else {
+				inputElement.value = value;
+			}
 		}
 	}
 
@@ -958,7 +919,7 @@ async function fillTemplateFieldValues(currentTabId: number, template: Template 
 		recordOriginalTemplateMarkdown(noteContentField.value);
 	}
 
-	if (generalSettings.interpreterEnabled) {
+	if (!videoReady && generalSettings.interpreterEnabled) {
 		await initializeInterpreter(template, variables, currentTabId!, currentUrl);
 
 		const promptVariables = collectPromptVariables(template);
@@ -991,52 +952,6 @@ async function fillTemplateFieldValues(currentTabId: number, template: Template 
 	if (isDebugMode()) {
 		const replacedTemplate = await getReplacedTemplate(template, variables, currentTabId!, currentUrl);
 		debugLog('Variables', 'Current template with replaced variables:', JSON.stringify(replacedTemplate, null, 2));
-	}
-}
-
-function setupMetadataToggle() {
-	const metadataHeader = document.querySelector('.metadata-properties-header') as HTMLElement;
-	const metadataProperties = document.querySelector('.metadata-properties') as HTMLElement;
-	
-	if (metadataHeader && metadataProperties) {
-		metadataHeader.removeEventListener('click', toggleMetadataProperties);
-		metadataHeader.addEventListener('click', toggleMetadataProperties);
-
-		// Set initial state
-		getLocalStorage('propertiesCollapsed').then((isCollapsed) => {
-			if (isCollapsed === undefined) {
-				// If the value is not set, default to not collapsed
-				updateMetadataToggleState(false); 
-			} else {
-				updateMetadataToggleState(isCollapsed);
-			}
-		});
-	}
-}
-
-function toggleMetadataProperties() {
-	const metadataProperties = document.querySelector('.metadata-properties') as HTMLElement;
-	const metadataHeader = document.querySelector('.metadata-properties-header') as HTMLElement;
-	
-	if (metadataProperties && metadataHeader) {
-		const isCollapsed = metadataProperties.classList.toggle('collapsed');
-		metadataHeader.classList.toggle('collapsed');
-		setLocalStorage('propertiesCollapsed', isCollapsed);
-	}
-}
-
-function updateMetadataToggleState(isCollapsed: boolean) {
-	const metadataProperties = document.querySelector('.metadata-properties') as HTMLElement;
-	const metadataHeader = document.querySelector('.metadata-properties-header') as HTMLElement;
-	
-	if (metadataProperties && metadataHeader) {
-		if (isCollapsed) {
-			metadataProperties.classList.add('collapsed');
-			metadataHeader.classList.add('collapsed');
-		} else {
-			metadataProperties.classList.remove('collapsed');
-			metadataHeader.classList.remove('collapsed');
-		}
 	}
 }
 
@@ -1346,7 +1261,7 @@ async function handleClipObsidian(): Promise<void> {
 		await flushEditedMarkdown();
 
 		// Handle interpreter if needed
-		if (generalSettings.interpreterEnabled && interpretBtn && collectPromptVariables(currentTemplate).length > 0) {
+		if (noteContentField.dataset.clipperPlusMarkdown !== 'true' && generalSettings.interpreterEnabled && interpretBtn && collectPromptVariables(currentTemplate).length > 0) {
 			if (interpretBtn.classList.contains('processing')) {
 				await waitForInterpreter(interpretBtn);
 			} else if (!interpretBtn.classList.contains('done')) {
