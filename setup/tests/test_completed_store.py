@@ -13,8 +13,9 @@ from unittest.mock import patch
 
 from videomind.completed_store import CompletedMarkdownStore, canonical_url
 from videomind.api import Application
-from videomind.clip_text import render_clip_text
+from videomind.clip_text import render_transcript
 from videomind.errors import AppError
+from videomind.get_result import get_result
 from videomind.jobs import JobManager
 
 
@@ -152,6 +153,151 @@ class CompletedMarkdownStoreTests(unittest.TestCase):
         self.assertEqual(self.store.get_markdown(self.url)["markdown"], edited)
         self.assertEqual(self.store.list_history()["items"][0]["title"], "改过的标题")
 
+    def test_structured_patch_is_atomic_and_keeps_the_original_cache_identity(self):
+        original = get_result(self.url, {"title": '视频: "青"', "description": "Long:\r\n日本語\n🎬"}, {},
+                              [{"start": 0, "end": 1, "text": "Original words."}])
+        original["properties"]["created"] = "2024-02-29"
+        self.store.store_task_result(self.url, "task-1", {"result": original})
+        alias = "https://www.youtube.com/watch?v=abc123DEF_0"
+        version = self.store.get_markdown(alias)["cache_version"]
+        updates = [{"properties": {"source": "https://Edited.example/a#b"}},
+                   {"properties": {"title": ""}}, {"content": 'Edited body: "新"\n\n[unknown]'}]
+
+        def edit(change):
+            CompletedMarkdownStore(self.path).update_result(alias, change, version)
+
+        with ThreadPoolExecutor(max_workers=3) as executor:
+            list(executor.map(edit, updates))
+        persisted = CompletedMarkdownStore(self.path).get_markdown(self.url, structured=True)["result"]
+        self.assertEqual(persisted, {"properties": original["properties"] | {"source": "https://Edited.example/a#b", "title": ""},
+                                     "content": 'Edited body: "新"\n\n[unknown]'})
+        self.assertIsNone(self.store.get_markdown(persisted["properties"]["source"], structured=True))
+        entry = json.loads(self.path.read_bytes())["entries"][canonical_url(self.url)]
+        self.assertEqual(entry["result"], persisted)
+        self.assertNotIn("markdown", entry)
+        self.assertNotIn("title", entry)
+        self.assertEqual(self.store.list_history()["items"][0]["title"], "")
+        before = self.path.read_bytes()
+        for bad in ({"properties": {"author": [], "source": "https://example.com/"}}, {"properties": {"type": "video"}},
+                    {"properties": {"title": "\ud800"}}, {"content": False}, {"title": "wrong level"}):
+            with self.subTest(bad=bad), self.assertRaises(AppError) as caught:
+                self.store.update_result(alias, bad)
+            self.assertEqual(caught.exception.code, "INVALID_REQUEST")
+            self.assertEqual(self.path.read_bytes(), before)
+        app = Application({}, cache_store=self.store)
+        empty = {"properties": dict.fromkeys(original["properties"], ""), "content": ""}
+        response = app.handle({"id": "edit", "type": "UPDATE_CACHED_RESULT", "payload": {
+            "url": alias, "cache_version": version, "patch": empty,
+        }})
+        self.assertEqual(response["status"], "ok", response)
+        self.assertEqual(self.store.get_markdown(self.url, structured=True)["result"], empty)
+
+    def test_legacy_cache_is_read_losslessly_and_migrates_only_when_edited(self):
+        original = '---\n"review status": "Edited: 👋"\n---\n\n# My title\n\nEdited body.\r\n'
+        recorded = self.root / "Obsidian download.md"
+        recorded.write_text("External note", encoding="utf-8")
+        key = canonical_url(self.url)
+        entry = {"url": self.url, "title": "Custom title", "task_id": "legacy", "markdown": original,
+                 "completed_at": "2024-02-29T17:00:00Z", "IsDiarization": False}
+        self.path.write_text(json.dumps({"version": 1, "entries": {key: entry}, "history": {
+            key: {"title": "Custom title", "local_path": str(recorded)},
+        }}), encoding="utf-8")
+        before = self.path.read_bytes()
+        structured = self.store.get_markdown(self.url, structured=True)
+        self.assertTrue(structured["legacy_content"])
+        self.assertEqual(structured["result"]["properties"]["created"], "2024-02-29")
+        self.assertEqual(structured["result"]["content"], original)
+        self.assertEqual(self.store.get_markdown(self.url)["markdown"], original)
+        self.assertEqual(self.path.read_bytes(), before)
+        self.store.update_result(self.url, {"properties": {"title": "Updated title"}})
+        entry = json.loads(self.path.read_bytes())["entries"][key]
+        self.assertNotIn("markdown", entry)
+        self.assertEqual(entry["result"]["content"], original)
+        self.assertEqual(entry["result"]["properties"]["title"], "Updated title")
+        self.assertEqual(self.store.get_history_markdown(self.url)["markdown"], original)
+        self.store.delete_markdown(self.url)
+        self.assertIsNone(self.store.get_markdown(self.url, structured=True))
+        with self.assertRaises(AppError) as missing:
+            self.store.update_result(self.url, {"content": "Update"})
+        self.assertEqual(missing.exception.code, "MARKDOWN_NOT_FOUND")
+        self.assertEqual(recorded.read_text(encoding="utf-8"), "External note")
+
+    def test_native_projections_each_fit_large_results_without_duplicating_content(self):
+        result = get_result(self.url, {}, {}, [])
+        result["content"] = "x" * 600_000
+        self.store.store_task_result(self.url, "task-1", {"result": result})
+        app = Application({}, cache_store=self.store)
+        for structured in (True, False):
+            response = app.handle({"id": "cache", "type": "GET_CACHED_MARKDOWN", "payload": {
+                "url": self.url, "structured": structured,
+            }})
+            self.assertEqual(response["status"], "ok", response)
+            entry = response["data"]["entry"]
+            self.assertEqual("result" in entry, structured)
+            self.assertEqual("markdown" in entry, not structured)
+            self.assertEqual(entry["result"]["content"] if structured else entry["markdown"], result["content"])
+
+    def test_history_title_summary_stays_small_without_shortening_the_result(self):
+        app = Application({}, cache_store=self.store)
+        title = "🎬" * 120_000
+        for url in (self.url, "https://example.com/other-video"):
+            self.store.store_task_result(url, "task", {"result": get_result(url, {}, {}, [])})
+            self.store.update_result(url, {"properties": {"title": title}})
+            self.assertEqual(self.store.get_markdown(url, structured=True)["result"]["properties"]["title"], title)
+        response = app.handle({"id": "history", "type": "GET_HISTORY"})
+        self.assertEqual(response["status"], "ok", response)
+        self.assertEqual([item["title"] for item in response["data"]["items"]], [title[:1000], title[:1000]])
+
+    def test_replacement_preserves_current_properties_and_checks_combined_size(self):
+        original = get_result(self.url, {"title": "Old title", "description": "Original note"}, {}, [])
+        self.store.store_task_result(self.url, "task-1", {"result": original})
+        version = self.store.get_markdown(self.url)["cache_version"]
+        properties = {"title": "Edited title", "source": "", "created": "x" * 300_000, "description": "保留\n全文"}
+        self.store.update_result(self.url, {"properties": properties})
+        before = self.path.read_bytes()
+        replacement = get_result(self.url, {"title": "Fresh page title", "description": "x" * 200_000}, {}, [])
+        replacement["content"] = "x" * 750_000
+        with self.assertRaises(AppError) as oversized:
+            self.store.store_task_result(self.url, "task-2", {"result": replacement, "replace_cache_version": version})
+        self.assertEqual(oversized.exception.code, "MARKDOWN_PERSISTENCE_FAILED")
+        self.assertEqual(self.path.read_bytes(), before)
+        properties["created"] = "2024-02-29"
+        self.store.update_result(self.url, {"properties": {"created": properties["created"]}})
+        stored = self.store.store_task_result(self.url, "task-2", {"result": replacement, "replace_cache_version": version})
+        self.assertEqual(stored, {"properties": original["properties"] | properties, "content": replacement["content"]})
+        self.assertEqual(self.store.get_markdown(self.url, structured=True)["result"], stored)
+
+    def test_replacement_preserves_content_edited_while_the_worker_runs(self):
+        self.store.store_task_result(self.url, "task-1", {"result": get_result(self.url, {}, {}, [])})
+        version = self.store.get_markdown(self.url)["cache_version"]
+        entered, release = threading.Event(), threading.Event()
+
+        def transcriber(url, *_args, **_kwargs):
+            entered.set()
+            self.assertTrue(release.wait(3))
+            return {"result": get_result(url, {}, {}, [{"start": 0, "end": 1, "text": "Fresh transcript."}]),
+                    "IsDiarization": True}
+
+        app = Application({"IsDiarization": True, "whisper": {}}, transcriber=transcriber, cache_store=self.store)
+        response = app.handle({"id": "start", "type": "START_TRANSCRIPTION", "payload": {
+            "url": self.url, "replace_cache_version": version,
+        }})
+        self.assertEqual(response["status"], "accepted", response)
+        try:
+            self.assertTrue(entered.wait(3))
+            self.store.update_result(self.url, {"content": "Edited while running."}, version)
+        finally:
+            release.set()
+        deadline = time.monotonic() + 3
+        task = app.jobs.status(response["data"]["task_id"])
+        while task["state"] not in {"COMPLETED", "FAILED", "CANCELLED"} and time.monotonic() < deadline:
+            time.sleep(0.005)
+            task = app.jobs.status(task["task_id"])
+        self.assertEqual(task["state"], "FAILED", task)
+        self.assertEqual(task["error"]["code"], "VIDEO_CACHE_CHANGED")
+        self.assertEqual(self.store.get_markdown(self.url)["markdown"], "Edited while running.")
+        self.assertEqual(self.store.get_markdown(self.url)["cache_version"], version)
+
     def test_atomic_replace_failure_preserves_previous_cache(self):
         self.seed(markdown="# previous")
         old_bytes = self.path.read_bytes()
@@ -236,13 +382,13 @@ class CompletedMarkdownStoreTests(unittest.TestCase):
         self.assertEqual(response["data"]["current_task_id"], task_id)
 
     def test_remove_generated_speakers_preserves_clipping_and_edits(self):
-        result = render_clip_text({"title": "Sample", "metadata": {
-            "url": self.url, "markdown": "Speaker1: My clipping. 🎬",
-        }, "segments": [
+        transcript, markers = render_transcript([
             {"start": 1.25, "text": "They said Speaker2: hello.\n[00:00:02] Quoted line.————Speaker1&Speaker2", "speaker": ["speaker1", "speaker2"]},
             {"start": 3, "text": "Other words.", "speaker": ["unknown"]},
-        ]})
-        self.store.store_task_result(self.url, "original", {**result, "IsDiarization": True})
+        ])
+        result = get_result(self.url, {"title": "Sample", "description": "Speaker1: My clipping. 🎬"}, {}, [])
+        result["content"] = transcript
+        self.store.store_task_result(self.url, "original", {"result": result, "IsDiarization": True, "speaker_markers": markers})
         app = Application({"IsDiarization": False}, cache_store=self.store)
 
         def call(command, **payload):
@@ -254,26 +400,30 @@ class CompletedMarkdownStoreTests(unittest.TestCase):
         self.assertIs(entry["IsDiarization"], True)
         self.assertNotIn("speaker_markers", entry)
         version = entry["cache_version"]
-        edited = entry["markdown"].replace("My clipping.", "My edited clipping.") + "\nMy note.————Speaker2"
-        call("UPDATE_CACHED_MARKDOWN", markdown=edited, cache_version=version)
+        edited = "Speaker1: My edited clipping. 🎬\n\n" + entry["markdown"] + "\nMy note.————Speaker2"
+        call("UPDATE_CACHED_RESULT", patch={"content": edited}, cache_version=version)
         converted = call("REMOVE_CACHED_SPEAKERS", cache_version=version)["data"]["entry"]
         expected = edited.replace("[00:00:01] [Speaker1&Speaker2] ", "[00:00:01] ")
         expected = expected.replace("[00:00:03] [unknown] Other words.\n", "[00:00:03] Other words.\n")
         self.assertNotEqual(expected, edited)
         self.assertEqual(converted["markdown"], expected)
         self.assertIs(converted["IsDiarization"], False)
+        structured = self.store.get_markdown(self.url, structured=True)
+        self.assertEqual(structured["result"]["properties"], result["properties"])
         self.assertIsNone(app.jobs.status())
         self.assertEqual(call("UPDATE_CACHED_MARKDOWN", markdown=edited, cache_version=version)["error"]["code"],
                          "VIDEO_CACHE_CHANGED")
         self.assertEqual(CompletedMarkdownStore(self.path).get_markdown(self.url), converted)
 
     def test_remove_ambiguous_speakers_preserves_edited_text_and_flag(self):
-        result = render_clip_text({"title": "Sample", "metadata": {"url": self.url}, "segments": [
+        transcript, markers = render_transcript([
             {"start": 0, "text": "Words.", "speaker": ["speaker1"]},
-        ]})
-        self.store.store_task_result(self.url, "original", {**result, "IsDiarization": True})
+        ])
+        result = get_result(self.url, {"title": "Sample"}, {}, [])
+        result["content"] = transcript
+        self.store.store_task_result(self.url, "original", {"result": result, "IsDiarization": True, "speaker_markers": markers})
         version = self.store.get_markdown(self.url)["cache_version"]
-        self.store.update_markdown(self.url, result["markdown"].replace("Words.", "Edited words."))
+        self.store.update_markdown(self.url, transcript.replace("Words.", "Edited words."))
         before = self.path.read_bytes()
         with self.assertRaises(AppError) as caught:
             self.store.remove_speakers(self.url, version)

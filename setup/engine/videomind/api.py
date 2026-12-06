@@ -6,6 +6,7 @@ from pathlib import Path
 from threading import Lock
 from types import GeneratorType
 
+from .clip_text import _digest
 from .config import load_config, save_whisper_model, save_diarization
 from .contracts import PROTOCOL_VERSION, COMMANDS, encode_message, required_text, validate_request
 from .diarization_setup import run_diarization_setup
@@ -79,12 +80,15 @@ class Application:
         _log.info("request_received command=%s protocol_version=%s", request_type, request_version)
         try:
             command, payload = validate_request(request)
+            structured = payload.get("structured", False)
+            if type(structured) is not bool:
+                raise AppError("INVALID_REQUEST", "Structured result selection must be a boolean.")
             if command == "GET_TASK_STATUS":
                 task_id = payload.get("task_id")
                 if task_id is not None and not isinstance(task_id, str):
                     raise AppError("INVALID_REQUEST", "Invalid task id.")
                 url = required_text(payload, "url", 8192) if "url" in payload else None
-                task = self.jobs.status(task_id, include_result=url is None)
+                task = self.jobs.status(task_id, include_result=url is None, structured=structured)
                 data = {"task": task}
                 if url is not None:
                     data["matches_source"] = bool(task and task["source_url"] and
@@ -126,8 +130,8 @@ class Application:
                 if command == "START_SUBTITLE_PROCESSING":
                     original_subtitles = payload.get("original_subtitles")
                     validate_original_subtitles(original_subtitles)
-                    if not isinstance(metadata.get("markdown", ""), str):
-                        raise AppError("INVALID_REQUEST", "Original clipping Markdown must be text.")
+                    if not isinstance(metadata.get("markdown", ""), str) or not isinstance(metadata.get("original_transcript", ""), str):
+                        raise AppError("INVALID_REQUEST", "Original clipping and transcript Markdown must be text.")
                     original_markdown_has_subtitles = payload.get("original_markdown_has_subtitles", False)
                     if type(original_markdown_has_subtitles) is not bool:
                         raise AppError("INVALID_REQUEST", "Original Markdown subtitle presence must be a boolean.")
@@ -142,6 +146,7 @@ class Application:
                 elif {"original_subtitles", "original_markdown_has_subtitles", "original_markdown_subtitle_span"} & payload.keys():
                     raise AppError("INVALID_REQUEST", "Use the subtitle processing command for original subtitles.")
                 replace_version = required_text(payload, "replace_cache_version", 256) if "replace_cache_version" in payload else None
+                replace_content_digest = None
                 with self._diarization_lock:
                     config = self.config if self.config is not None else load_config()
                     is_diarization = config.get("IsDiarization", False)
@@ -151,6 +156,7 @@ class Application:
                         entry = self.cache_store.get_markdown(url)
                         if not entry or entry["IsDiarization"] or entry["cache_version"] != replace_version:
                             raise AppError("VIDEO_CACHE_CHANGED", "The cached clip changed. Reopen the popup to load the latest text.", True)
+                        replace_content_digest = _digest(entry["markdown"])
 
                     def worker(progress, cancel):
                         result = self.transcriber(url, metadata, config["whisper"], progress, cancel,
@@ -158,7 +164,8 @@ class Application:
                                                   **options)
                         if isinstance(result, GeneratorType):
                             result = yield from result
-                        return {"IsDiarization": False, **result, "replace_cache_version": replace_version}
+                        return {"IsDiarization": False, **result, "replace_cache_version": replace_version,
+                                "replace_content_digest": replace_content_digest}
 
                     task_id = self.jobs.start("transcription", worker, source_url=url)
                 status, data = "accepted", {"task_id": task_id}
@@ -186,7 +193,7 @@ class Application:
                 language = payload.get("ui_language", "en")
                 if language not in {"en", "zh-CN", "ja"}:
                     language = "en"
-                entry = self.cache_store.get_markdown(url)
+                entry = self.cache_store.get_markdown(url, structured=structured)
                 # The cache may already contain a completion newer than the Popup's last task status.
                 current = self.jobs.status(include_result=False)
                 active_task = current if (current and current["state"] not in TERMINAL and current["source_url"]
@@ -200,10 +207,14 @@ class Application:
                     config = self.config if self.config is not None else load_config()
                     if config.get("IsDiarization", False):
                         raise AppError("DIARIZATION_SETTING_CHANGED", "Speaker diarization is now enabled. Reopen the popup.", True)
-                    data = {"entry": self.cache_store.remove_speakers(url, cache_version)}
+                    data = {"entry": self.cache_store.remove_speakers(url, cache_version, structured=structured)}
             elif command == "GET_HISTORY_MARKDOWN":
                 url = required_text(payload, "url", 8192)
-                data = {"entry": self.cache_store.get_history_markdown(url)}
+                data = {"entry": self.cache_store.get_history_markdown(url, structured=structured)}
+            elif command == "UPDATE_CACHED_RESULT":
+                url = required_text(payload, "url", 8192)
+                cache_version = required_text(payload, "cache_version", 256) if "cache_version" in payload else None
+                data = self.cache_store.update_result(url, payload.get("patch"), cache_version)
             elif command == "UPDATE_CACHED_MARKDOWN":
                 url = required_text(payload, "url", 8192)
                 markdown = payload.get("markdown")

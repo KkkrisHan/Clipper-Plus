@@ -1,8 +1,9 @@
-"""Render an editable video clip and track only the generated speaker labels."""
+"""Render the transcript and track the generated speaker labels."""
 from hashlib import sha256
-import json
 
 from .errors import AppError
+
+TRANSCRIPT_HEADING = "## Transcript\n"
 
 
 def _timestamp(seconds):
@@ -14,29 +15,11 @@ def _digest(text):
     return sha256(text.encode("utf-8")).hexdigest()
 
 
-def render_clip_text(result, *, original_markdown=None, preserve_original_markdown=False):
-    metadata = result["metadata"]
-    title = (result["title"] or "Untitled video").replace("\r", " ").replace("\n", " ")
-    if isinstance(original_markdown, str):
-        if preserve_original_markdown:
-            return {"title": title, "markdown": original_markdown}
-        prefix = original_markdown + "\n\n" if original_markdown else ""
-    else:
-        frontmatter = {"title": title, "source": metadata["url"], "type": "video"}
-        for key in ("author", "channel", "published", "duration", "thumbnail"):
-            if metadata.get(key) is not None:
-                frontmatter[key] = metadata[key]
-        lines = ["---", *(f"{key}: {json.dumps(value, ensure_ascii=False)}" for key, value in frontmatter.items()),
-                 "---", "", f"# {title}", ""]
-        for heading, key in (("Description", "description"), ("Original clipping", "markdown")):
-            if metadata.get(key):
-                lines.extend([f"## {heading}", "", str(metadata[key]), ""])
-        prefix = "\n".join(lines).replace("\r\n", "\n").replace("\r", "\n") + "\n"
-
-    parts = ["## Transcript\n"]
+def render_transcript(segments):
+    parts = [TRANSCRIPT_HEADING]
     length = len(parts[0])
     spans = []
-    for segment in result["segments"]:
+    for segment in segments:
         start = segment.get("start", segment.get("end"))
         timestamp = f"\n[{_timestamp(start)}] " if start is not None else "\n"
         text = segment["text"].replace("\r\n", "\n").replace("\r", "\n")
@@ -49,11 +32,8 @@ def render_clip_text(result, *, original_markdown=None, preserve_original_markdo
         parts.append(line)
         length += len(line)
     transcript = "".join(parts)
-    rendered = {"title": title, "markdown": prefix + transcript}
-    if spans:
-        rendered["speaker_markers"] = {"start": len(prefix), "length": length,
-                                       "hash": _digest(transcript), "spans": spans}
-    return rendered
+    markers = {"start": 0, "length": length, "hash": _digest(transcript), "spans": spans} if spans else None
+    return transcript, markers
 
 
 def _verified_transcript(markdown, markers):

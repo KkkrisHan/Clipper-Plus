@@ -70,7 +70,7 @@ class SubtitleCheckTests(unittest.TestCase):
 
 class SubtitleDecisionTests(unittest.TestCase):
     url = "https://example.com/video"
-    embedded = "**0:01** · Original caption."
+    embedded = "**0:01** · Edited caption."
     note = "---\ntitle: Edited title\nemoji: 🎬\n---\nUser notes.\n\n" + embedded
     subtitles = [{"start": 1, "end": 3, "text": "Original caption."}]
     diarization = [{"start": 0, "end": 2, "speaker": "A"}, {"start": 2, "end": 10, "speaker": "B"}]
@@ -129,9 +129,10 @@ class SubtitleDecisionTests(unittest.TestCase):
 
     def start(self, subtitles=None):
         self.task_id = self.call("START_SUBTITLE_PROCESSING", url=self.url,
-                                 metadata={"title": "Edited title", "markdown": self.note},
+                                 metadata={"title": "Edited title", "markdown": self.note,
+                                           "original_transcript": "**0:01** · Extracted caption."},
                                  original_subtitles=self.subtitles if subtitles is None else subtitles,
-                                 original_markdown_has_subtitles=True,
+                                 original_markdown_has_subtitles=False,
                                  original_markdown_subtitle_span=[len(self.note) - len(self.embedded), len(self.note)])["task_id"]
 
     def wait_for_decision(self):
@@ -145,14 +146,14 @@ class SubtitleDecisionTests(unittest.TestCase):
         self.assertEqual(self.call("GET_CACHED_MARKDOWN", url=self.url)["active_task"], parked)
         self.assertIsNone(self.store.get_markdown(self.url))
 
-    def test_no_preserves_the_full_note_and_persists_actual_diarization(self):
+    def test_no_preserves_the_original_transcript_and_persists_actual_diarization(self):
         self.start()
         self.wait_for_decision()
         self.call("RESOLVE_SUBTITLE_ALIGNMENT", task_id=self.task_id, use_whisper=False)
         self.wait_for("COMPLETED")
         self.call("RESOLVE_SUBTITLE_ALIGNMENT", task_id=self.task_id, use_whisper=True)
         entry = self.store.get_markdown(self.url)
-        self.assertEqual(entry["markdown"], self.note)
+        self.assertEqual(entry["markdown"], "## Transcript\n\n" + self.embedded)
         self.assertEqual(entry["title"], "Edited title")
         self.assertFalse(entry["IsDiarization"])
         self.assertTrue(self.config["IsDiarization"])
@@ -175,7 +176,8 @@ class SubtitleDecisionTests(unittest.TestCase):
         self.assertEqual(self.whisper_status["progress"], 0.72)
         entry = self.store.get_markdown(self.url)
         self.assertTrue(entry["IsDiarization"])
-        self.assertTrue(entry["markdown"].startswith(self.note.removesuffix(self.embedded)))
+        self.assertTrue(entry["markdown"].startswith("## Transcript\n"))
+        self.assertNotIn(self.note.removesuffix(self.embedded), entry["markdown"])
         self.assertNotIn(self.embedded, entry["markdown"])
         self.assertIn("[Speaker1] Whisper sentence.", entry["markdown"])
         self.assertFalse(self.audio.exists())

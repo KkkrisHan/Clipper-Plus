@@ -370,7 +370,7 @@ document.addEventListener('DOMContentLoaded', async function() {
 			? initializeVideoPopupIfNeeded(tab.url, getFirstExtraction, () => {
 				videoDisplayed = true;
 				revealClipper();
-			}, currentNoteText).catch(error => {
+			}).catch(error => {
 				console.error('Error resolving video popup state:', error);
 			})
 			: Promise.resolve();

@@ -77,8 +77,9 @@ beforeEach(async () => {
 					return { id: req.id, status: 'error', error: startError };
 				}
 				const label = isDiarization ? '————Speaker1' : '';
+				const transcriptMarkdown = req.payload.metadata.original_transcript || '[00:00:01] Spoken words.\n';
 				const markdown = subtitleProcessing
-					? req.payload.metadata.markdown + (req.payload.original_markdown_has_subtitles ? '' : '\n\n## Transcript\n\n[00:00:01] Spoken words.\n')
+					? (transcriptMarkdown.startsWith('## Transcript\n') ? transcriptMarkdown : '## Transcript\n\n' + transcriptMarkdown)
 					: `# Original\n\n[00:00:01] Spoken words.${label}`;
 				const result = { markdown, title: 'A video', IsDiarization: isDiarization };
 				current = { task_id: taskId, kind: 'transcription', source_url: req.payload.url,
@@ -144,16 +145,16 @@ const seedCache = (enabled: boolean) => {
 		markdown: `# Saved heading\n\nEdited notes.\n\n[00:00:01] Old text.${enabled ? '————Speaker1' : ''}`,
 		IsDiarization: enabled, cache_version: `cached-task:${Number(enabled)}` };
 };
-async function open(clipping?: string, readOriginalNote?: () => Promise<string>): Promise<void> {
+async function open(clipping?: string): Promise<void> {
 	const { initializeVideoPopupIfNeeded, markOriginalPopupReady } = await import('./popup');
 	(document.getElementById('note-content-field') as HTMLTextAreaElement).value =
 		clipping ?? `# A video\n\nOriginal description\n\n## Transcript\n\n${typeof originalTranscript === 'string' ? originalTranscript : ''}`;
 	markOriginalPopupReady();
 	await initializeVideoPopupIfNeeded(activeUrl, async () => {
 		originalExtractionCalls += 1;
-		return { title: 'A video', author: 'Channel', description: 'Description',
+		return { title: 'A video', author: 'Channel', description: 'Description', published: '2026-07-03',
 			content: originalContent, originalSubtitles, extractedContent: { transcript: originalTranscript } } as any;
-	}, undefined, readOriginalNote);
+	});
 }
 
 describe('Video integration in the upstream popup', () => {
@@ -462,7 +463,8 @@ describe('Video integration in the upstream popup', () => {
 		await vi.waitFor(() => expect((document.getElementById('note-content-field') as HTMLTextAreaElement).value).toContain('Spoken words'));
 		expect(calls).not.toContain('VIDEO_INSPECT');
 		expect(requests.find(r => r.type === 'START_TRANSCRIPTION')?.payload.metadata).toMatchObject({ author: 'Channel' });
-		expect(requests.find(r => r.type === 'START_TRANSCRIPTION')?.payload.metadata).toMatchObject({ markdown: expect.stringContaining('Original description') });
+		expect(requests.find(r => r.type === 'START_TRANSCRIPTION')?.payload.metadata).toMatchObject({ description: 'Description' });
+		expect(requests.find(r => r.type === 'START_TRANSCRIPTION')?.payload.metadata).not.toHaveProperty('markdown');
 	});
 
 	it.each([
@@ -492,6 +494,20 @@ describe('Video integration in the upstream popup', () => {
 		expect(calls).not.toContain('VIDEO_INSPECT');
 		expect(calls).toContain('START_TRANSCRIPTION');
 		expect((document.getElementById('confirmation') as HTMLElement).hidden).toBe(true);
+	});
+
+	it.each([
+		['https://youtube.com/watch?v=abc', 'https://www.youtube.com/embed/abc'],
+		['https://www.bilibili.com/video/BV123', 'https://player.bilibili.com/player.html?bvid=BV123'],
+	])('passes the full description and published date for %s', async (url, embed) => {
+		activeUrl = url;
+		const firstLine = '简介："' + '長'.repeat(220) + '"';
+		originalContent = `<iframe src="${embed}"></iframe><p>${firstLine}<br>Second &amp; final line.</p>`;
+		await open();
+		expect(requests.find(r => r.type === 'START_TRANSCRIPTION')?.payload.metadata).toMatchObject({
+			description: firstLine + '\nSecond & final line.',
+			published: '2026-07-03',
+		});
 	});
 
 	it('does not show transcription progress while upstream subtitles are being extracted', async () => {
@@ -547,7 +563,7 @@ describe('Video integration in the upstream popup', () => {
 		const starts = requests.filter(r => r.type === 'START_SUBTITLE_PROCESSING');
 		expect(starts).toHaveLength(1);
 		expect(starts[0].payload.original_subtitles).toEqual(originalSubtitles);
-		expect(starts[0].payload.original_markdown_has_subtitles).toBe(false);
+		expect(starts[0].payload.metadata).not.toHaveProperty('original_transcript');
 		expect((document.getElementById('progress') as HTMLProgressElement).hidden).toBe(false);
 		expect(editor().hidden).toBe(true);
 	});
@@ -594,45 +610,45 @@ describe('Video integration in the upstream popup', () => {
 			.toEqual({ task_id: 'waiting', use_whisper: false });
 	});
 
-	it('sends the exact unedited transcript extent using Unicode code points', async () => {
+	it('sends only the unedited Unicode transcript', async () => {
 		originalTranscript = '**0:01** · Caption 🗣️';
 		const body = `🎬 My clipping\n\n> ${originalTranscript}\n\nMy edits after the quote.`;
-		const wholeNote = `---\nsource: "🎙️"\n---\n${body}`;
-		await open(body, async () => wholeNote);
+		await open(body);
 		click('no');
 		await vi.waitFor(() => expect(calls).toContain('START_SUBTITLE_PROCESSING'));
 		const payload = requests.find(({ type }) => type === 'START_SUBTITLE_PROCESSING')?.payload;
-		const [start, end] = payload?.original_markdown_subtitle_span as [number, number];
-		expect(Array.from(wholeNote).slice(start, end).join('')).toBe(`> ${originalTranscript}`);
-		expect(payload?.metadata).toMatchObject({ markdown: wholeNote });
+		expect(payload?.metadata).toMatchObject({ original_transcript: `> ${originalTranscript}` });
+		expect(payload?.metadata).not.toHaveProperty('markdown');
 	});
 
-	it.each([false, true])('finds the untouched transcript inside nested Knap callouts (edited: %s)', async edited => {
+	it('keeps large subtitle submissions within the native limit by omitting the full clipping', async () => {
+		originalTranscript = '**0:01** · ' + 'x'.repeat(270_000);
+		await open('## Description\n\n' + 'y'.repeat(230_000) + '\n\n## Transcript\n\n' + originalTranscript);
+		click('no');
+		await vi.waitFor(() => expect(calls).toContain('START_SUBTITLE_PROCESSING'));
+		const payload = requests.find(({ type }) => type === 'START_SUBTITLE_PROCESSING')?.payload;
+		expect(payload?.metadata).toMatchObject({ original_transcript: originalTranscript });
+		expect(new TextEncoder().encode(JSON.stringify(payload)).byteLength).toBeLessThan(900_000);
+	});
+
+	it.each([[false, 'Transcript'], [true, 'Transcript'], [true, '字幕']] as const)(
+		'finds the transcript inside nested Knap callouts (edited: %s, heading: %s)', async (edited, heading) => {
 		originalTranscript = '**0:01** · First caption.\n\n**0:03** · Second caption.';
 		const { compileTemplate } = await import('../utils/template-compiler');
-		const output = await compileTemplate(7, '# My note 🎬\n\n{{transcript|callout:("quote","Transcript")|callout:("note","Reading")}}\n\nExtra note.',
+		const output = await compileTemplate(7, `# My note 🎬\n\n{{transcript|callout:("quote","${heading}")|callout:("note","Reading")}}\n\nExtra note.`,
 			{ transcript: originalTranscript }, activeUrl);
 		const quoted = '> > **0:01** · First caption.\n> > \n> > **0:03** · Second caption.';
 		expect(output).toContain(quoted);
-		const yaml = '---\nreview: original\n---\n';
-		await open(output, async () => yaml + editor().value);
-		if (edited) editor().value = output.replace('First caption.', 'Edited caption.');
+		await open(output);
+		if (edited) editor().value = output.replace('# My note', '# Renamed note').replace('First caption.', 'Edited caption.');
 		click('no');
 		await vi.waitFor(() => expect(calls).toContain('START_SUBTITLE_PROCESSING'));
 		const payload = requests.find(({ type }) => type === 'START_SUBTITLE_PROCESSING')?.payload;
-		expect(payload?.original_markdown_has_subtitles).toBe(true);
-		const span = payload?.original_markdown_subtitle_span as [number, number] | undefined;
-		if (edited) {
-			expect(span).toBeUndefined();
-		} else {
-			const fullNote = Array.from(yaml + output);
-			expect(fullNote.slice(...span!).join('')).toBe(quoted);
-			expect(fullNote.slice(0, span![0]).join('')).toContain('> [!note] Reading');
-			expect(fullNote.slice(span![1]).join('')).toContain('Extra note.');
-		}
+		expect(payload?.metadata).toMatchObject({ original_transcript: edited ? quoted.replace('First caption.', 'Edited caption.') : quoted });
+		expect(payload?.metadata).not.toHaveProperty('markdown');
 	});
 
-	it.each(['Second caption.', 'Edited second caption.'])('preserves exact Defuddle clipping and chapter when using %s', async caption => {
+	it.each(['Second caption.', 'Edited second caption.'])('preserves the Defuddle transcript chapter when using %s', async caption => {
 		originalTranscript = '**0:00** · First caption.\n**0:02** · Second caption.';
 		originalContent = '<p>Original description</p><div class="youtube transcript"><h2>Transcript</h2>' +
 			'<h3>Unique chapter</h3>' +
@@ -647,9 +663,12 @@ describe('Video integration in the upstream popup', () => {
 		const start = requests.find(r => r.type === 'START_SUBTITLE_PROCESSING')?.payload;
 		expect(start?.original_subtitles)
 			.toEqual([{ start: 0.31, text: 'First caption.' }, { start: 2.6, text: 'Second caption.' }]);
-		expect(start?.original_markdown_has_subtitles).toBe(true);
-		expect(start?.metadata).toMatchObject({ title: 'Edited title', markdown: edited });
-		expect(editor().value).toBe(edited);
+		const sent = ((start?.metadata as Record<string, unknown>).original_transcript as string);
+		expect(sent).toContain('### Unique chapter');
+		expect(sent).toContain(caption);
+		expect(sent).not.toContain('Edited introduction');
+		expect(start?.metadata).toMatchObject({ title: 'Edited title' });
+		expect(editor().value).toBe(sent);
 	});
 
 	it('keeps source cues available when the original template excludes the transcript', async () => {
@@ -659,32 +678,20 @@ describe('Video integration in the upstream popup', () => {
 		click('no');
 		await vi.waitFor(() => expect(calls).toContain('START_SUBTITLE_PROCESSING'));
 		const payload = requests.find(r => r.type === 'START_SUBTITLE_PROCESSING')?.payload;
-		expect(payload?.original_markdown_has_subtitles).toBe(false);
-		expect(payload?.metadata).toMatchObject({ markdown: page });
+		expect(payload?.metadata).toMatchObject({ original_transcript: originalTranscript });
 		expect(payload?.original_subtitles).toEqual([{ start: 1, text: 'Original caption.' }]);
 	});
 
-	it.each([true, false])('sends current export properties when original captions are embedded: %s', async embedded => {
-		const { generateFrontmatter } = await import('../utils/shared');
+	it.each([true, false])('omits template frontmatter when original captions are embedded: %s', async embedded => {
 		originalTranscript = '**0:01** · Original caption.';
-		const docBody = '# Video title\n\nPage description' + (embedded ? `\n\n## Transcript\n\n${originalTranscript}` : '');
-		const property = document.createElement('input');
-		property.value = 'Before edit';
-		const readOriginalNote = vi.fn(async () => generateFrontmatter([
-			{ id: 'source', name: 'source', value: activeUrl },
-			{ id: 'tags', name: 'tags', value: 'video, edited' },
-			{ id: 'review', name: 'review status', value: property.value },
-		], { tags: 'multitext' }) + editor().value);
-		await open(docBody, readOriginalNote);
-		property.value = 'Edited status';
+		const docBody = '---\nreview: Original\n---\n# Video title\n\nPage description' + (embedded ? `\n\n## Transcript\n\n${originalTranscript}` : '');
+		await open(docBody);
 		click('no');
 		await vi.waitFor(() => expect(document.getElementById('status')?.textContent).toBe('Completed'));
 		const payload = requests.find(r => r.type === 'START_SUBTITLE_PROCESSING')?.payload;
-		const originalNote = `---\nsource: "${activeUrl}"\ntags:\n  - "video"\n  - "edited"\n"review status": "Edited status"\n---\n${docBody}`;
-		expect(readOriginalNote).toHaveBeenCalledOnce();
-		expect(payload?.metadata).toMatchObject({ markdown: originalNote });
-		expect(payload?.original_markdown_has_subtitles).toBe(embedded);
-		expect(editor().value).toBe(originalNote + (embedded ? '' : '\n\n## Transcript\n\n[00:00:01] Spoken words.\n'));
+		expect(payload?.metadata).toMatchObject({ original_transcript: originalTranscript });
+		expect(payload?.metadata).not.toHaveProperty('markdown');
+		expect(editor().value).toBe(`## Transcript\n\n${originalTranscript}`);
 	});
 
 	it('preserves both original captions in a Knap quote callout, including editor changes', async () => {
@@ -699,9 +706,8 @@ describe('Video integration in the upstream popup', () => {
 		click('no');
 		await vi.waitFor(() => expect(document.getElementById('status')?.textContent).toBe('Completed'));
 		const payload = requests.find(r => r.type === 'START_SUBTITLE_PROCESSING')?.payload;
-		expect(payload?.original_markdown_has_subtitles).toBe(true);
 		expect(payload?.original_subtitles).toEqual([{ start: 1, text: 'First caption.' }, { start: 3, text: 'Second caption.' }]);
-		expect(editor().value).toBe(edited);
+		expect(editor().value).toBe('## Transcript\n\n> **0:01** · First caption.\n> \n> **0:03** · Edited caption.');
 	});
 
 	it.each([false, true])('uses the last rendered template when transcript inclusion becomes %s', async includesTranscript => {
@@ -718,8 +724,7 @@ describe('Video integration in the upstream popup', () => {
 		click('no');
 		await vi.waitFor(() => expect(calls).toContain('START_SUBTITLE_PROCESSING'));
 		const payload = requests.find(r => r.type === 'START_SUBTITLE_PROCESSING')?.payload;
-		expect(payload?.original_markdown_has_subtitles).toBe(includesTranscript);
-		expect(payload?.metadata).toMatchObject({ markdown: edited });
+		expect(payload?.metadata).toMatchObject({ original_transcript: includesTranscript ? '**0:01** · Edited caption.' : originalTranscript });
 		expect(payload?.original_subtitles).toEqual([{ start: 1, text: 'Original caption.' }]);
 	});
 
@@ -738,16 +743,15 @@ describe('Video integration in the upstream popup', () => {
 
 	it('runs the existing audio and Whisper task after Yes', async () => {
 		originalTranscript = '**0:01** · Spoken subtitle text';
-		const readOriginalNote = vi.fn(async () => 'Exported original');
-		await open(undefined, readOriginalNote);
+		await open();
 		click('yes');
 		await vi.waitFor(() => expect(calls).toContain('START_TRANSCRIPTION'));
 		expect(calls).not.toContain('VIDEO_INSPECT');
 		expect(requests.find(r => r.type === 'START_TRANSCRIPTION')?.payload).not.toHaveProperty('original_subtitles');
-		const preserved = String((requests.find(r => r.type === 'START_TRANSCRIPTION')?.payload.metadata as Record<string, unknown>).markdown);
-		expect(preserved).toContain('Original description');
-		expect(preserved).not.toContain('Spoken subtitle text');
-		expect(readOriginalNote).not.toHaveBeenCalled();
+		const metadata = requests.find(r => r.type === 'START_TRANSCRIPTION')?.payload.metadata;
+		expect(metadata).toMatchObject({ description: 'Description' });
+		expect(metadata).not.toHaveProperty('markdown');
+		expect(metadata).not.toHaveProperty('original_transcript');
 	});
 
 	it('reuses upstream transcript on other video sites without inspection', async () => {
@@ -781,19 +785,20 @@ describe('Video integration in the upstream popup', () => {
 		expect(editor().value).toBe('# 日本語の題名\n\n中文、English、にほんご 🌏');
 	});
 
-	it('locks upstream properties during original-note submission and restores them after a start error', async () => {
+	it('locks upstream properties during the subtitle request and restores them after a start error', async () => {
 		originalTranscript = '**0:01** · Original caption.';
 		startError = { code: 'INVALID_URL', message: 'Invalid URL', retryable: false };
-		let finishExport!: (markdown: string) => void;
-		const note = new Promise<string>(resolve => { finishExport = resolve; });
+		let finishStart!: () => void;
+		const submission = new Promise<void>(resolve => { finishStart = resolve; });
+		beforeStartReply = () => submission;
 		installPropertyFormFixture();
-		await open(undefined, () => note);
+		await open();
 		expect(propertyFormIsHidden()).toBe(false);
 		click('no');
 		expect(propertyFormIsHidden()).toBe(true);
 		expect(editor().readOnly).toBe(true);
-		expect(calls).not.toContain('START_SUBTITLE_PROCESSING');
-		finishExport(editor().value);
+		expect(calls).toContain('START_SUBTITLE_PROCESSING');
+		finishStart();
 		await vi.waitFor(() => expect(document.getElementById('error')?.textContent).toContain('INVALID_URL'));
 		expect(propertyFormIsHidden()).toBe(false);
 		expect(editor().readOnly).toBe(false);
@@ -872,9 +877,9 @@ describe('Video integration in the upstream popup', () => {
 		await vi.waitFor(() => expect(editor().value).toContain('Spoken words.————Speaker1'));
 		const start = requests.find(r => r.type === 'START_TRANSCRIPTION')?.payload;
 		expect(start?.replace_cache_version).toBe('cached-task:0');
-		expect(start?.metadata).toMatchObject({ markdown: expect.stringContaining('Original description') });
-		expect(start?.metadata).toMatchObject({ markdown: expect.not.stringContaining('Upstream caption text') });
-		expect(start?.metadata).toMatchObject({ markdown: expect.not.stringContaining('Edited notes') });
+		expect(start?.metadata).toMatchObject({ description: 'Description' });
+		expect(start?.metadata).not.toHaveProperty('markdown');
+		expect(start?.metadata).not.toHaveProperty('original_transcript');
 		expect(cachedEntry?.IsDiarization).toBe(true);
 		expect((document.getElementById('confirmation') as HTMLElement).hidden).toBe(true);
 		expect(diarizationPrompt().hidden).toBe(true);

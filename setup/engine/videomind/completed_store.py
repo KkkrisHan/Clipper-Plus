@@ -1,4 +1,4 @@
-"""Atomic completed-Markdown cache and independent lightweight history index."""
+"""Atomic completed clip cache and independent lightweight history index."""
 
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -11,8 +11,10 @@ import threading
 import time
 from urllib.parse import parse_qs, urlsplit, urlunsplit
 
-from .clip_text import move_speaker_markers, remove_speaker_markers
+from .clip_text import _digest, move_speaker_markers, remove_speaker_markers
+from .contracts import encode_message
 from .errors import AppError
+from .get_result import PROPERTY_KEYS
 
 _log = logging.getLogger("videomind.cache")
 _locks_guard = threading.Lock()
@@ -89,10 +91,57 @@ def _check_cache_version(entry, expected):
         raise AppError("VIDEO_CACHE_CHANGED", "The cached clip changed. Reopen the popup to load the latest text.", True)
 
 
-def _public_entry(entry):
-    return {key: entry.get(key) for key in ("url", "title", "markdown", "completed_at", "task_id")} | {
+def _legacy_result(entry):
+    # Preserve old notes verbatim; their frontmatter may contain arbitrary user properties.
+    properties = dict.fromkeys(PROPERTY_KEYS, "")
+    for field, key in (("title", "title"), ("source", "url"), ("created", "completed_at")):
+        if isinstance(entry.get(key), str):
+            properties[field] = entry[key][:10] if field == "created" else entry[key]
+    return {"properties": properties, "content": entry["markdown"]}
+
+
+def _entry_result(entry):
+    if not isinstance(entry, dict):
+        return None
+    if "result" in entry:
+        return entry["result"]
+    if isinstance(entry.get("markdown"), str):
+        return _legacy_result(entry)
+    return None
+
+
+def _write_result(entry, result):
+    entry["result"] = result
+    entry.pop("markdown", None)
+    entry.pop("title", None)
+
+
+def _validate_result_shape(result, error_code):
+    if (not isinstance(result, dict) or result.keys() != {"properties", "content"}
+            or not isinstance(result["content"], str) or not isinstance(result["properties"], dict)
+            or result["properties"].keys() != set(PROPERTY_KEYS)
+            or any(not isinstance(value, str) for value in result["properties"].values())):
+        raise AppError(error_code, "A result requires the seven text properties and text content.")
+
+
+def _validate_result_size(result, error_code):
+    try:
+        if len(encode_message(result)) <= MAX_MARKDOWN_BYTES:
+            return
+    except (AppError, UnicodeError):
+        pass
+    raise AppError(error_code, "The result must fit within the native message size limit as UTF-8 text.")
+
+
+def markdown_fields(result):
+    return {"title": result["properties"]["title"], "markdown": result["content"]}
+
+
+def _public_entry(entry, result, structured):
+    return {key: entry.get(key) for key in ("url", "completed_at", "task_id")} | {
         "source": "cache", "IsDiarization": entry.get("IsDiarization") is True, "cache_version": _cache_version(entry),
-    }
+    } | ({"result": result, **({"legacy_content": True} if "result" not in entry or entry.get("legacy_content") else {})}
+         if structured else markdown_fields(result))
 
 
 def _path_lock(path: Path) -> threading.RLock:
@@ -196,49 +245,65 @@ class CompletedMarkdownStore:
             _log.error("completed_markdown_lock_failed exception_type=%s", type(exc).__name__)
             raise AppError("MARKDOWN_PERSISTENCE_FAILED", "Completed Markdown could not be safely updated.") from None
 
-    def store_task_result(self, source_url: str, task_id: str, result: dict) -> None:
-        if not isinstance(result, dict) or not isinstance(result.get("markdown"), str) or not result["markdown"]:
+    def store_task_result(self, source_url: str, task_id: str, result: dict) -> dict:
+        if not isinstance(result, dict) or ("result" not in result and not result.get("markdown")):
             _log.error("completed_markdown_persist_failed stage=validate_result error_code=MARKDOWN_PERSISTENCE_FAILED")
-            raise AppError("MARKDOWN_PERSISTENCE_FAILED", "The completed task did not contain Markdown to save.")
-        if len(result["markdown"].encode("utf-8")) > MAX_MARKDOWN_BYTES:
-            _log.error("completed_markdown_persist_failed stage=validate_result error_code=MARKDOWN_PERSISTENCE_FAILED")
-            raise AppError("MARKDOWN_PERSISTENCE_FAILED", "The completed Markdown is too large for the local cache.")
+            raise AppError("MARKDOWN_PERSISTENCE_FAILED", "The completed task did not contain a result to save.")
         key = canonical_url(source_url)
-        title = result.get("title") if isinstance(result.get("title"), str) else "Video"
-        title = title[:MAX_TITLE_LENGTH]
         completed_at = _timestamp()
-        entry = {"url": source_url, "title": title, "markdown": result["markdown"],
-                 "completed_at": completed_at, "task_id": task_id,
+        entry = {"url": source_url, "completed_at": completed_at, "task_id": task_id,
                  "IsDiarization": result.get("IsDiarization") is True}
+        clip = result.get("result")
+        if "result" not in result:
+            title = result.get("title") if isinstance(result.get("title"), str) else "Video"
+            clip = _legacy_result({**entry, "title": title[:MAX_TITLE_LENGTH], "markdown": result["markdown"]})
+            entry["legacy_content"] = True
+        _validate_result_shape(clip, "MARKDOWN_PERSISTENCE_FAILED")
+        clip = {"properties": {key: clip["properties"][key] for key in PROPERTY_KEYS}, "content": clip["content"]}
         if entry["IsDiarization"] and result.get("speaker_markers"):
             entry["speaker_markers"] = result["speaker_markers"]
+        replace_version = result.get("replace_cache_version")
+        replace_content_digest = result.get("replace_content_digest")
 
         def save(data):
-            _check_cache_version(data["entries"].get(key), result.get("replace_cache_version"))
-            data["entries"][key] = entry
+            previous_entry = data["entries"].get(key)
+            _check_cache_version(previous_entry, replace_version)
             previous = data["history"].get(key, {})
-            history = {"url": source_url, "title": title, "completed_at": completed_at,
+            previous_clip = _entry_result(previous_entry)
+            if replace_content_digest is not None and (previous_clip is None or _digest(previous_clip["content"]) != replace_content_digest):
+                raise AppError("VIDEO_CACHE_CHANGED", "The transcript was edited while speaker diarization was running.", True)
+            if previous_clip is not None:
+                if replace_version is not None and "result" in previous_entry:
+                    clip["properties"] = previous_clip["properties"].copy()
+                else:
+                    clip["properties"]["created"] = previous_clip["properties"]["created"]
+            elif isinstance(previous, dict) and isinstance(previous.get("completed_at"), str):
+                clip["properties"]["created"] = previous["completed_at"][:10]
+            _validate_result_shape(clip, "MARKDOWN_PERSISTENCE_FAILED")
+            _validate_result_size(clip, "MARKDOWN_PERSISTENCE_FAILED")
+            _write_result(entry, clip)
+            data["entries"][key] = entry
+            history = {"url": source_url, "title": clip["properties"]["title"][:MAX_TITLE_LENGTH], "completed_at": completed_at,
                        "task_id": task_id, "markdown_available": True}
             if isinstance(previous, dict) and previous.get("local_path"):
                 history["local_path"] = previous["local_path"]
             data["history"][key] = history
+            return clip
 
-        self._update(save)
+        return self._update(save)
 
-    def get_markdown(self, url: str) -> dict | None:
+    def get_markdown(self, url: str, *, structured=False) -> dict | None:
+        entry = self._read()["entries"].get(canonical_url(url))
+        result = _entry_result(entry)
+        return _public_entry(entry, result, structured) if result is not None else None
+
+    def get_history_markdown(self, url: str, *, structured=False) -> dict | None:
         key = canonical_url(url)
         data = self._read()
         entry = data["entries"].get(key)
-        if isinstance(entry, dict) and isinstance(entry.get("markdown"), str):
-            return _public_entry(entry)
-        return None
-
-    def get_history_markdown(self, url: str) -> dict | None:
-        key = canonical_url(url)
-        data = self._read()
-        entry = data["entries"].get(key)
-        if isinstance(entry, dict) and isinstance(entry.get("markdown"), str):
-            return _public_entry(entry)
+        result = _entry_result(entry)
+        if result is not None:
+            return _public_entry(entry, result, structured)
         history = data["history"].get(key)
         local_path = history.get("local_path") if isinstance(history, dict) else None
         if not isinstance(local_path, str):
@@ -260,7 +325,7 @@ class CompletedMarkdownStore:
                 "markdown": markdown, "completed_at": history.get("completed_at", ""),
                 "task_id": history.get("task_id", ""), "source": "file"}
 
-    def remove_speakers(self, url: str, cache_version: str) -> dict:
+    def remove_speakers(self, url: str, cache_version: str, *, structured=False) -> dict:
         key = canonical_url(url)
 
         def remove(data):
@@ -268,40 +333,64 @@ class CompletedMarkdownStore:
             _check_cache_version(entry, cache_version)
             if entry.get("IsDiarization") is not True:
                 raise AppError("VIDEO_CACHE_CHANGED", "This clip no longer has a speaker classification to remove.", True)
-            entry["markdown"] = remove_speaker_markers(entry["markdown"], entry.get("speaker_markers"))
+            result = _entry_result(entry)
+            result["content"] = remove_speaker_markers(result["content"], entry.get("speaker_markers"))
+            if "result" in entry:
+                _write_result(entry, result)
+            else:
+                entry["markdown"] = result["content"]
             entry["IsDiarization"] = False
             entry.pop("speaker_markers", None)
-            return _public_entry(entry)
+            return _public_entry(entry, result, structured)
 
         return self._update(remove)
 
     def update_markdown(self, url: str, markdown: str, title: str | None = None, cache_version=None) -> dict:
+        return self._patch_result(url, {"properties": {"title": title} if title else {}, "content": markdown},
+                                  cache_version, restore_history=True)
+
+    def update_result(self, url: str, patch: dict, cache_version=None) -> dict:
+        return self._patch_result(url, patch, cache_version)
+
+    def _patch_result(self, url, patch, cache_version, *, restore_history=False):
+        if (not isinstance(patch, dict) or not patch or patch.keys() - {"properties", "content"}
+                or ("content" in patch and not isinstance(patch["content"], str))):
+            raise AppError("INVALID_REQUEST", "A result edit must supply text content or properties.")
+        properties = patch.get("properties", {})
+        if (not isinstance(properties, dict) or properties.keys() - set(PROPERTY_KEYS)
+                or any(not isinstance(value, str) for value in properties.values())
+                or (not properties and "content" not in patch)):
+            raise AppError("INVALID_REQUEST", "Result edits may only change the seven text properties or text content.")
         key = canonical_url(url)
-        if not isinstance(markdown, str) or len(markdown.encode("utf-8")) > MAX_MARKDOWN_BYTES:
-            raise AppError("INVALID_REQUEST", "Markdown must be text within the cache size limit.")
         now = _timestamp()
 
         def update(data):
             entry = data["entries"].get(key)
             _check_cache_version(entry, cache_version)
             history = data["history"].get(key)
-            if not isinstance(entry, dict):
-                if not isinstance(history, dict):
+            result = _entry_result(entry)
+            if result is None:
+                if not restore_history or not isinstance(history, dict):
                     raise AppError("MARKDOWN_NOT_FOUND", "There is no completed Markdown cache for this video.")
-                entry = {"url": history.get("url", url), "title": history.get("title", "Video"),
+                entry = {"url": history.get("url", url), "title": history.get("title", "Video"), "markdown": "",
                          "completed_at": history.get("completed_at", now), "task_id": history.get("task_id", "")}
+                result = _legacy_result(entry)
+            content = patch.get("content", result["content"])
+            edited = {"properties": result["properties"] | properties, "content": content}
+            _validate_result_shape(edited, "INVALID_REQUEST")
+            _validate_result_size(edited, "INVALID_REQUEST")
             markers = entry.get("speaker_markers")
             if markers:
-                entry["speaker_markers"] = move_speaker_markers(entry["markdown"], markdown, markers)
-            if title:
-                entry["title"] = title
-            entry["markdown"] = markdown
+                entry["speaker_markers"] = move_speaker_markers(result["content"], content, markers)
+            if "result" not in entry:
+                entry["legacy_content"] = True
+            _write_result(entry, edited)
             entry.setdefault("IsDiarization", False)
             entry["edited_at"] = now
             data["entries"][key] = entry
             if isinstance(history, dict):
-                if title:
-                    history["title"] = title
+                if "title" in properties:
+                    history["title"] = properties["title"][:MAX_TITLE_LENGTH]
                 history["markdown_available"] = True
             return {"saved_at": now}
 
@@ -316,8 +405,10 @@ class CompletedMarkdownStore:
         def update(data):
             entry = data["entries"].get(key)
             previous = data["history"].get(key, {})
+            result = _entry_result(entry)
+            history_title = title or (result["properties"]["title"] if result is not None else previous.get("title", "Video"))
             history = {"url": (entry or {}).get("url") or url,
-                       "title": title or (entry or {}).get("title") or (previous or {}).get("title") or "Video",
+                       "title": history_title[:MAX_TITLE_LENGTH],
                        "completed_at": (entry or {}).get("completed_at") or (previous or {}).get("completed_at") or now,
                        "task_id": (entry or {}).get("task_id") or (previous or {}).get("task_id") or "",
                        "markdown_available": isinstance(entry, dict), "local_path": local_path}
@@ -338,7 +429,9 @@ class CompletedMarkdownStore:
                 if local_path:
                     history["local_path"] = local_path
             elif isinstance(entry, dict):
-                history = {key_name: entry.get(key_name) for key_name in ("url", "title", "completed_at", "task_id")}
+                history = {key_name: entry.get(key_name) for key_name in ("url", "completed_at", "task_id")}
+                result = _entry_result(entry)
+                history["title"] = result["properties"]["title"][:MAX_TITLE_LENGTH] if result is not None else "Video"
                 history["markdown_available"] = False
                 if local_path:
                     history["local_path"] = local_path
@@ -372,7 +465,7 @@ class CompletedMarkdownStore:
                 continue
             completed_at = item.get("completed_at", "")
             task_id = item.get("task_id", "")
-            result.append({"url": url_value, "title": title, "completed_at": completed_at if isinstance(completed_at, str) else "",
+            result.append({"url": url_value, "title": title[:MAX_TITLE_LENGTH], "completed_at": completed_at if isinstance(completed_at, str) else "",
                            "task_id": task_id if isinstance(task_id, str) else "", "markdown_available": key in data["entries"],
                            "file_available": file_available})
         result.sort(key=lambda item: item["completed_at"], reverse=True)

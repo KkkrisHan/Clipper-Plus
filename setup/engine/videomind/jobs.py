@@ -5,6 +5,7 @@ import time
 from types import GeneratorType
 from uuid import uuid4
 
+from .completed_store import markdown_fields
 from .contracts import encode_message
 from .errors import AppError
 
@@ -70,9 +71,10 @@ class JobManager:
             persists_clip = self._on_completed and self._task["kind"] == "transcription"
             public_result = result
             if persists_clip and isinstance(result, dict):
-                public_result = {key: result[key] for key in ("title", "markdown", "IsDiarization") if key in result}
-            # Leave room for the envelope and state fields.
-            if len(encode_message(public_result)) > 850_000:
+                public_result = {key: result[key] for key in ("result", "title", "markdown", "IsDiarization") if key in result}
+            # Structured clips are size-checked against the merged result during persistence.
+            structured_clip = persists_clip and isinstance(public_result, dict) and "result" in public_result
+            if not structured_clip and len(encode_message(public_result)) > 850_000:
                 raise AppError("MESSAGE_TOO_LARGE", "Result exceeds the native message limit. Clip a shorter source.")
             with self._completion_lock:
                 if cancel.is_set():
@@ -81,7 +83,9 @@ class JobManager:
                 # concurrent cancel either wins before this point or observes
                 # the completed task after the cache commit.
                 if persists_clip:
-                    self._on_completed(identifier, self._task["source_url"], result)
+                    stored = self._on_completed(identifier, self._task["source_url"], result)
+                    if stored is not None:
+                        public_result = {"result": stored, "IsDiarization": result.get("IsDiarization") is True}
                 with self._lock:
                     self._task.update(state="COMPLETED", progress=1.0, message="Task completed.", result=public_result)
         except Exception as exc:
@@ -93,13 +97,17 @@ class JobManager:
                 if not cancelled and self._task["kind"] == "transcription":
                     self._task["failed_at_ms"] = time.time_ns() / 1_000_000
 
-    def status(self, identifier=None, *, include_result=True):
+    def status(self, identifier=None, *, include_result=True, structured=False):
         with self._lock:
             if identifier is not None and (not self._task or identifier != self._task["task_id"]):
                 raise AppError("TASK_NOT_FOUND", "This task is no longer available.")
             if self._task and not include_result:
                 return deepcopy(self._task | {"result": None})
-            return deepcopy(self._task)
+            task = deepcopy(self._task)
+            if not structured and task and task["kind"] == "transcription" and task["result"] and "result" in task["result"]:
+                result = task["result"]
+                result.update(markdown_fields(result.pop("result")))
+            return task
 
     def resolve_subtitle_alignment(self, identifier, use_whisper):
         with self._lock:
@@ -109,7 +117,7 @@ class JobManager:
                 self._waiting = None
                 state = "TRANSCRIBING" if use_whisper else "GENERATING_MARKDOWN"
                 self._task.update(state=state, message="Preparing to resume subtitle processing.")
-            return deepcopy(self._task)
+            return self.status()
 
     def cancel(self, identifier):
         with self._completion_lock, self._lock:
@@ -124,4 +132,4 @@ class JobManager:
                 finally:
                     error = AppError("CANCELLED", "Task cancelled.")
                     self._task.update(state="CANCELLED", message=error.message, error=error.to_dict())
-            return deepcopy(self._task)
+            return self.status()

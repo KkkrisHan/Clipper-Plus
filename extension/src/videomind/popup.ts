@@ -11,8 +11,7 @@ type CachedResponse = {
 type TaskStatus = { task: Task | null; matches_source?: boolean };
 type TranscriptionInput = {
 	url: string; metadata: Record<string, unknown>;
-	original_subtitles?: OriginalSubtitle[]; original_markdown_has_subtitles?: boolean;
-	original_markdown_subtitle_span?: [number, number];
+	original_subtitles?: OriginalSubtitle[];
 };
 
 const awaitingSubtitleDecision = 'WAITING_FOR_SUBTITLE_DECISION';
@@ -354,11 +353,25 @@ function readOriginalSubtitles(extracted: ContentResponse, transcriptHtml: Eleme
 }
 
 function transcriptionInput(candidate: TranscriptionInput, extracted: ContentResponse): TranscriptionInput {
+	let description = extracted.description || '';
+	if (isYouTubeVideo(candidate.url) || /(^|\.)bilibili\.com$/i.test(new URL(candidate.url).hostname)) {
+		// Defuddle's description variable is shortened, but its video HTML contains the full text.
+		const template = document.createElement('template');
+		template.innerHTML = extracted.content || '';
+		const paragraph = template.content.querySelector(
+			'iframe[src^="https://www.youtube.com/embed/"] + p, iframe[src^="https://player.bilibili.com/player.html"] + p',
+		);
+		if (paragraph) {
+			description = Array.from(paragraph.childNodes, node =>
+				node.nodeName === 'BR' ? '\n' : node.textContent).join('');
+		}
+	}
 	return { url: candidate.url, metadata: {
 		...candidate.metadata,
 		title: extracted.title || candidate.metadata.title,
 		author: extracted.author || '',
-		description: extracted.description || '',
+		published: extracted.published || '',
+		description,
 	} };
 }
 
@@ -368,21 +381,12 @@ function transcriptBlocks(extracted: ContentResponse, transcriptHtml: Element | 
 	return [transcriptHtml ? createMarkdownContent(transcriptHtml.outerHTML, url) : '', transcript].filter(Boolean);
 }
 
-function preserveClipping(markdown: string, transcripts: string[]): string {
-	const included = transcripts.find(transcript => markdown.includes(transcript));
-	return included ? markdown.replace(included, '').trimEnd() : markdown;
-}
+const quotePrefix = /^(?: {0,3}>[ \t]?)+/;
 
-function hasOriginalTranscript(markdown: string, transcripts: string[]): boolean {
-	const unquoted = markdown.replace(/^(?: {0,3}>[ \t]?)+(?:[ \t]*$)?/gm, '');
-	return transcripts.some(transcript => markdown.includes(transcript) || unquoted.includes(transcript));
-}
-
-function originalSubtitleSpan(body: string, fullNote: string, transcripts: string[]): [number, number] | undefined {
-	if (!fullNote.endsWith(body)) return;
+function originalSubtitleSpan(body: string, transcripts: string[]): [number, number] | undefined {
 	let offset = 0;
 	const lines = body.split('\n').map(line => {
-		const prefix = /^(?: {0,3}>[ \t]?)+/.exec(line)?.[0] ?? '';
+		const prefix = quotePrefix.exec(line)?.[0] ?? '';
 		const start = offset;
 		offset += line.length + 1;
 		return { text: line.slice(prefix.length), depth: prefix.replace(/[^>]/g, '').length, start, end: offset - 1 };
@@ -396,10 +400,42 @@ function originalSubtitleSpan(body: string, fullNote: string, transcripts: strin
 		if (matches.length !== 1) continue;
 		const start = matches[0].start;
 		const end = lines[lines.indexOf(matches[0]) + expected.length - 1].end;
-		// The engine slices Python strings by code point, while the DOM uses UTF-16 offsets.
-		const noteOffset = Array.from(fullNote.slice(0, fullNote.length - body.length + start)).length;
-		return [noteOffset, noteOffset + Array.from(body.slice(start, end)).length];
+		return [start, end];
 	}
+}
+
+function selectedOriginalTranscript(body: string): string | undefined {
+	const template = originalTemplateMarkdown ?? '';
+	const originalSpan = originalSubtitleSpan(template, originalTranscriptBlocks);
+	if (originalSpan && body !== template) {
+		const prefix = template.slice(0, originalSpan[0]);
+		const suffix = template.slice(originalSpan[1]);
+		if (body.length >= prefix.length + suffix.length && body.startsWith(prefix) && body.endsWith(suffix)) {
+			return body.slice(prefix.length, body.length - suffix.length);
+		}
+		const callout = prefix.trimEnd().split('\n').pop() ?? '';
+		const calloutQuote = quotePrefix.exec(callout)?.[0];
+		if (calloutQuote && /^\[![\w-]+\][+-]?(?:[ \t]+.*)?$/.test(callout.slice(calloutQuote.length))) {
+			const lines = body.split('\n');
+			const start = lines.indexOf(callout);
+			if (start >= 0 && start === lines.lastIndexOf(callout)) {
+				const depth = calloutQuote.replace(/[^>]/g, '').length;
+				const quoted: string[] = [];
+				for (const line of lines.slice(start + 1)) {
+					if ((quotePrefix.exec(line)?.[0].replace(/[^>]/g, '').length ?? 0) < depth) break;
+					quoted.push(line);
+				}
+				if (quoted.length) return quoted.join('\n');
+			}
+		}
+	}
+	const currentSpan = originalSubtitleSpan(body, originalTranscriptBlocks);
+	if (currentSpan) return body.slice(...currentSpan);
+	if (originalSpan) {
+		const heading = /^## Transcript[ \t]*$/m.exec(body);
+		if (heading) return body.slice(heading.index).split(/\n(?=#{1,2}[ \t])/, 1)[0];
+	}
+	return originalTranscriptBlocks[0];
 }
 
 async function runTranscription(input: TranscriptionInput, epoch: number, replaceVersion?: string): Promise<void> {
@@ -419,7 +455,7 @@ async function runTranscription(input: TranscriptionInput, epoch: number, replac
 	await poll(epoch, url, accepted.task_id);
 }
 
-async function startProcessing(useOriginal: boolean, epoch = generation, readOriginalNote?: () => Promise<string>): Promise<void> {
+async function startProcessing(useOriginal: boolean, epoch = generation): Promise<void> {
 	if (!pending || epoch !== generation || startingTranscription || applyingDiarizationChange ||
 		(task && (!terminal(task) || task.state === 'FAILED'))) return;
 	epoch = advanceGeneration();
@@ -430,22 +466,13 @@ async function startProcessing(useOriginal: boolean, epoch = generation, readOri
 	setStatus(text.queued);
 	updateControls();
 	try {
-		const body = markdownField().value;
 		const title = titleField().value;
-		const markdown = useOriginal && readOriginalNote ? await readOriginalNote() : body;
-		if (useOriginal && readOriginalNote && !await currentTabStillMatches(input.url, epoch)) return;
-		const subtitleSpan = useOriginal ? originalSubtitleSpan(body, markdown, originalTranscriptBlocks) : undefined;
-		const originalMarkdownHasSubtitles = useOriginal && (subtitleSpan !== undefined ||
-			hasOriginalTranscript(originalTemplateMarkdown ?? '', originalTranscriptBlocks));
+		const originalTranscript = useOriginal ? selectedOriginalTranscript(markdownField().value) : undefined;
 		await runTranscription({ url: input.url, metadata: {
 			...input.metadata,
 			...(useOriginal && title.trim() ? { title } : {}),
-			markdown: useOriginal ? markdown : preserveClipping(markdown, originalTranscriptBlocks),
-		}, ...(useOriginal ? {
-			original_subtitles: input.original_subtitles,
-			original_markdown_has_subtitles: originalMarkdownHasSubtitles,
-			original_markdown_subtitle_span: subtitleSpan,
-		} : {}) }, epoch);
+			...(originalTranscript ? { original_transcript: originalTranscript } : {}),
+		}, ...(useOriginal ? { original_subtitles: input.original_subtitles } : {}) }, epoch);
 	} catch (error) {
 		if (await currentTabStillMatches(input.url, epoch)) {
 			setError(error);
@@ -569,7 +596,7 @@ async function poll(epoch: number, url: string, taskId: string, retrying = false
 	}
 }
 
-function attachVideoControls(readOriginalNote?: () => Promise<string>): void {
+function attachVideoControls(): void {
 	if (controlsAttached) return;
 	controlsAttached = true;
 	const content = markdownField();
@@ -585,7 +612,7 @@ function attachVideoControls(readOriginalNote?: () => Promise<string>): void {
 			return;
 		}
 		if (pending?.original_subtitles?.length) {
-			void startProcessing(true, generation, readOriginalNote);
+			void startProcessing(true, generation);
 			return;
 		}
 		element('confirmation').hidden = true;
@@ -637,8 +664,7 @@ async function applyConfiguredLanguage(): Promise<void> {
 
 /** The upstream popup owns extraction and rendering; only video pages use the engine cache. */
 export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined,
-	getOriginalContent: () => Promise<ContentResponse | null>, onVideoReady: () => void = () => {},
-	readOriginalNote?: () => Promise<string>): Promise<void> {
+	getOriginalContent: () => Promise<ContentResponse | null>, onVideoReady: () => void = () => {}): Promise<void> {
 	const epoch = nextGeneration();
 	popupOpenedAt = performance.now();
 	clearError();
@@ -657,26 +683,23 @@ export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined
 		if (await currentTabStillMatches(pageUrl, epoch)) await applyConfiguredLanguage();
 	}).catch(() => undefined);
 	showControls();
-	attachVideoControls(readOriginalNote);
-	const originalClipping = originalPopupReady.then(success => success ? markdownField().value : null);
+	attachVideoControls();
 	loadReprocessInput = async () => {
-		const clipping = await originalClipping;
+		const ready = await originalPopupReady;
 		const extracted = await getOriginalContent().catch(() => null);
-		if (clipping === null || !extracted) {
+		if (!ready || !extracted) {
 			throw new NativeError('VIDEO_REPROCESS_SOURCE_UNAVAILABLE', 'Could not read the original clipping.');
 		}
-		const input = transcriptionInput(candidate, extracted);
-		input.metadata.markdown = preserveClipping(clipping, transcriptBlocks(extracted, defuddleTranscript(extracted.content), candidate.url));
-		return input;
+		return transcriptionInput(candidate, extracted);
 	};
 
 	const prepareInput = async (operation: number) => {
 		if (pending) return true;
 		const extracted = await getOriginalContent().catch(() => null);
-		const clipping = await originalClipping;
+		const ready = await originalPopupReady;
 		measure('original_extraction', detectionStarted);
 		measure('T2_original_extraction_completed', popupOpenedAt);
-		if (clipping === null || !extracted || !await currentTabStillMatches(pageUrl, operation)) return false;
+		if (!ready || !extracted || !await currentTabStillMatches(pageUrl, operation)) return false;
 		const readyStarted = performance.now();
 		const input = transcriptionInput(candidate, extracted);
 		const transcriptHtml = defuddleTranscript(extracted.content);

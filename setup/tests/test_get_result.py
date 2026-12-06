@@ -1,8 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from videomind.clip_text import render_clip_text
-from videomind.get_result import _speaker_groups, alignment, get_result
+from videomind.get_result import _assemble_segments, _speaker_groups, alignment, get_result
 from videomind.transcript_segmentation import segment_transcript
 
 
@@ -13,7 +12,7 @@ def segments_for(*items):
     transcript = [{"start": start, "end": end, "text": text} for start, end, text, _ in items]
     turns = [{"start": start, "end": end, "speaker": speaker}
              for start, end, _, speaker in items if speaker is not None]
-    return get_result(URL, {}, {}, transcript, turns)["segments"]
+    return _assemble_segments(transcript, turns)
 
 
 def segment(start, end, text, speaker="unknown"):
@@ -47,9 +46,8 @@ class AlignmentTests(unittest.TestCase):
         self.assertEqual(groups[1]["time"], {"start": 1, "end": 5})
         self.assertEqual(groups[4]["time"], {"start": 9, "end": 12})
 
-        result = get_result(URL, {}, {}, transcript, turns)
-        self.assertEqual(result["segments"][1], segment(1, 14, "Inside across turns.", "speaker1"))
-        markdown = render_clip_text(result)["markdown"]
+        self.assertEqual(_assemble_segments(transcript, turns)[1], segment(1, 14, "Inside across turns.", "speaker1"))
+        markdown = get_result(URL, {}, {}, transcript, turns)["content"]
         self.assertEqual(markdown.split("## Transcript\n", 1)[1],
                          "\n[00:00:00] [unknown] Before first.\n"
                          "\n[00:00:01] [Speaker1] Inside across turns.\n"
@@ -210,13 +208,13 @@ class UnknownPostProcessingTests(unittest.TestCase):
         transcript = [{"start": 0.1, "end": 0.8, "text": "I love crochet.", "words": words}]
         turns = [{"start": 0.2, "end": 0.8, "speaker": "Alice"}]
         self.assertEqual(
-            get_result(URL, {}, {}, transcript, turns)["segments"],
+            _assemble_segments(transcript, turns),
             [segment(0.1, 0.8, "I love crochet.", "speaker1")],
         )
 
     def test_without_diarization_keeps_the_original_segments(self):
         transcript = [{"start": 0, "end": 1, "text": "I"}, {"start": 3, "end": 4, "text": "Yes."}]
         self.assertEqual(
-            get_result(URL, {}, {}, transcript)["segments"],
+            _assemble_segments(transcript),
             segment_transcript(transcript),
         )

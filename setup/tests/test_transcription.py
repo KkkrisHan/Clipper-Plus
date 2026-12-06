@@ -17,7 +17,6 @@ from unittest.mock import Mock, patch
 
 from videomind.errors import AppError
 from videomind import downloader, errors, get_result, transcription, workflow
-from videomind.clip_text import render_clip_text
 
 
 def write_pcm(path):
@@ -82,24 +81,67 @@ class UrlTests(unittest.TestCase):
 
 class MarkdownTests(unittest.TestCase):
     def test_merge_preserves_nonempty_upstream_metadata(self):
-        result = get_result._merge_metadata({"title": "Upstream", "author": "", "description": None},
-                                        {"title": "Downloader", "author": "Channel", "description": "Video description"}, "https://example.com/v")
-        self.assertEqual(result["title"], "Upstream")
-        self.assertEqual(result["author"], "Channel")
-        self.assertEqual(result["description"], "Video description")
+        result = get_result.get_result("https://example.com/v", {"title": "Upstream", "author": "", "description": None},
+                                       {"title": "Downloader", "author": "Channel", "description": "Video description"}, [])
+        self.assertEqual(result["properties"]["title"], "Upstream")
+        self.assertEqual(result["properties"]["author"], "[[Channel]]")
+        self.assertEqual(result["properties"]["description"], "Video description")
 
-    def test_formatter_handles_yaml_characters_and_timestamps(self):
-        result = get_result.get_result("https://example.com/v",
-            {"title": "A: \"quoted\"\nTitle", "author": "A\nB", "markdown": "Upstream content"}, {},
-            [{"start": 0, "text": "Unlabelled"}, {"start": 3661.9, "text": "Source words", "speaker": "Alice"}])
-        markdown = render_clip_text(result)["markdown"]
-        self.assertIn('title: "A: \\"quoted\\" Title"', markdown)
+    def test_result_keeps_special_characters_in_properties_and_timestamps_in_content(self):
+        url = "https://example.com/v"
+        title = 'A: "quoted"\nTitle'
+        description = ('引号: "quoted" 🎬\r\n二行 & < >\n' * 50) + "Last line.\n"
+        result = get_result.get_result(url, {
+            "title": title, "author": "José, 李明", "description": description,
+            "published": "2026-07-03T15:04:05Z, 2026-07-04", "markdown": "Upstream content",
+        }, {"duration": 4000}, [
+            {"start": 0, "text": "Unlabelled"}, {"start": 3661.9, "text": "Source words", "speaker": "Alice"},
+        ])
+        self.assertEqual(list(result), ["properties", "content"])
+        self.assertEqual(list(result["properties"]), ["title", "source", "author", "published", "created", "description", "tags"])
+        self.assertEqual(result["properties"], {
+            "title": title, "source": url, "author": "[[José]],[[李明]]", "published": "2026-07-03",
+            "created": get_result.date.today().isoformat(), "description": description, "tags": "clippings",
+        })
+        self.assertTrue(all(isinstance(value, str) for value in [result["content"], *result["properties"].values()]))
+        markdown = result["content"]
+        self.assertTrue(markdown.startswith("## Transcript\n"))
         self.assertIn("[01:01:01] Source words", markdown)
         self.assertNotIn("Alice:", markdown)
         self.assertIn("[00:00:00] Unlabelled", markdown)
         self.assertNotIn("Speaker 1", markdown)
-        self.assertIn("Upstream content", markdown)
-        self.assertIn('author: "A\\nB"', markdown)
+        for metadata in (title, url, description, "Upstream content"):
+            self.assertNotIn(metadata, markdown)
+
+    def test_missing_metadata_and_naturally_repeated_values(self):
+        url = "https://example.com/v"
+        speech = {"start": 1, "end": 2, "text": f"Video title, description and {url}."}
+        result = get_result.get_result(url, {}, {}, [speech])
+        self.assertEqual({key: result["properties"][key] for key in ("title", "author", "published", "description")},
+                         dict.fromkeys(("title", "author", "published", "description"), ""))
+        repeat = get_result.get_result(url, {"title": "Video title", "description": "description"}, {}, [speech])
+        self.assertEqual(repeat["content"], result["content"])
+        self.assertIn(speech["text"], result["content"])
+
+    def test_downloader_description_wins_over_a_page_excerpt(self):
+        complete = "Long description:\r\n" + "abc" * 283
+        excerpt = complete[:200].replace("\r\n", "\n")
+        for shortened in (excerpt, excerpt + "...", excerpt + " …"):
+            result = get_result.get_result("https://example.com/v", {"description": shortened},
+                                           {"source": "Youtube", "description": complete}, [])
+            self.assertEqual(result["properties"]["description"], complete)
+        result = get_result.get_result("https://example.com/v", {"description": "Another source description."},
+                                       {"description": complete}, [])
+        self.assertEqual(result["properties"]["description"], "Another source description.")
+        complete = "First line.\nSecond line.\nA full third paragraph."
+        result = get_result.get_result("https://example.com/v", {"description": "First line. Second line…"},
+                                       {"description": complete}, [])
+        self.assertEqual(result["properties"]["description"], complete)
+
+    def test_invalid_page_date_uses_valid_downloader_date(self):
+        result = get_result.get_result("https://example.com/v", {"published": "09 November 2013"},
+                                       {"published": "2013-11-09"}, [])
+        self.assertEqual(result["properties"]["published"], "2013-11-09")
 
 
 class DiagnosticTests(unittest.TestCase):
@@ -167,7 +209,7 @@ class PipelineTests(unittest.TestCase):
         which.assert_not_called()
         self.assertIs(assemble.call_args.kwargs["original_subtitles"], True)
         self.assertIs(assemble.call_args.args[3], original)
-        self.assertEqual(result["markdown"].split("## Transcript\n", 1)[1],
+        self.assertEqual(result["result"]["content"].split("## Transcript\n", 1)[1],
                          "\n[00:00:01] Original caption.\n\nUntimed caption.\n")
         self.assertIs(result["IsDiarization"], False)
         self.assertEqual([call.args[0] for call in progress.call_args_list], ["GENERATING_MARKDOWN"])
@@ -185,7 +227,7 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(child.call_args.args[1], ("audio.webm",))
         self.assertEqual([call.args[0] for call in progress.call_args_list], ["DOWNLOADING", "DIARIZING", "GENERATING_MARKDOWN"])
         self.assertIs(assemble.call_args.args[3], original)
-        self.assertIn("[Speaker1] Original caption.", result["markdown"])
+        self.assertIn("[Speaker1] Original caption.", result["result"]["content"])
         self.assertTrue(result["IsDiarization"])
 
     def test_pipeline_cleans_audio_and_produces_metadata_and_progress(self):
@@ -205,16 +247,18 @@ class PipelineTests(unittest.TestCase):
             return run(target, arguments, *rest, **kwargs)
         with tempfile.TemporaryDirectory() as root, patch.object(workflow, "_run_child", side_effect=recording_run), \
                 patch.object(workflow, "get_result", wraps=get_result.get_result) as assemble:
-            result = workflow.process_video("https://example.com/v", {"title": "Upstream title", "markdown": "Original page description"}, {}, progress, threading.Event(), root, service_config=service_config)
+            result = workflow.process_video("https://example.com/v", {"title": "Upstream title", "description": "Original page description"}, {}, progress, threading.Event(), root, service_config=service_config)
             self.assertEqual(list(Path(root).iterdir()), [])
         self.assertEqual(calls[0][0], downloader._download_worker)
         self.assertEqual(calls[0][1][2], service_config)
         self.assertEqual(calls[1][1][0], str(Path(calls[0][1][1]) / "audio.webm"))
         self.assertEqual([target for target, _ in calls], [downloader._download_worker, transcription._whisper_worker])
-        self.assertEqual(result["title"], "Upstream title")
-        self.assertIn("[00:00:05] Transcribed sentence.", result["markdown"])
-        self.assertIn("Original page description", result["markdown"])
-        self.assertNotIn("metadata", result)
+        clip = result["result"]
+        self.assertEqual(clip["properties"]["title"], "Upstream title")
+        self.assertIn("[00:00:05] Transcribed sentence.", clip["content"])
+        self.assertEqual(clip["properties"]["description"], "Original page description")
+        self.assertNotIn("Original page description", clip["content"])
+        self.assertNotIn("metadata", clip)
         self.assertIs(result["IsDiarization"], False)
         self.assertIs(assemble.call_args.kwargs["original_subtitles"], False)
         self.assertEqual(progress.call_args.args[0], "GENERATING_MARKDOWN")
@@ -233,10 +277,10 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual([call.args[0] for call in child.call_args_list],
                          [downloader._download_worker, transcription._whisper_worker, workflow._diarize_worker])
         self.assertEqual(child.call_args.args[1], ("audio.webm",))
-        self.assertEqual(result["markdown"].split("## Transcript\n", 1)[1],
+        self.assertEqual(result["result"]["content"].split("## Transcript\n", 1)[1],
                          "\n[00:00:00] [Speaker1&Speaker2] Overlap.\n")
         self.assertIs(result["IsDiarization"], True)
-        self.assertNotIn("segments", result)
+        self.assertNotIn("segments", result["result"])
 
     def test_unordered_whisper_words_keep_natural_word_timed_splits(self):
         transcribed = [{"start": 0, "end": 20, "text": "First. Second one.", "words": [
@@ -252,7 +296,7 @@ class PipelineTests(unittest.TestCase):
                     result = workflow.process_video("https://example.com/v", {}, {}, Mock(), threading.Event(), root,
                                                     is_diarization=diarize)
                 speaker = "[Speaker1] " if diarize else ""
-                self.assertEqual(result["markdown"].split("## Transcript\n", 1)[1],
+                self.assertEqual(result["result"]["content"].split("## Transcript\n", 1)[1],
                                  f"\n[00:00:12] {speaker}First.\n\n[00:00:02] {speaker}Second one.\n")
 
     def test_diarization_worker_uses_public_interface_and_surfaces_safe_error(self):
@@ -295,7 +339,7 @@ class PipelineTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as root, patch.object(workflow, "_run_child", side_effect=run):
             result = workflow.process_video("https://example.com/v", {}, {}, Mock(), threading.Event(), root)
-            self.assertIn("[00:00:00] Complete.", result["markdown"])
+            self.assertIn("[00:00:00] Complete.", result["result"]["content"])
             self.assertEqual(list(Path(root).iterdir()), [])
 
     def test_cancelled_task_never_starts_download(self):
@@ -403,8 +447,9 @@ class PipelineTests(unittest.TestCase):
         result = get_result.get_result("https://example.com/v",
             {"title": "中文 日本語 🌏", "description": "引号 ' 和符号 & < >"}, {},
             [{"start": 1, "end": 2, "text": "你好 / Hello / こんにちは 🎬"}])
-        markdown = render_clip_text(result)["markdown"]
-        self.assertIn("中文 日本語 🌏", markdown)
+        markdown = result["content"]
+        self.assertEqual(result["properties"]["title"], "中文 日本語 🌏")
+        self.assertEqual(result["properties"]["description"], "引号 ' 和符号 & < >")
         self.assertIn("你好 / Hello / こんにちは 🎬", markdown)
         self.assertIn("[00:00:01]", markdown)
 

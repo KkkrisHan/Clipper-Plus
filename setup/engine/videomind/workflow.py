@@ -11,7 +11,7 @@ import tempfile
 import threading
 import time
 
-from .clip_text import render_clip_text
+from .clip_text import TRANSCRIPT_HEADING
 from .diarization import diarize
 from .downloader import _download_worker, _validate_url
 from .errors import AppError, _diagnostic_log, _log_exception, _safe_diagnostic, _safe_error
@@ -283,22 +283,17 @@ def process_video_steps(url: str, page_metadata: dict, whisper_config: dict,
                     have_transcribed = True
                 else:
                     diarize_result = None
-            on_progress("GENERATING_MARKDOWN", 0.95, "Preparing the original Markdown.")
+            on_progress("GENERATING_MARKDOWN", 0.95, "Preparing the transcript.")
+            markers = []
             result = get_result(url, page_metadata, video_metadata, transcribe_result, diarize_result,
-                                original_subtitles=not have_transcribed)
-            if not result["segments"]:
+                                original_subtitles=not have_transcribed,
+                                original_markdown_has_subtitles=original_markdown_has_subtitles,
+                                original_markdown_subtitle_span=original_markdown_subtitle_span,
+                                on_speaker_markers=markers.append)
+            if result["content"] == TRANSCRIPT_HEADING:
                 raise AppError("NO_SPEECH_DETECTED", "No speech was detected in this video.")
-            original_markdown = page_metadata.get("markdown") if original_subtitles is not None else None
-            if isinstance(original_markdown, str) and not original_markdown.strip():
-                original_markdown = None
-            keep_subtitles = not have_transcribed and diarize_result is None and original_markdown_has_subtitles
-            if (diarize_result is not None and isinstance(original_markdown, str)
-                    and original_markdown_subtitle_span is not None):
-                start, end = original_markdown_subtitle_span
-                original_markdown = original_markdown[:start] + original_markdown[end:]
-            rendered = render_clip_text(result, original_markdown=original_markdown,
-                                        preserve_original_markdown=keep_subtitles)
-            return {**rendered, "IsDiarization": bool(rendered.get("speaker_markers"))}
+            return {"result": result, "IsDiarization": bool(markers),
+                    **({"speaker_markers": markers[0]} if markers else {})}
         except _WorkerCleanupError:
             directory = None
             raise

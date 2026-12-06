@@ -1,23 +1,53 @@
-"""Assemble metadata and timed transcript segments for a completed video."""
+"""Assemble the properties and transcript of a completed video."""
 
+from datetime import date, datetime
 from itertools import groupby, pairwise
 from operator import itemgetter
+import re
 import sys
 from unicodedata import category
 
-from .clip_text import _timestamp
+from .clip_text import TRANSCRIPT_HEADING, _timestamp, render_transcript
 from .transcript_segmentation import _join_text, _LATIN_TOKEN, segment_transcript
 
+PROPERTY_KEYS = ("title", "source", "author", "published", "created", "description", "tags")
+_FRONTMATTER = re.compile(r"\A\ufeff?---[ \t]*\r?\n.*?^(?:---|\.\.\.)[ \t]*(?:\r?\n|\Z)", re.MULTILINE | re.DOTALL)
+_TRANSCRIPT_SECTION = re.compile(r"^ {0,3}##[ \t]+Transcript[ \t]*\r?\n(.*?)(?=^ {0,3}#{1,2}[ \t]+|\Z)",
+                                 re.MULTILINE | re.DOTALL)
 
-def _merge_metadata(page_metadata, video_metadata, url):
-    result = dict(video_metadata)
-    # Upstream extraction/template data remains authoritative when nonempty.
-    for key, value in page_metadata.items():
-        if isinstance(key, str) and value is not None and value != "":
-            result[key] = value
-    result["url"] = url
-    result.setdefault("title", "Untitled video")
-    return result
+
+def _published(*values):
+    for value in values:
+        if isinstance(value, str) and value.strip():
+            try:
+                return datetime.fromisoformat(value.split(",", 1)[0].strip()).date().isoformat()
+            except ValueError:
+                continue
+    return ""
+
+
+def _properties(url, page_metadata, video_metadata):
+    metadata = {key: value for source in (video_metadata, page_metadata) for key, value in source.items()
+                if isinstance(value, str) and value}
+    description = metadata.get("description", "")
+    downloaded = video_metadata.get("description")
+    if isinstance(downloaded, str):
+        page_text = " ".join(description.split())
+        downloaded_text = " ".join(downloaded.split())
+        prefix = page_text.removesuffix("…").removesuffix("...").rstrip()
+        if downloaded_text != page_text and len(downloaded_text) > len(prefix) and downloaded_text.startswith(prefix):
+            description = downloaded
+    authors = (author.strip() for author in metadata.get("author", "").split(", "))
+    return {
+        "title": metadata.get("title", ""),
+        "source": url,
+        "author": ",".join(author if author.startswith("[[") and author.endswith("]]") else f"[[{author}]]"
+                           for author in authors if author),
+        "published": _published(page_metadata.get("published"), video_metadata.get("published")),
+        "created": date.today().isoformat(),
+        "description": description,
+        "tags": "clippings",
+    }
 
 
 def _require_list(value, location):
@@ -248,9 +278,7 @@ def _is_single_word(text):
                     for char in text[:token.start()] + text[token.end():]))
 
 
-def get_result(url, page_metadata, video_metadata, transcribe_result, diarization_result=None, *,
-               original_subtitles=False) -> dict:
-    metadata = _merge_metadata(page_metadata, video_metadata, url)
+def _assemble_segments(transcribe_result, diarization_result=None, *, original_subtitles=False):
     _require_list(transcribe_result, "transcribe_result")
     segments = []
     if transcribe_result:
@@ -287,4 +315,39 @@ def get_result(url, page_metadata, video_metadata, transcribe_result, diarizatio
         for index, turn in enumerate(diarization_result):
             if isinstance(turn, dict):
                 _read_interval(turn, f"diarization_result[{index}]", required=False)
-    return {"title": str(metadata["title"]), "metadata": metadata, "segments": segments}
+    return segments
+
+
+def _original_transcript(metadata, has_subtitles, subtitle_span):
+    note = metadata.get("markdown")
+    if isinstance(note, str):
+        if subtitle_span is not None:
+            start, end = subtitle_span
+            text = note[start:end]
+            if text.strip():
+                return text
+        if has_subtitles:
+            frontmatter = _FRONTMATTER.match(note)
+            sections = _TRANSCRIPT_SECTION.findall(note, frontmatter.end() if frontmatter else 0)
+            if len(sections) == 1 and sections[0].strip():
+                return TRANSCRIPT_HEADING + sections[0]
+    return metadata.get("original_transcript")
+
+
+def get_result(url, page_metadata, video_metadata, transcribe_result, diarization_result=None, *,
+               original_subtitles=False, original_markdown_has_subtitles=False,
+               original_markdown_subtitle_span=None, on_speaker_markers=None) -> dict:
+    segments = _assemble_segments(transcribe_result, diarization_result, original_subtitles=original_subtitles)
+    content, markers = render_transcript(segments)
+    if segments and original_subtitles and diarization_result is None:
+        original = _original_transcript(page_metadata, original_markdown_has_subtitles, original_markdown_subtitle_span)
+        if isinstance(original, str) and original.strip():
+            first_line, _, body = original.partition("\n")
+            if first_line.rstrip("\r") == TRANSCRIPT_HEADING.rstrip("\n"):
+                if body.strip():
+                    content = original
+            else:
+                content = TRANSCRIPT_HEADING + "\n" + original
+    if markers is not None and on_speaker_markers is not None:
+        on_speaker_markers(markers)
+    return {"properties": _properties(str(url), page_metadata, video_metadata), "content": content}

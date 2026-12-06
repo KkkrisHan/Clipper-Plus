@@ -182,39 +182,52 @@ class ApplicationTests(unittest.TestCase):
             config = configuration(root)
             app = Application(config, cache_store=CompletedMarkdownStore(Path(root) / "completed_markdown.json"))
             url = "https://example.com/v"
-            original = (f'---\nsource: "{url}"\ntags:\n  - "edited"\n"review status": "Edited status"\n---\n'
-                        "# Edited title\n\nEditor's note\n\n## Transcript\n\n### Unique chapter\n\n"
-                        "**0:01** · Edited caption.\n\nEdited ending\n")
-            payload = {"url": url, "metadata": {"title": "Edited title", "markdown": original},
-                       "original_markdown_has_subtitles": True,
-                       "original_subtitles": [{"text": "Original caption.", "start": 1.5, "end": 2.7}]}
-            response = app.handle({"id": "start", "type": "START_SUBTITLE_PROCESSING", "payload": payload})
-            self.assertEqual(response["status"], "accepted", response)
-            task = wait_terminal(app.jobs, response["data"]["task_id"])
-            self.assertEqual(task["state"], "COMPLETED", task)
-            self.assertEqual(task["result"]["title"], "Edited title")
-            self.assertEqual(task["result"]["markdown"], original)
-            self.assertIs(task["result"]["IsDiarization"], False)
-            cached = app.handle({"id": "cache", "type": "GET_CACHED_MARKDOWN", "payload": {"url": url}})
-            self.assertEqual(cached["data"]["entry"]["markdown"], task["result"]["markdown"])
-            self.assertIs(cached["data"]["entry"]["IsDiarization"], False)
+            transcript = "## Transcript\n\n### Unique chapter\n\n**0:01** · Edited caption.\n\nEdited ending\n\n"
+            original = (f'---\nsource: "{url}"\ntags:\n  - "edited"\n"review status": "Edited status"\n'
+                        "description: |-\n  ## Transcript\n  A heading inside frontmatter.\n---\n"
+                        f"# Edited title\n\nEditor's note\n\n{transcript}## Source details\n\n{url}")
+            for metadata in ({"original_transcript": transcript}, {
+                "markdown": original, "original_transcript": "**0:01** · Original caption.\n",
+            }):
+                with self.subTest(legacy="markdown" in metadata):
+                    payload = {"url": url, "metadata": {"title": "Edited title", **metadata},
+                               "original_markdown_has_subtitles": "markdown" in metadata,
+                               "original_subtitles": [{"text": "Original caption.", "start": 1.5, "end": 2.7}]}
+                    response = app.handle({"id": "start", "type": "START_SUBTITLE_PROCESSING", "payload": payload})
+                    self.assertEqual(response["status"], "accepted", response)
+                    task = wait_terminal(app.jobs, response["data"]["task_id"])
+                    self.assertEqual(task["state"], "COMPLETED", task)
+                    self.assertEqual(task["result"]["title"], "Edited title")
+                    self.assertEqual(task["result"]["markdown"], transcript)
+                    self.assertIs(task["result"]["IsDiarization"], False)
+                    cached = app.handle({"id": "cache", "type": "GET_CACHED_MARKDOWN", "payload": {"url": url, "structured": True}})
+                    persisted = cached["data"]["entry"]["result"]
+                    self.assertEqual(persisted["content"], transcript)
+                    self.assertNotIn("markdown", cached["data"]["entry"])
+                    self.assertIs(cached["data"]["entry"]["IsDiarization"], False)
+                    status = app.handle({"id": "status", "type": "GET_TASK_STATUS", "payload": {
+                        "task_id": task["task_id"], "structured": True,
+                    }})
+                    self.assertEqual(status["data"]["task"]["result"], {"result": persisted, "IsDiarization": False})
             child.assert_not_called()
 
     def test_original_subtitles_fill_a_page_without_transcript(self):
         with tempfile.TemporaryDirectory() as root, patch("videomind.workflow._run_child") as child:
             app = Application(configuration(root), cache_store=CompletedMarkdownStore(Path(root) / "completed_markdown.json"))
-            for flag in ({}, {"original_markdown_has_subtitles": False}):
+            for flag in ({}, {"original_markdown_has_subtitles": False}, {"original_markdown_has_subtitles": True}):
                 with self.subTest(flag=flag):
                     url = "https://example.com/v"
-                    page = (f'---\nsource: "{url}"\ntags:\n  - "edited"\n"review status": "Edited status"\n---\n'
+                    page = (f'---\nsource: "{url}"\ndescription: |-\n  ## Transcript\n  Description only.\n---\n'
                             "# Video title\n\nPage description without transcript.")
+                    if not flag.get("original_markdown_has_subtitles"):
+                        page += "\n\n## Transcript\n\nA template heading with sample text."
                     payload = {"url": url, "metadata": {"title": "Video title", "markdown": page},
                                "original_subtitles": [{"text": "Native WebVTT cue.", "start": 1.5, "end": 2.7}], **flag}
                     response = app.handle({"id": "start", "type": "START_SUBTITLE_PROCESSING", "payload": payload})
                     self.assertEqual(response["status"], "accepted", response)
                     task = wait_terminal(app.jobs, response["data"]["task_id"])
                     self.assertEqual(task["state"], "COMPLETED", task)
-                    self.assertEqual(task["result"]["markdown"], page + "\n\n## Transcript\n\n[00:00:01] Native WebVTT cue.\n")
+                    self.assertEqual(task["result"]["markdown"], "## Transcript\n\n[00:00:01] Native WebVTT cue.\n")
                     self.assertIs(task["result"]["IsDiarization"], False)
                     self.assertEqual(app.cache_store.get_markdown(url)["markdown"], task["result"]["markdown"])
             child.assert_not_called()
