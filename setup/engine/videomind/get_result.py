@@ -73,15 +73,15 @@ def check_subtitle_alignment(transcribe_result, diarize_result):
     return True
 
 
-def _text_units(transcribe_result, *, allow_single_caption_boundary=False, require_words=False):
+def _text_units(transcribe_result, *, allow_single_caption_boundary=False, require_words=False,
+                original_subtitles=False):
     """Yield original text units and the source index for atomic subtitles."""
     _require_list(transcribe_result, "transcribe_result")
-    previous_start = 0
     for index, segment in enumerate(transcribe_result):
         location = f"transcribe_result[{index}]"
         if not isinstance(segment, dict) or not isinstance(segment.get("text"), str):
             raise ValueError(f"{location}.text must be a string")
-        words = segment.get("words")
+        words = None if original_subtitles else segment.get("words")
         if words is not None and not isinstance(words, list):
             raise ValueError(f"{location}.words must be a list or None")
         text = "".join(segment["text"].split())
@@ -97,13 +97,8 @@ def _text_units(transcribe_result, *, allow_single_caption_boundary=False, requi
         for word_index, unit in enumerate(words or (segment,)):
             unit_location = f"{location}.words[{word_index}]" if words else location
             start, end = _read_interval(unit, unit_location, required=require_both)
-            effective_start = start if start is not None else end
-            if effective_start is None:
+            if start is None and end is None:
                 raise ValueError(f"{unit_location} must provide a start or end timestamp")
-            if effective_start < previous_start:
-                field = "start" if start is not None else "end"
-                raise ValueError(f"{unit_location}.{field} must be in nondecreasing order")
-            previous_start = effective_start
             if words:
                 if not isinstance(unit.get("text"), str):
                     raise ValueError(f"{unit_location}.text must be a string")
@@ -166,72 +161,39 @@ def _speaker_groups(diarization_result):
     return groups
 
 
-def _assignment(unit, subtitle_index, candidates):
-    if not candidates:
-        return ["unknown"], unit["start"], unit["end"]
-
-    speakers = candidates[0]["speaker"]
-    if subtitle_index is not None:
-        if any(group["speaker"] != speakers for group in candidates):
-            raise ValueError(
-                f"transcribe_result[{subtitle_index}] subtitle "
-                f"[{unit['start']}, {unit['end']}) spans multiple speaker combinations"
-            )
-    else:
-        overlaps = [group for group in candidates if len(group["speaker"]) > 1]
-        if overlaps:
-            candidates = overlaps
-            speakers = _numbered_speakers({speaker for group in overlaps for speaker in group["speaker"]})
-        else:
-            first_real = next((group for group in candidates if group["speaker"] != ["unknown"]), None)
-            if first_real is not None:
-                candidates = [first_real]
-                speakers = first_real["speaker"]
-    return speakers, candidates[0]["time"]["start"], candidates[-1]["time"]["end"]
-
-
-def alignment(transcribe_result, diarization_result):
-    _require_list(transcribe_result, "transcribe_result")
+def alignment(transcribe_result, diarization_result, *, original_subtitles=False):
+    """Assign each unit to the normalized speaker group containing its start."""
     _require_list(diarization_result, "diarization_result")
     groups = _speaker_groups(diarization_result)
-    units = list(_text_units(transcribe_result))
-    if not units:
-        return []
+    units = list(_text_units(transcribe_result, original_subtitles=original_subtitles))
+    starts = [unit["start"] for unit, _ in units]
+    order = range(len(units))
+    if any(left > right for left, right in pairwise(starts)):
+        order = sorted(order, key=starts.__getitem__)
 
-    text_start = units[0][0]["start"]
-    text_end = max(unit["end"] for unit, _ in units)
-    if groups:
-        first_start, last_end = groups[0]["time"]["start"], groups[-1]["time"]["end"]
-        if text_start < first_start:
-            groups.insert(0, _query_group(text_start, first_start, ["unknown"]))
-        if text_end > last_end:
-            groups.append(_query_group(last_end, text_end, ["unknown"]))
-    elif text_start < text_end:
-        groups.append(_query_group(text_start, text_end, ["unknown"]))
-
-    aligned = []
+    # Store assignments by source index so the text order survives a time-ordered scan.
+    assignments = [None] * len(units)
     j = 0
-    for unit, subtitle_index in units:
-        start, end = unit["start"], unit["end"]
+    for index in order:
+        start = starts[index]
         while j < len(groups) and groups[j]["time"]["end"] <= start:
             j += 1
-        candidates = []
-        p = j
-        while p < len(groups) and groups[p]["time"]["start"] < end:
-            group = groups[p]
-            if max(start, group["time"]["start"]) < min(end, group["time"]["end"]):
-                candidates.append(group)
-            p += 1
+        if j < len(groups) and groups[j]["time"]["start"] <= start:
+            assignments[index] = groups[j]
 
-        speakers, assigned_start, assigned_end = _assignment(unit, subtitle_index, candidates)
+    aligned = []
+    for (unit, subtitle_index), group in zip(units, assignments):
+        speakers = group["speaker"] if group is not None else ["unknown"]
+        time = group["time"] if group is not None else unit
+        start, end = time["start"], time["end"]
         if (subtitle_index is None and aligned and "words" in aligned[-1]
                 and aligned[-1]["speaker"] == speakers):
             previous = aligned[-1]
             previous["words"].append(unit)
-            previous["time"]["start"] = min(previous["time"]["start"], assigned_start)
-            previous["time"]["end"] = max(previous["time"]["end"], assigned_end)
+            previous["time"]["start"] = min(previous["time"]["start"], start)
+            previous["time"]["end"] = max(previous["time"]["end"], end)
         else:
-            item = {"speaker": speakers.copy(), "time": {"start": assigned_start, "end": assigned_end}}
+            item = {"speaker": speakers.copy(), "time": {"start": start, "end": end}}
             if subtitle_index is None:
                 item["words"] = [unit]
             else:
@@ -302,7 +264,7 @@ def get_result(url, page_metadata, video_metadata, transcribe_result, diarizatio
             for segment in segments:
                 segment.pop("speaker", None)
         else:
-            for group in alignment(transcribe_result, diarization_result):
+            for group in alignment(transcribe_result, diarization_result, original_subtitles=original_subtitles):
                 if "subtitle" in group:
                     subtitle = group["subtitle"]
                     group_segments = [{key: subtitle[key] for key in ("start", "end", "text")}]

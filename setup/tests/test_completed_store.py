@@ -255,8 +255,8 @@ class CompletedMarkdownStoreTests(unittest.TestCase):
         edited = entry["markdown"].replace("My clipping.", "My edited clipping.") + "\nMy note.————Speaker2"
         call("UPDATE_CACHED_MARKDOWN", markdown=edited, cache_version=version)
         converted = call("REMOVE_CACHED_SPEAKERS", cache_version=version)["data"]["entry"]
-        expected = edited.replace("————Speaker1&Speaker2————Speaker1&Speaker2\n", "————Speaker1&Speaker2\n")
-        expected = expected.replace("[00:00:03] Other words.————unknown\n", "[00:00:03] Other words.\n")
+        expected = edited.replace("[00:00:01] [Speaker1&Speaker2] ", "[00:00:01] ")
+        expected = expected.replace("[00:00:03] [unknown] Other words.\n", "[00:00:03] Other words.\n")
         self.assertNotEqual(expected, edited)
         self.assertEqual(converted["markdown"], expected)
         self.assertIs(converted["IsDiarization"], False)

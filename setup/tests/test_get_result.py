@@ -1,6 +1,8 @@
 import unittest
+from unittest.mock import patch
 
-from videomind.get_result import get_result
+from videomind.clip_text import render_clip_text
+from videomind.get_result import _speaker_groups, alignment, get_result
 from videomind.transcript_segmentation import segment_transcript
 
 
@@ -16,6 +18,86 @@ def segments_for(*items):
 
 def segment(start, end, text, speaker="unknown"):
     return {"start": start, "end": end, "text": text, "speaker": [speaker]}
+
+
+def word_segment(*items):
+    words = [{"start": start, "end": end, "text": text} for start, end, text in items]
+    return {"start": min(word["start"] for word in words), "end": max(word["end"] for word in words),
+            "text": "".join(word["text"] for word in words), "words": words}
+
+
+class AlignmentTests(unittest.TestCase):
+    def test_assignment_uses_only_start_and_preserves_markdown(self):
+        transcript = [word_segment(
+            (0, 15, " Before first."), (1, 4, " Inside"), (4, 14, " across turns."),
+            (5, 5, " Boundary."), (7, 8, " Shared"), (7, 15, " words."),
+            (9, 14, " In gap."), (12, 13, " After gap."), (16, 16, " After last."),
+        )]
+        words = transcript[0]["words"]
+        turns = [{"start": start, "end": end, "speaker": speaker}
+                 for start, end, speaker in [(1, 5, "A"), (5, 9, "B"), (7, 9, "C"), (12, 16, "D")]]
+
+        groups = alignment(transcript, turns)
+        self.assertEqual([(group["speaker"], group["words"]) for group in groups], [
+            (["unknown"], words[:1]), (["speaker1"], words[1:3]), (["speaker2"], words[3:4]),
+            (["speaker2", "speaker3"], words[4:6]), (["unknown"], words[6:7]),
+            (["speaker4"], words[7:8]), (["unknown"], words[8:]),
+        ])
+        self.assertEqual(groups[0]["time"], {"start": 0, "end": 15})
+        self.assertEqual(groups[1]["time"], {"start": 1, "end": 5})
+        self.assertEqual(groups[4]["time"], {"start": 9, "end": 12})
+
+        result = get_result(URL, {}, {}, transcript, turns)
+        self.assertEqual(result["segments"][1], segment(1, 14, "Inside across turns.", "speaker1"))
+        markdown = render_clip_text(result)["markdown"]
+        self.assertEqual(markdown.split("## Transcript\n", 1)[1],
+                         "\n[00:00:00] [unknown] Before first.\n"
+                         "\n[00:00:01] [Speaker1] Inside across turns.\n"
+                         "\n[00:00:05] [Speaker2] Boundary.\n"
+                         "\n[00:00:07] [Speaker2&Speaker3] Shared words.\n"
+                         "\n[00:00:09] [unknown] In gap.\n"
+                         "\n[00:00:12] [Speaker4] After gap.\n"
+                         "\n[00:00:16] [unknown] After last.\n")
+
+    def test_unordered_and_duplicate_words_are_assigned_once_in_source_order(self):
+        transcript = [
+            word_segment((9, 13, "Nine"), (2, 3, " two"), (2, 8, " same start"), (8, 9, " eight")),
+            word_segment((6, 7, " six"), (1, 3, " one"), (2, 3, " two")),
+        ]
+        words = [word for segment in transcript for word in segment["words"]]
+        turns = [{"start": 0, "end": 5, "speaker": "A"}, {"start": 5, "end": 10, "speaker": "B"}]
+        groups = alignment(transcript, turns)
+        self.assertEqual([(group["speaker"], len(group["words"])) for group in groups], [
+            (["speaker2"], 1), (["speaker1"], 2), (["speaker2"], 2), (["speaker1"], 2),
+        ])
+        self.assertEqual(groups[2]["time"], {"start": 5, "end": 10})
+        aligned_words = [word for group in groups for word in group["words"]]
+        self.assertEqual(len(aligned_words), len(words))
+        for aligned, original in zip(aligned_words, words):
+            self.assertIs(aligned, original)
+
+    def test_large_ordered_alignment_uses_linearly_bounded_group_reads(self):
+        size = 20_000
+
+        class CountedTime(dict):
+            reads = 0
+
+            def __getitem__(self, key):
+                CountedTime.reads += 1
+                if CountedTime.reads > 5 * size:
+                    raise AssertionError("Alignment did more than a linear number of group reads")
+                return super().__getitem__(key)
+
+        turns = [{"start": i, "end": i + 1, "speaker": "A" if i % 2 == 0 else "B"} for i in range(size)]
+        groups = _speaker_groups(turns)
+        for group in groups:
+            group["time"] = CountedTime(group["time"])
+        transcript = [word_segment(*((i, size, " word") for i in range(size)))]
+        with patch("videomind.get_result._speaker_groups", return_value=groups):
+            aligned = alignment(transcript, turns)
+        self.assertEqual(len(aligned), size)
+        self.assertEqual([group["words"][0] for group in aligned], transcript[0]["words"])
+        self.assertGreater(CountedTime.reads, size)
 
 
 class UnknownPostProcessingTests(unittest.TestCase):

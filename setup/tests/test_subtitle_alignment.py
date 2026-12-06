@@ -74,8 +74,8 @@ class SubtitleDecisionTests(unittest.TestCase):
     note = "---\ntitle: Edited title\nemoji: 🎬\n---\nUser notes.\n\n" + embedded
     subtitles = [{"start": 1, "end": 3, "text": "Original caption."}]
     diarization = [{"start": 0, "end": 2, "speaker": "A"}, {"start": 2, "end": 10, "speaker": "B"}]
-    words = [{"start": 1, "end": 2, "text": "Whisper sentence.", "words": [
-        {"start": 1, "end": 1.25, "text": "Whisper"}, {"start": 1.25, "end": 2, "text": " sentence."},
+    words = [{"start": 1, "end": 2.5, "text": "Whisper sentence.", "words": [
+        {"start": 1, "end": 2.5, "text": "Whisper"}, {"start": 1.25, "end": 2, "text": " sentence."},
     ]}]
 
     def setUp(self):
@@ -169,7 +169,7 @@ class SubtitleDecisionTests(unittest.TestCase):
         self.wait_for("COMPLETED")
         self.assertEqual(self.calls, ["_download_worker", "_diarize_worker", "_whisper_worker"])
         self.check.assert_called_once()
-        self.align.assert_called_once_with(self.words, self.diarization)
+        self.align.assert_called_once_with(self.words, self.diarization, original_subtitles=False)
         self.assertFalse(self.assemble.call_args.kwargs["original_subtitles"])
         self.assertEqual(self.whisper_status["state"], "TRANSCRIBING")
         self.assertEqual(self.whisper_status["progress"], 0.72)
@@ -185,12 +185,33 @@ class SubtitleDecisionTests(unittest.TestCase):
         self.start(cues)
         self.wait_for("COMPLETED")
         self.check.assert_called_once_with(cues, self.diarization)
-        self.align.assert_called_once_with(cues, self.diarization)
+        self.align.assert_called_once_with(cues, self.diarization, original_subtitles=True)
         entry = self.store.get_markdown(self.url)
         self.assertTrue(entry["IsDiarization"])
         self.assertEqual(entry["markdown"].count("Original caption."), 1)
         self.assertIn("[Speaker1] Original caption.", entry["markdown"])
         self.assertEqual(self.calls, ["_download_worker", "_diarize_worker"])
+
+    def test_covered_unordered_original_cues_keep_source_order_and_remain_atomic(self):
+        self.diarization = [{"start": 0, "end": 6, "speaker": "A"}, {"start": 3, "end": 10, "speaker": "B"}]
+        cues = [
+            {"start": 8, "end": 10, "text": "Later caption."},
+            {"start": 4, "end": 8, "text": "Overlap caption.", "words": [
+                {"start": 7, "end": 7.5, "text": "Overlap"}, {"start": 7.5, "end": 8, "text": " caption."},
+            ]},
+            {"start": 1, "end": 3, "text": "Early caption."},
+        ]
+        self.start(cues)
+        self.wait_for("COMPLETED")
+        self.check.assert_called_once_with(cues, self.diarization)
+        self.align.assert_called_once_with(cues, self.diarization, original_subtitles=True)
+        self.assertEqual(self.calls, ["_download_worker", "_diarize_worker"])
+        entry = self.store.get_markdown(self.url)
+        self.assertTrue(entry["IsDiarization"])
+        self.assertEqual(entry["markdown"].split("## Transcript\n", 1)[1],
+                         "\n[00:00:08] [Speaker2] Later caption.\n"
+                         "\n[00:00:04] [Speaker1&Speaker2] Overlap caption.\n"
+                         "\n[00:00:01] [Speaker1] Early caption.\n")
 
     def test_cancel_while_parked_cleans_audio_without_persisting_or_resuming(self):
         self.start()

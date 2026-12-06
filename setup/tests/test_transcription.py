@@ -234,6 +234,23 @@ class PipelineTests(unittest.TestCase):
         self.assertIs(result["IsDiarization"], True)
         self.assertNotIn("segments", result)
 
+    def test_unordered_whisper_words_keep_natural_word_timed_splits(self):
+        transcribed = [{"start": 0, "end": 20, "text": "First. Second one.", "words": [
+            {"start": 12, "end": 18, "text": "First."}, {"start": 2, "end": 6, "text": " Second"},
+            {"start": 3, "end": 10, "text": " one."},
+        ]}]
+        for diarize in (False, True):
+            with self.subTest(diarize=diarize), tempfile.TemporaryDirectory() as root:
+                results = [{"audio": "audio.webm", "metadata": {}}, transcribed]
+                if diarize:
+                    results.append([{"start": 0, "end": 20, "speaker": "Alice"}])
+                with patch.object(workflow, "_run_child", side_effect=results):
+                    result = workflow.process_video("https://example.com/v", {}, {}, Mock(), threading.Event(), root,
+                                                    is_diarization=diarize)
+                speaker = "[Speaker1] " if diarize else ""
+                self.assertEqual(result["markdown"].split("## Transcript\n", 1)[1],
+                                 f"\n[00:00:12] {speaker}First.\n\n[00:00:02] {speaker}Second one.\n")
+
     def test_diarization_worker_uses_public_interface_and_surfaces_safe_error(self):
         with patch.object(workflow, "diarize", return_value=[]) as diarize:
             self.assertEqual(workflow._diarize_worker("audio.webm", Mock()), [])

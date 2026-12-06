@@ -104,7 +104,7 @@ def _word_pieces(text: str, words: list[dict], speaker: str | None,
             start, end = float(word["start"]), float(word["end"])
         except (KeyError, TypeError, ValueError):
             return []
-        if not (0 <= start <= end < math.inf) or (tokens and start < tokens[-1][0]):
+        if not 0 <= start <= end < math.inf:
             return []
         tokens.append((start, end, spelling))
 
