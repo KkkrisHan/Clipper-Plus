@@ -46,7 +46,7 @@ function youtubeCues(xml: string) {
 	if (!cues.length) return { cues, unverifiedCues: false };
 	const document = new DOMParser().parseFromString(xml, 'application/xml');
 	const nonElements = xml.match(/<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>/g);
-	const unverifiedCues = !!document.querySelector('parsererror') ||
+	const unverifiedCues = !!document.doctype || !!document.querySelector('parsererror') ||
 		!!nonElements?.some(block => /<\/?(?:p|text)(?:\s|>)/.test(block));
 	return { cues: unverifiedCues ? [] : cues, unverifiedCues };
 }
@@ -66,16 +66,21 @@ function bilibiliCues(json: unknown): OriginalSubtitle[] {
 // Defuddle retains up to 300 Bilibili transcripts and skips the cue fetch on a hit.
 const bilibiliCaptionCache = new Map<string, { transcript: string; cues: OriginalSubtitle[] }>();
 
+type CapturedTrack = { cues: OriginalSubtitle[]; fromPlayer?: boolean; unverifiedCues?: boolean; language?: string };
+
 /** Capture the cue data Defuddle already reads, without making another request. */
 export function captureDefuddleCaptions(pageUrl: string) {
 	const page = new URL(pageUrl);
 	const host = page.hostname;
-	const youtube = /(^|\.)youtube\.com$/.test(host) || /(^|\.)youtu\.be$/.test(host);
+	const shortLink = /(^|\.)youtu\.be$/.test(host);
+	const youtube = /(^|\.)youtube\.com$/.test(host) || shortLink;
+	const youtubeVideo = shortLink ? page.pathname.split('/')[1] :
+		(page.pathname.match(/^\/(?:shorts|live|embed)\/([^/]+)/)?.[1] ?? page.searchParams.get('v'));
 	const bilibili = /(^|\.)bilibili\.com$/.test(host);
 	const bvid = bilibili ? page.pathname.match(/\/video\/(BV[0-9A-Za-z]+)/)?.[1] : undefined;
 	const requestedPart = Number.parseInt(page.searchParams.get('p') ?? '1', 10);
 	const part = Number.isFinite(requestedPart) && requestedPart > 0 ? requestedPart : 1;
-	const tracks: { cues: OriginalSubtitle[]; fromPlayer?: boolean; unverifiedCues?: boolean }[] = [];
+	const tracks: CapturedTrack[] = [];
 	const playerCaptionUrls = new Set<string>();
 	let cid: number | undefined;
 
@@ -83,20 +88,29 @@ export function captureDefuddleCaptions(pageUrl: string) {
 		const requestUrl = typeof input === 'string' || input instanceof URL ? String(input) : input.url;
 		const url = new URL(requestUrl, pageUrl);
 		const youtubeRequest = youtube && url.hostname.endsWith('.youtube.com');
-		const track = youtubeRequest && url.pathname === '/api/timedtext'
-			? { cues: [] as OriginalSubtitle[], fromPlayer: playerCaptionUrls.has(requestUrl), unverifiedCues: false }
+		const track: CapturedTrack | undefined = youtubeRequest
+			? { cues: [], fromPlayer: playerCaptionUrls.has(requestUrl) }
 			: undefined;
 		if (track) tracks.push(track);
 		const response = await fetch(input, init);
 		if (!response.ok) return response;
 		if (track) {
 			const read = response.text.bind(response);
+			// Defuddle reads caption XML via text() and its other YouTube responses via json().
 			response.text = async () => {
 				const xml = await read();
 				Object.assign(track, youtubeCues(xml));
+				if (track.cues.length) {
+					const source = response.url ? new URL(response.url) : url;
+					track.unverifiedCues = !source.hostname.endsWith('.youtube.com') ||
+						[url, source].some(({ searchParams }) => searchParams.getAll('v').some(id => id !== youtubeVideo));
+					track.language = source.searchParams.get('tlang') ?? source.searchParams.get('lang') ??
+						url.searchParams.get('tlang') ?? url.searchParams.get('lang') ?? undefined;
+				}
 				return xml;
 			};
-		} else if (youtubeRequest && url.pathname === '/youtubei/v1/player') {
+		}
+		if (youtubeRequest && url.pathname === '/youtubei/v1/player') {
 			const read = response.json.bind(response);
 			response.json = async () => {
 				const json = await read();
@@ -129,11 +143,19 @@ export function captureDefuddleCaptions(pageUrl: string) {
 	};
 
 	function select(content: string, transcript: string | undefined, language?: string): OriginalSubtitle[] | undefined {
-		if (!transcript || (!tracks.length && !bilibili)) return;
+		const candidates = tracks.filter(({ cues, unverifiedCues }) => cues.length || unverifiedCues);
+		if (!transcript || (!candidates.length && !bilibili)) return;
 		const cacheKey = bvid && cid && language ? `${bvid}:${cid}:${language}` : undefined;
-		if (!tracks.length) {
+		if (!candidates.length) {
 			const cached = cacheKey ? bilibiliCaptionCache.get(cacheKey) : undefined;
 			return cached?.transcript === transcript ? cached.cues : undefined;
+		}
+		if (youtube) {
+			// Both responses produced subtitles, so Defuddle selected the fresh player track.
+			if (candidates.length === 2 && !candidates[0].fromPlayer && candidates[1].fromPlayer) candidates.shift();
+			const normalizeLanguage = (code: string) => code.trim().replace(/_/g, '-').toLowerCase();
+			if (candidates.some(({ unverifiedCues, language: sourceLanguage }) => unverifiedCues ||
+				(language && sourceLanguage && normalizeLanguage(language) !== normalizeLanguage(sourceLanguage)))) return;
 		}
 		const template = document.createElement('template');
 		template.innerHTML = content;
@@ -151,18 +173,12 @@ export function captureDefuddleCaptions(pageUrl: string) {
 		};
 		const spoken = normalize(renderedText);
 		if (!spoken) return;
-		const matches = tracks.filter(({ cues }) => {
+		const matches = candidates.filter(({ cues }) => {
 			const starts = cues.map(({ start }) => start !== undefined && bilibili ? Math.floor(start) : start);
 			const knownStarts = new Set(starts);
 			const raw = cues.map(({ text }) => youtube ? text.replace(/^(>>\s*|-\s+)/, '') : text).join(' ');
 			return times[0] === starts[0] && times.every(time => knownStarts.has(time)) && normalize(raw) === spoken;
 		});
-		if (youtube && tracks.length === 2 && !tracks[0].fromPlayer && tracks[1].fromPlayer) {
-			// Defuddle starts the inline request first, but prefers a successful player API track.
-			const fresh = tracks[1];
-			if (matches.includes(fresh)) return fresh.cues;
-			if (fresh.cues.length || fresh.unverifiedCues) return;
-		}
 		const chosen = matches[0]?.cues;
 		// The same words can appear in multiple tracks with different source timing.
 		if (!chosen || matches.some(({ cues }) => JSON.stringify(cues) !== JSON.stringify(chosen))) {

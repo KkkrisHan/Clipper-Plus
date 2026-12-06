@@ -224,8 +224,12 @@ declare global {
 				const parseTimeout = new Promise<never>((_, reject) =>
 					setTimeout(() => reject(new Error('parseAsync timeout')), 8000)
 				);
+				let parsedAsync = true;
 				const defuddled = await Promise.race([defuddle.parseAsync(), parseTimeout])
-					.catch(() => defuddle.parse());
+					.catch(() => {
+						parsedAsync = false;
+						return defuddle.parse();
+					});
 				const extractedContent: { [key: string]: string } = {
 					...defuddled.variables,
 				};
@@ -247,9 +251,9 @@ declare global {
 					});
 					if (originalSubtitles.length) break;
 				}
-				const sourceCaptions = captions.select(defuddled.content, extractedContent.transcript, defuddled.language);
-				if (!originalSubtitles.length && document.URL === pageUrl) {
-					originalSubtitles = sourceCaptions ?? [];
+				if (parsedAsync && document.URL === pageUrl) {
+					const sourceCaptions = captions.select(defuddled.content, extractedContent.transcript, defuddled.language);
+					if (!originalSubtitles.length) originalSubtitles = sourceCaptions ?? [];
 				}
 
 				// Create a new DOMParser
