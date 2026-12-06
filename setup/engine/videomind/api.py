@@ -4,6 +4,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import Lock
+from types import GeneratorType
 
 from .config import load_config, save_whisper_model, save_diarization
 from .contracts import PROTOCOL_VERSION, COMMANDS, encode_message, required_text, validate_request
@@ -13,7 +14,7 @@ from .jobs import JobManager, TERMINAL
 from .storage import save_markdown
 from .completed_store import CompletedMarkdownStore, MAX_MARKDOWN_BYTES, canonical_url
 from .runtime import atomic_json, runtime_paths
-from .workflow import process_video, validate_original_subtitles
+from .workflow import process_video_steps, validate_original_subtitles
 from .downloader import _validate_url
 from .whisper_models import MODELS, model_options, prepare_model
 
@@ -28,7 +29,7 @@ class Application:
         self.model_jobs = JobManager()
         self.diarization_jobs = JobManager()
         self._diarization_lock = Lock()
-        self.transcriber = transcriber or process_video
+        self.transcriber = transcriber or process_video_steps
 
     def _switch_model(self, model, previous):
         python = Path(sys.executable).with_name("python.exe")
@@ -132,7 +133,13 @@ class Application:
                         raise AppError("INVALID_REQUEST", "Original Markdown subtitle presence must be a boolean.")
                     options["original_subtitles"] = original_subtitles
                     options["original_markdown_has_subtitles"] = original_markdown_has_subtitles
-                elif "original_subtitles" in payload or "original_markdown_has_subtitles" in payload:
+                    if "original_markdown_subtitle_span" in payload:
+                        span = payload["original_markdown_subtitle_span"]
+                        if (not isinstance(span, list) or len(span) != 2 or any(type(index) is not int for index in span)
+                                or not 0 <= span[0] < span[1] <= len(metadata.get("markdown", ""))):
+                            raise AppError("INVALID_REQUEST", "The original Markdown subtitle span is invalid.")
+                        options["original_markdown_subtitle_span"] = span
+                elif {"original_subtitles", "original_markdown_has_subtitles", "original_markdown_subtitle_span"} & payload.keys():
                     raise AppError("INVALID_REQUEST", "Use the subtitle processing command for original subtitles.")
                 replace_version = required_text(payload, "replace_cache_version", 256) if "replace_cache_version" in payload else None
                 with self._diarization_lock:
@@ -149,12 +156,19 @@ class Application:
                         result = self.transcriber(url, metadata, config["whisper"], progress, cancel,
                                                   service_config=config.get("service", {}), is_diarization=is_diarization,
                                                   **options)
+                        if isinstance(result, GeneratorType):
+                            result = yield from result
                         return {"IsDiarization": False, **result, "replace_cache_version": replace_version}
 
                     task_id = self.jobs.start("transcription", worker, source_url=url)
                 status, data = "accepted", {"task_id": task_id}
             elif command == "CANCEL_TASK":
                 data = {"task": self.jobs.cancel(required_text(payload, "task_id", 128))}
+            elif command == "RESOLVE_SUBTITLE_ALIGNMENT":
+                use_whisper = payload.get("use_whisper")
+                if type(use_whisper) is not bool:
+                    raise AppError("INVALID_REQUEST", "Choose whether to transcribe the audio with Whisper.")
+                data = {"task": self.jobs.resolve_subtitle_alignment(required_text(payload, "task_id", 128), use_whisper)}
             elif command == "SAVE_ORIGINAL":
                 markdown = required_text(payload, "markdown", MAX_MARKDOWN_BYTES)
                 title = required_text(payload, "title", 1000)

@@ -13,6 +13,7 @@ import { debugLog } from './utils/debug';
 import { updateSidebarWidth, addResizeHandle, cleanupResizeHandlers } from './utils/iframe-resize';
 import { parseForClip } from './utils/clip-utils';
 import type { OriginalSubtitle } from './videomind/protocol';
+import { captureDefuddleCaptions } from './videomind/source-captions';
 
 declare global {
 	interface Window {
@@ -217,7 +218,9 @@ declare global {
 
 				// Use parseAsync to ensure async variables like {{transcript}} are available.
 				// If it hangs (e.g. another extension has corrupted fetch), fall back to sync parse.
-				const defuddle = new Defuddle(document, { url: document.URL });
+				const pageUrl = document.URL;
+				const captions = captureDefuddleCaptions(pageUrl);
+				const defuddle = new Defuddle(document, { url: pageUrl, fetch: captions.fetch });
 				const parseTimeout = new Promise<never>((_, reject) =>
 					setTimeout(() => reject(new Error('parseAsync timeout')), 8000)
 				);
@@ -243,6 +246,10 @@ declare global {
 							...(Number.isFinite(endTime) && endTime >= Math.max(0, startTime) ? { end: endTime } : {}) }];
 					});
 					if (originalSubtitles.length) break;
+				}
+				const sourceCaptions = captions.select(defuddled.content, extractedContent.transcript, defuddled.language);
+				if (!originalSubtitles.length && document.URL === pageUrl) {
+					originalSubtitles = sourceCaptions ?? [];
 				}
 
 				// Create a new DOMParser

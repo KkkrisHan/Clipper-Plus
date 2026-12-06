@@ -43,6 +43,36 @@ def _read_interval(item, location, *, required=True):
     return start, end
 
 
+def check_subtitle_alignment(transcribe_result, diarize_result):
+    """Require one raw diarization turn per cue. An empty cue list is vacuously covered."""
+    def ordered_intervals(items, location):
+        _require_list(items, location)
+        ordered = True
+        previous_start = -1
+        for item in items:
+            start, _ = _read_interval(item, location)
+            if start < previous_start:
+                ordered = False
+            previous_start = start
+        return items if ordered else sorted(items, key=itemgetter("start"))
+
+    try:
+        subtitles = ordered_intervals(transcribe_result, "Original subtitle")
+        turns = ordered_intervals(diarize_result, "Diarization interval")
+    except ValueError:
+        return False
+
+    turn_index = 0
+    max_end = -1
+    for subtitle in subtitles:
+        while turn_index < len(turns) and turns[turn_index]["start"] <= subtitle["start"]:
+            max_end = max(max_end, turns[turn_index]["end"])
+            turn_index += 1
+        if max_end < subtitle["end"]:
+            return False
+    return True
+
+
 def _text_units(transcribe_result, *, allow_single_caption_boundary=False, require_words=False):
     """Yield original text units and the source index for atomic subtitles."""
     _require_list(transcribe_result, "transcribe_result")

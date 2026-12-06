@@ -92,11 +92,16 @@
 		overflow-wrap: anywhere;
 	}
 
-	#confirmation, #diarization-confirmation {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: var(--size-4-2, 0.5rem);
-		width: 100%;
-	}
+}
+
+#confirmation:not([hidden]), #diarization-confirmation:not([hidden]) {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--size-4-2, 0.5rem);
+	width: 100%;
+}
+
+#transcription-progress #confirmation-title {
+	flex-basis: 100%;
 }

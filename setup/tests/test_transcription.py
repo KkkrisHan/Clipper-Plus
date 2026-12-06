@@ -172,17 +172,17 @@ class PipelineTests(unittest.TestCase):
         original = [{"start": 1, "end": 2, "text": "Original caption."}]
         with tempfile.TemporaryDirectory() as root, patch.object(workflow, "_run_child", side_effect=[
             {"audio": "audio.webm", "metadata": {}}, [{"start": 0, "end": 3, "speaker": "Alice"}],
-        ]) as child, patch.object(workflow, "get_result") as assemble:
+        ]) as child, patch.object(workflow, "get_result", wraps=get_result.get_result) as assemble:
             progress = Mock()
-            with self.assertRaises(AppError) as caught:
-                workflow.process_video("https://example.com/v", {}, {}, progress, threading.Event(), root,
-                                       original_subtitles=original, is_diarization=True)
+            result = workflow.process_video("https://example.com/v", {}, {}, progress, threading.Event(), root,
+                                            original_subtitles=original, is_diarization=True)
             self.assertEqual(list(Path(root).iterdir()), [])
-        self.assertEqual(caught.exception.code, "SUBTITLE_ALIGNMENT_REQUIRED")
         self.assertEqual([call.args[0] for call in child.call_args_list], [downloader._download_worker, workflow._diarize_worker])
         self.assertEqual(child.call_args.args[1], ("audio.webm",))
-        self.assertEqual([call.args[0] for call in progress.call_args_list], ["DOWNLOADING", "DIARIZING"])
-        assemble.assert_not_called()
+        self.assertEqual([call.args[0] for call in progress.call_args_list], ["DOWNLOADING", "DIARIZING", "GENERATING_MARKDOWN"])
+        self.assertIs(assemble.call_args.args[3], original)
+        self.assertIn("[Speaker1] Original caption.", result["markdown"])
+        self.assertTrue(result["IsDiarization"])
 
     def test_pipeline_cleans_audio_and_produces_metadata_and_progress(self):
         def run(target, arguments, *rest, **kwargs):

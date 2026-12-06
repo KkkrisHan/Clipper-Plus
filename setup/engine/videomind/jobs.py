@@ -1,12 +1,14 @@
 """One in-memory operation, owned by the independent engine process."""
 from copy import deepcopy
 import threading
+from types import GeneratorType
 from uuid import uuid4
 
 from .contracts import encode_message
 from .errors import AppError
 
 TERMINAL = {"COMPLETED", "FAILED", "CANCELLED"}
+WAITING_FOR_SUBTITLE_DECISION = "WAITING_FOR_SUBTITLE_DECISION"
 
 
 class JobManager:
@@ -15,6 +17,7 @@ class JobManager:
         self._completion_lock = threading.Lock()
         self._task = None
         self._cancel = None
+        self._waiting = None
         self._on_completed = on_completed
 
     def _check_available(self):
@@ -30,8 +33,12 @@ class JobManager:
                           "message": "Task queued.",
                           "result": None, "error": None}
             identifier, cancel = self._task["task_id"], self._cancel
-            threading.Thread(target=self._run, args=(identifier, worker, cancel), daemon=True, name=f"videomind-{kind}").start()
+            self._start_worker(identifier, worker, cancel)
             return identifier
+
+    def _start_worker(self, identifier, worker, cancel, decision=None):
+        threading.Thread(target=self._run, args=(identifier, worker, cancel, decision), daemon=True,
+                         name=f"videomind-{self._task['kind']}").start()
 
     def _progress(self, identifier, state, progress, message):
         if state not in {"DOWNLOADING", "TRANSCRIBING", "DIARIZING", "GENERATING_MARKDOWN"}:
@@ -40,9 +47,25 @@ class JobManager:
             if self._task["task_id"] == identifier:
                 self._task.update(state=state, progress=max(0.0, min(1.0, float(progress))), message=message)
 
-    def _run(self, identifier, worker, cancel):
+    def _run(self, identifier, worker, cancel, decision):
         try:
-            result = worker(lambda *args: self._progress(identifier, *args), cancel)
+            result = (worker if decision is not None
+                      else worker(lambda *args: self._progress(identifier, *args), cancel))
+            if isinstance(result, GeneratorType):
+                steps = result
+                try:
+                    steps.send(decision)
+                except StopIteration as completed:
+                    result = completed.value
+                else:
+                    with self._lock:
+                        if not cancel.is_set():
+                            self._waiting = steps
+                            self._task.update(state=WAITING_FOR_SUBTITLE_DECISION,
+                                              message="Waiting for a subtitle alignment decision.")
+                            return
+                    steps.close()
+                    raise AppError("CANCELLED", "Task cancelled.")
             persists_clip = self._on_completed and self._task["kind"] == "transcription"
             public_result = result
             if persists_clip and isinstance(result, dict):
@@ -75,10 +98,27 @@ class JobManager:
                 return deepcopy(self._task | {"result": None})
             return deepcopy(self._task)
 
+    def resolve_subtitle_alignment(self, identifier, use_whisper):
+        with self._lock:
+            self.status(identifier, include_result=False)
+            if self._waiting is not None:
+                self._start_worker(identifier, self._waiting, self._cancel, use_whisper)
+                self._waiting = None
+                state = "TRANSCRIBING" if use_whisper else "GENERATING_MARKDOWN"
+                self._task.update(state=state, message="Preparing to resume subtitle processing.")
+            return deepcopy(self._task)
+
     def cancel(self, identifier):
         with self._completion_lock, self._lock:
-            self.status(identifier)
+            self.status(identifier, include_result=False)
             if self._task["state"] not in TERMINAL:
                 self._cancel.set()
                 self._task["message"] = "Cancelling; waiting for worker cleanup."
+            if self._waiting is not None:
+                steps, self._waiting = self._waiting, None
+                try:
+                    steps.close()
+                finally:
+                    error = AppError("CANCELLED", "Task cancelled.")
+                    self._task.update(state="CANCELLED", message=error.message, error=error.to_dict())
             return deepcopy(self._task)

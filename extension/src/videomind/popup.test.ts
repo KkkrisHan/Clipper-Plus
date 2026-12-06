@@ -94,6 +94,14 @@ beforeEach(async () => {
 				data = { entry: cachedEntry };
 			}
 			if (req.type === 'CANCEL_TASK' && current) current = { ...current, state: 'CANCELLED' };
+			if (req.type === 'RESOLVE_SUBTITLE_ALIGNMENT' && current) {
+				current = { ...current, state: req.payload.use_whisper ? 'TRANSCRIBING' : 'COMPLETED', progress: .63 };
+				if (!req.payload.use_whisper) {
+					cachedEntry = { url: activeUrl, markdown: editor().value, title: 'A video',
+						IsDiarization: false, completed_at: '', task_id: current.task_id };
+				}
+				data = { task: current };
+			}
 			return { id: req.id, status: startProcessing ? 'accepted' : 'ok', data };
 		} },
 	});
@@ -377,6 +385,86 @@ describe('Video integration in the upstream popup', () => {
 		expect(starts[0].payload.original_markdown_has_subtitles).toBe(false);
 		expect((document.getElementById('progress') as HTMLProgressElement).hidden).toBe(false);
 		expect(editor().hidden).toBe(true);
+	});
+
+	it.each([
+		['en', 'cannot be reliably aligned', 'Yes, transcribe'],
+		['zh-CN', '无法可靠地与说话人区间对齐', '是，转录音频'],
+		['ja', '話者の区間に正確に対応させられません', 'はい、文字起こし'],
+	])('restores the localized subtitle decision in the progress area (%s)', async (language, prompt, yesLabel) => {
+		backendUiLanguage = language as typeof backendUiLanguage;
+		current = { task_id: 'waiting', kind: 'transcription', source_url: activeUrl,
+			state: 'WAITING_FOR_SUBTITLE_DECISION', progress: .5, message: '', error: null, result: null };
+		await open();
+		expect(originalExtractionCalls).toBe(0);
+		expect(calls).toEqual(['GET_TASK_STATUS']);
+		const confirmation = document.getElementById('confirmation')!;
+		expect(confirmation.hidden).toBe(false);
+		expect(confirmation.parentElement?.id).toBe('transcription-progress');
+		expect(confirmation.textContent).toContain(prompt);
+		expect(document.getElementById('yes')?.textContent).toContain(yesLabel);
+		expect(editor().hidden).toBe(true);
+		expect((document.getElementById('progress') as HTMLProgressElement).hidden).toBe(true);
+		click('yes');
+		click('no');
+		await vi.waitFor(() => expect((document.getElementById('progress') as HTMLProgressElement).value).toBe(.63));
+		expect((document.getElementById('progress') as HTMLProgressElement).hidden).toBe(false);
+		expect(confirmation.hidden).toBe(true);
+		expect(requests.filter(({ type }) => type === 'RESOLVE_SUBTITLE_ALIGNMENT')).toEqual([
+			{ type: 'RESOLVE_SUBTITLE_ALIGNMENT', payload: { task_id: 'waiting', use_whisper: true } },
+		]);
+	});
+
+	it('preserves the note after resolving No on the existing job', async () => {
+		current = { task_id: 'waiting', kind: 'transcription', source_url: activeUrl,
+			state: 'WAITING_FOR_SUBTITLE_DECISION', progress: .5, message: '', error: null, result: null };
+		await open('---\nreview: original\n---\nUser note and original subtitles.');
+		const original = editor().value;
+		click('no');
+		await vi.waitFor(() => expect(editor().hidden).toBe(false), { timeout: 1500 });
+		expect(editor().value).toBe(original);
+		expect(calls).not.toContain('START_SUBTITLE_PROCESSING');
+		expect(calls).not.toContain('START_TRANSCRIPTION');
+		expect(requests.find(({ type }) => type === 'RESOLVE_SUBTITLE_ALIGNMENT')?.payload)
+			.toEqual({ task_id: 'waiting', use_whisper: false });
+	});
+
+	it('sends the exact unedited transcript extent using Unicode code points', async () => {
+		originalTranscript = '**0:01** · Caption 🗣️';
+		const body = `🎬 My clipping\n\n> ${originalTranscript}\n\nMy edits after the quote.`;
+		const wholeNote = `---\nsource: "🎙️"\n---\n${body}`;
+		await open(body, async () => wholeNote);
+		click('no');
+		await vi.waitFor(() => expect(calls).toContain('START_SUBTITLE_PROCESSING'));
+		const payload = requests.find(({ type }) => type === 'START_SUBTITLE_PROCESSING')?.payload;
+		const [start, end] = payload?.original_markdown_subtitle_span as [number, number];
+		expect(Array.from(wholeNote).slice(start, end).join('')).toBe(`> ${originalTranscript}`);
+		expect(payload?.metadata).toMatchObject({ markdown: wholeNote });
+	});
+
+	it.each([false, true])('finds the untouched transcript inside nested Knap callouts (edited: %s)', async edited => {
+		originalTranscript = '**0:01** · First caption.\n\n**0:03** · Second caption.';
+		const { compileTemplate } = await import('../utils/template-compiler');
+		const output = await compileTemplate(7, '# My note 🎬\n\n{{transcript|callout:("quote","Transcript")|callout:("note","Reading")}}\n\nExtra note.',
+			{ transcript: originalTranscript }, activeUrl);
+		const quoted = '> > **0:01** · First caption.\n> > \n> > **0:03** · Second caption.';
+		expect(output).toContain(quoted);
+		const yaml = '---\nreview: original\n---\n';
+		await open(output, async () => yaml + editor().value);
+		if (edited) editor().value = output.replace('First caption.', 'Edited caption.');
+		click('no');
+		await vi.waitFor(() => expect(calls).toContain('START_SUBTITLE_PROCESSING'));
+		const payload = requests.find(({ type }) => type === 'START_SUBTITLE_PROCESSING')?.payload;
+		expect(payload?.original_markdown_has_subtitles).toBe(true);
+		const span = payload?.original_markdown_subtitle_span as [number, number] | undefined;
+		if (edited) {
+			expect(span).toBeUndefined();
+		} else {
+			const fullNote = Array.from(yaml + output);
+			expect(fullNote.slice(...span!).join('')).toBe(quoted);
+			expect(fullNote.slice(0, span![0]).join('')).toContain('> [!note] Reading');
+			expect(fullNote.slice(span![1]).join('')).toContain('Extra note.');
+		}
 	});
 
 	it.each(['Second caption.', 'Edited second caption.'])('preserves exact Defuddle clipping and chapter when using %s', async caption => {

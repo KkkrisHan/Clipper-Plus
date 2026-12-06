@@ -17,10 +17,10 @@ def _digest(text):
 def render_clip_text(result, *, original_markdown=None, preserve_original_markdown=False):
     metadata = result["metadata"]
     title = (result["title"] or "Untitled video").replace("\r", " ").replace("\n", " ")
-    if isinstance(original_markdown, str) and original_markdown.strip():
+    if isinstance(original_markdown, str):
         if preserve_original_markdown:
             return {"title": title, "markdown": original_markdown}
-        prefix = original_markdown + "\n\n"
+        prefix = original_markdown + "\n\n" if original_markdown else ""
     else:
         frontmatter = {"title": title, "source": metadata["url"], "type": "video"}
         for key in ("author", "channel", "published", "duration", "thumbnail"):

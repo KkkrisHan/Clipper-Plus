@@ -9,8 +9,10 @@ type TaskStatus = { task: Task | null; matches_source?: boolean };
 type TranscriptionInput = {
 	url: string; metadata: Record<string, unknown>;
 	original_subtitles?: OriginalSubtitle[]; original_markdown_has_subtitles?: boolean;
+	original_markdown_subtitle_span?: [number, number];
 };
 
+const awaitingSubtitleDecision = 'WAITING_FOR_SUBTITLE_DECISION';
 let text = texts('en');
 let config: Configuration | null = null;
 let task: Task | null = null;
@@ -19,6 +21,8 @@ let originalTranscriptBlocks: string[] = [];
 let originalTemplateMarkdown: string | undefined;
 let startingTranscription = false;
 let cancelling = false;
+let resolvingSubtitleDecision = false;
+let resolvedSubtitleTask: string | undefined;
 let diarizationChange: 'remove' | 'reprocess' | null = null;
 let applyingDiarizationChange = false;
 let loadReprocessInput: (() => Promise<TranscriptionInput>) | undefined;
@@ -61,10 +65,12 @@ function localize(): void {
 	document.documentElement.lang = config?.language || 'en';
 	element('cancel').textContent = text.cancel;
 	const hasOriginal = !!pending?.original_subtitles?.length;
-	element('confirmation-title').textContent = !hasOriginal && (task?.state === 'FAILED' || task?.state === 'CANCELLED')
+	const subtitleDecision = task?.state === awaitingSubtitleDecision;
+	element('confirmation-title').textContent = subtitleDecision ? text.subtitleAlignmentPrompt
+		: !hasOriginal && (task?.state === 'FAILED' || task?.state === 'CANCELLED')
 		? text.retryPrompt : text.confirm;
 	element('yes').textContent = text.yes;
-	element('no').textContent = hasOriginal ? text.useOriginal : text.no;
+	element('no').textContent = subtitleDecision ? text.skipSubtitleDiarization : hasOriginal ? text.useOriginal : text.no;
 	element('keep-speakers').textContent = text.keepSpeakers;
 }
 
@@ -89,8 +95,23 @@ function showControls(): void {
 
 function updateControls(): void {
 	const active = !!task && !terminal(task);
+	const subtitleDecision = task?.state === awaitingSubtitleDecision;
 	const locked = active || applyingDiarizationChange || startingTranscription;
-	element('transcription-progress').hidden = !active;
+	const progressSection = element('transcription-progress');
+	progressSection.hidden = !active;
+	const confirmation = element('confirmation');
+	if (subtitleDecision) {
+		if (confirmation.parentElement !== progressSection) progressSection.append(confirmation);
+		confirmation.hidden = false;
+	} else if (confirmation.parentElement === progressSection) {
+		confirmation.hidden = true;
+		element('videomind-controls').insertBefore(confirmation, element('diarization-confirmation'));
+	}
+	for (const id of ['yes', 'no']) {
+		element<HTMLButtonElement>(id).disabled = subtitleDecision &&
+			(resolvingSubtitleDecision || cancelling || task?.task_id === resolvedSubtitleTask);
+	}
+	element('status').hidden = subtitleDecision;
 	const cancelled = element('cancelled-status');
 	cancelled.hidden = task?.state !== 'CANCELLED';
 	if (!cancelled.hidden) cancelled.textContent = text.cancelled;
@@ -99,7 +120,7 @@ function updateControls(): void {
 	titleField().readOnly = locked;
 	element('action-buttons').classList.toggle('transcribing', locked);
 	const progress = element<HTMLProgressElement>('progress');
-	progress.hidden = !active;
+	progress.hidden = !active || subtitleDecision;
 	progress.value = task?.progress || 0;
 	element('cancel').hidden = !active;
 	element<HTMLButtonElement>('cancel').disabled = cancelling;
@@ -195,9 +216,12 @@ function taskLabel(current: Task): string {
 }
 
 function displayTask(current: Task | null): void {
+	if (current?.state === awaitingSubtitleDecision && current.task_id === resolvedSubtitleTask) return;
+	const wasWaiting = task?.state === awaitingSubtitleDecision;
 	task = current;
 	if (!current || terminal(current)) cancelling = false;
 	if (current) setStatus(taskLabel(current));
+	if (wasWaiting !== (current?.state === awaitingSubtitleDecision)) localize();
 	updateControls();
 	if (current?.state === 'FAILED' && current.error) {
 		setError(new NativeError(current.error.code, current.error.message));
@@ -213,6 +237,8 @@ function nextGeneration(): number {
 	originalTranscriptBlocks = [];
 	startingTranscription = false;
 	cancelling = false;
+	resolvingSubtitleDecision = false;
+	resolvedSubtitleTask = undefined;
 	diarizationChange = null;
 	applyingDiarizationChange = false;
 	loadReprocessInput = undefined;
@@ -315,6 +341,30 @@ function hasOriginalTranscript(markdown: string, transcripts: string[]): boolean
 	return transcripts.some(transcript => markdown.includes(transcript) || unquoted.includes(transcript));
 }
 
+function originalSubtitleSpan(body: string, fullNote: string, transcripts: string[]): [number, number] | undefined {
+	if (!fullNote.endsWith(body)) return;
+	let offset = 0;
+	const lines = body.split('\n').map(line => {
+		const prefix = /^(?: {0,3}>[ \t]?)+/.exec(line)?.[0] ?? '';
+		const start = offset;
+		offset += line.length + 1;
+		return { text: line.slice(prefix.length), depth: prefix.replace(/[^>]/g, '').length, start, end: offset - 1 };
+	});
+	for (const transcript of transcripts) {
+		const plain = transcript.trim();
+		if (!plain) continue;
+		const expected = plain.split('\n');
+		const matches = lines.filter((line, index) => line.text === expected[0] &&
+			expected.every((text, i) => lines[index + i]?.text === text && lines[index + i].depth === line.depth));
+		if (matches.length !== 1) continue;
+		const start = matches[0].start;
+		const end = lines[lines.indexOf(matches[0]) + expected.length - 1].end;
+		// The engine slices Python strings by code point, while the DOM uses UTF-16 offsets.
+		const noteOffset = Array.from(fullNote.slice(0, fullNote.length - body.length + start)).length;
+		return [noteOffset, noteOffset + Array.from(body.slice(start, end)).length];
+	}
+}
+
 async function runTranscription(input: TranscriptionInput, epoch: number, replaceVersion?: string): Promise<void> {
 	const { url, original_subtitles } = input;
 	setStatus(text.queued);
@@ -342,9 +392,11 @@ async function startProcessing(useOriginal: boolean, epoch = generation, readOri
 	try {
 		const body = markdownField().value;
 		const title = titleField().value;
-		const originalMarkdownHasSubtitles = useOriginal && hasOriginalTranscript(originalTemplateMarkdown ?? '', originalTranscriptBlocks);
 		const markdown = useOriginal && readOriginalNote ? await readOriginalNote() : body;
 		if (useOriginal && readOriginalNote && !await currentTabStillMatches(input.url, epoch)) return;
+		const subtitleSpan = useOriginal ? originalSubtitleSpan(body, markdown, originalTranscriptBlocks) : undefined;
+		const originalMarkdownHasSubtitles = useOriginal && (subtitleSpan !== undefined ||
+			hasOriginalTranscript(originalTemplateMarkdown ?? '', originalTranscriptBlocks));
 		await runTranscription({ url: input.url, metadata: {
 			...input.metadata,
 			...(useOriginal && title.trim() ? { title } : {}),
@@ -352,12 +404,41 @@ async function startProcessing(useOriginal: boolean, epoch = generation, readOri
 		}, ...(useOriginal ? {
 			original_subtitles: input.original_subtitles,
 			original_markdown_has_subtitles: originalMarkdownHasSubtitles,
+			original_markdown_subtitle_span: subtitleSpan,
 		} : {}) }, epoch);
 	} catch (error) {
 		if (epoch === generation) setError(error);
 	} finally {
 		if (epoch === generation) {
 			startingTranscription = false;
+			updateControls();
+		}
+	}
+}
+
+async function resolveSubtitleDecision(useWhisper: boolean): Promise<void> {
+	if (task?.state !== awaitingSubtitleDecision || resolvingSubtitleDecision || cancelling ||
+		task.task_id === resolvedSubtitleTask) return;
+	const active = task;
+	const epoch = generation;
+	const url = sourceUrl;
+	resolvingSubtitleDecision = true;
+	element('error').hidden = true;
+	updateControls();
+	try {
+		if (!await currentTabStillMatches(url, epoch)) return;
+		const { task: resumed } = await request<{ task: Task }>('RESOLVE_SUBTITLE_ALIGNMENT', {
+			task_id: active.task_id, use_whisper: useWhisper,
+		});
+		if (await currentTabStillMatches(url, epoch) && task?.task_id === active.task_id) {
+			resolvedSubtitleTask = active.task_id;
+			if (!terminal(resumed) && !terminal(task)) displayTask(resumed);
+		}
+	} catch (error) {
+		if (epoch === generation) setError(error, false);
+	} finally {
+		if (epoch === generation) {
+			resolvingSubtitleDecision = false;
 			updateControls();
 		}
 	}
@@ -435,8 +516,15 @@ function attachVideoControls(readOriginalNote?: () => Promise<string>): void {
 	const content = markdownField();
 	content.addEventListener('input', onMarkdownEdited);
 	titleField().addEventListener('input', onTitleEdited);
-	element('yes').addEventListener('click', () => { void startProcessing(false); });
+	element('yes').addEventListener('click', () => {
+		if (task?.state === awaitingSubtitleDecision) void resolveSubtitleDecision(true);
+		else void startProcessing(false);
+	});
 	element('no').addEventListener('click', () => {
+		if (task?.state === awaitingSubtitleDecision) {
+			void resolveSubtitleDecision(false);
+			return;
+		}
 		if (pending?.original_subtitles?.length) {
 			void startProcessing(true, generation, readOriginalNote);
 			return;

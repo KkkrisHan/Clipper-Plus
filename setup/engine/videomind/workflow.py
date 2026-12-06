@@ -15,7 +15,7 @@ from .clip_text import render_clip_text
 from .diarization import diarize
 from .downloader import _download_worker, _validate_url
 from .errors import AppError, _diagnostic_log, _log_exception, _safe_diagnostic, _safe_error
-from .get_result import _read_interval, _text_units, get_result
+from .get_result import _read_interval, _text_units, check_subtitle_alignment, get_result
 from .transcription import _whisper_worker
 
 
@@ -210,10 +210,36 @@ def validate_original_subtitles(subtitles):
         raise AppError("INVALID_REQUEST", "Original subtitles need text and valid source timestamps when supplied.") from None
 
 
-def process_video(url: str, page_metadata: dict, whisper_config: dict,
-                  on_progress, cancel_event: threading.Event, temp_root=None,
-                  service_config=None, *, is_diarization=False, original_subtitles=None,
-                  original_markdown_has_subtitles=False) -> dict:
+def _transcribe_audio(audio, whisper_config, on_progress, cancel_event):
+    on_progress("TRANSCRIBING", 0.5, "Loading Whisper and detecting the spoken language.")
+    result = _run_child(_whisper_worker, (audio, whisper_config), cancel_event, on_progress, timeout=28800)
+    _cancelled(cancel_event)
+    try:
+        has_words = sum(1 for _ in _text_units(result, require_words=True))
+    except (TypeError, ValueError):
+        raise AppError("TRANSCRIPTION_FAILED", "Whisper did not return valid word-level timestamps.", True) from None
+    if not has_words:
+        raise AppError("NO_SPEECH_DETECTED", "No speech was detected in this video.")
+    _cancelled(cancel_event)
+    return result
+
+
+def process_video(*args, **kwargs) -> dict:
+    """Run a video without interactive decisions, e.g. from a standalone caller."""
+    steps = process_video_steps(*args, **kwargs)
+    try:
+        next(steps)
+    except StopIteration as completed:
+        return completed.value
+    finally:
+        steps.close()
+    raise AppError("SUBTITLE_ALIGNMENT_REQUIRED", "Original subtitles need a fallback decision before processing can continue.")
+
+
+def process_video_steps(url: str, page_metadata: dict, whisper_config: dict,
+                        on_progress, cancel_event: threading.Event, temp_root=None,
+                        service_config=None, *, is_diarization=False, original_subtitles=None,
+                        original_markdown_has_subtitles=False, original_markdown_subtitle_span=None):
     _cancelled(cancel_event)
     _validate_url(url)
     if not isinstance(page_metadata, dict) or not isinstance(whisper_config, dict):
@@ -242,32 +268,36 @@ def process_video(url: str, page_metadata: dict, whisper_config: dict,
                 audio, video_metadata = downloaded["audio"], downloaded["metadata"]
                 _cancelled(cancel_event)
             if needs_whisper:
-                on_progress("TRANSCRIBING", 0.5, "Loading Whisper and detecting the spoken language.")
-                transcribe_result = _run_child(_whisper_worker, (audio, whisper_config), cancel_event, on_progress, timeout=28800)
-                _cancelled(cancel_event)
-                try:
-                    has_words = sum(1 for _ in _text_units(transcribe_result, require_words=True))
-                except (TypeError, ValueError):
-                    raise AppError("TRANSCRIPTION_FAILED", "Whisper did not return valid word-level timestamps.", True) from None
-                if not has_words:
-                    raise AppError("NO_SPEECH_DETECTED", "No speech was detected in this video.")
-                _cancelled(cancel_event)
+                transcribe_result = _transcribe_audio(audio, whisper_config, on_progress, cancel_event)
                 have_transcribed = True
             if is_diarization:
                 on_progress("DIARIZING", 0.9 if have_transcribed else 0.5, "Identifying speakers.")
                 diarize_result = _run_child(_diarize_worker, (audio,), cancel_event, on_progress, timeout=28800)
             _cancelled(cancel_event)
-            if is_diarization and not have_transcribed:
-                # shortcut: require subtitle validation before applying speaker labels, implemented in Phase 2.
-                raise AppError("SUBTITLE_ALIGNMENT_REQUIRED", "Original subtitles need validation before speaker labels can be applied.")
+            if (not have_transcribed and is_diarization
+                    and not check_subtitle_alignment(transcribe_result, diarize_result)):
+                use_whisper = yield
+                _cancelled(cancel_event)
+                if use_whisper:
+                    transcribe_result = _transcribe_audio(audio, whisper_config, on_progress, cancel_event)
+                    have_transcribed = True
+                else:
+                    diarize_result = None
             on_progress("GENERATING_MARKDOWN", 0.95, "Preparing the original Markdown.")
             result = get_result(url, page_metadata, video_metadata, transcribe_result, diarize_result,
                                 original_subtitles=not have_transcribed)
             if not result["segments"]:
                 raise AppError("NO_SPEECH_DETECTED", "No speech was detected in this video.")
-            original_markdown = page_metadata.get("markdown") if not have_transcribed and diarize_result is None else None
+            original_markdown = page_metadata.get("markdown") if original_subtitles is not None else None
+            if isinstance(original_markdown, str) and not original_markdown.strip():
+                original_markdown = None
+            keep_subtitles = not have_transcribed and diarize_result is None and original_markdown_has_subtitles
+            if (diarize_result is not None and isinstance(original_markdown, str)
+                    and original_markdown_subtitle_span is not None):
+                start, end = original_markdown_subtitle_span
+                original_markdown = original_markdown[:start] + original_markdown[end:]
             rendered = render_clip_text(result, original_markdown=original_markdown,
-                                        preserve_original_markdown=original_markdown_has_subtitles)
+                                        preserve_original_markdown=keep_subtitles)
             return {**rendered, "IsDiarization": bool(rendered.get("speaker_markers"))}
         except _WorkerCleanupError:
             directory = None
