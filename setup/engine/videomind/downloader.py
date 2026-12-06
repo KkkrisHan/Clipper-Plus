@@ -156,16 +156,19 @@ def _download_worker(url, directory, service_config, connection):
         options = yt_dlp_options(service_config)
         task_root = Path(directory).resolve(strict=True)
         completed_files: list[str] = []
-        last = -1
+        last = None
 
         def progress(data):
             nonlocal last
-            total = data.get("total_bytes") or data.get("total_bytes_estimate")
-            downloaded = data.get("downloaded_bytes", 0)
-            percent = int(min(100, downloaded * 100 / total)) if total else 0
+            total = data.get("total_bytes")
+            downloaded = data.get("downloaded_bytes")
+            percent = None
+            if (data.get("status") == "downloading" and isinstance(total, int) and total > 0
+                    and isinstance(downloaded, int) and 0 <= downloaded <= total):
+                percent = min(99, downloaded * 100 // total)
             if percent != last:
                 last = percent
-                connection.send(("progress", ("DOWNLOADING", 0.05 + 0.4 * percent / 100, "Downloading audio.")))
+                connection.send(("progress", ("DOWNLOADING", percent, "Downloading audio.")))
 
         options.update({"format": "bestaudio/best", "outtmpl": str(task_root / "audio.%(ext)s"),
                         "progress_hooks": [progress], "restrictfilenames": True,

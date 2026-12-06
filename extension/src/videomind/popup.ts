@@ -1,5 +1,5 @@
 import { request, Configuration, Task, NativeError, MarkdownEntry, CachedResultEntry, OriginalSubtitle, terminal, videoPropertyTypes } from './protocol';
-import type { Command, ResultPatch, SafeError, VideoProperty, VideoResult } from './protocol';
+import type { Command, ResultPatch, SafeError, TaskStage, VideoProperty, VideoResult } from './protocol';
 import { interfaceLanguage, texts } from './i18n';
 import { translatePage, setupLanguageAndDirection } from '../utils/i18n';
 import type { ContentResponse } from '../utils/content-extractor';
@@ -29,9 +29,9 @@ let pending: TranscriptionInput | null = null;
 let originalTranscriptBlocks: string[] = [];
 let originalTemplateMarkdown: string | undefined;
 let startingTranscription = false;
+let settlingResult = false;
 let cancelling = false;
 let resolvingSubtitleDecision = false;
-let resolvedSubtitleTask: string | undefined;
 let diarizationChange: 'remove' | 'reprocess' | null = null;
 let applyingDiarizationChange = false;
 let loadReprocessInput: (() => Promise<TranscriptionInput>) | undefined;
@@ -131,10 +131,39 @@ function showControls(): void {
 	localize();
 }
 
+function renderStages(stages: TaskStage[]): void {
+	const container = element('progress');
+	const rows = stages.map((stage, index) => {
+		let row = container.children[index] as HTMLElement | undefined;
+		if (row?.dataset.stage !== stage.name) {
+			row = document.createElement('div');
+			row.dataset.stage = stage.name;
+			row.innerHTML = '<div class="stage-label"><span></span><span></span></div>' +
+				'<div class="stage-track" role="progressbar" aria-valuemin="0" aria-valuemax="100"><span class="stage-fill"></span></div>';
+		}
+		const track = row.lastElementChild!;
+		const fill = track.firstElementChild as HTMLElement;
+		const name = text.stages[stage.name];
+		const percent = stage.mode === 'determinate' ? stage.progress : null;
+		row.firstElementChild!.firstElementChild!.textContent = name;
+		row.firstElementChild!.lastElementChild!.textContent = percent === null ? '' : `${percent}%`;
+		track.setAttribute('aria-label', name);
+		if (percent === null) track.removeAttribute('aria-valuenow');
+		else track.setAttribute('aria-valuenow', String(percent));
+		fill.style.width = percent === null ? '' : `${percent}%`;
+		return row;
+	});
+	if (rows.length !== container.children.length || rows.some((row, i) => row !== container.children[i])) {
+		container.replaceChildren(...rows);
+	}
+	container.hidden = !rows.length;
+}
+
 function updateControls(loading = false): void {
 	const active = !!task && !terminal(task);
-	const subtitleDecision = task?.state === awaitingSubtitleDecision;
-	const locked = active || applyingDiarizationChange || startingTranscription;
+	const subtitleDecision = task?.state === awaitingSubtitleDecision && !cancelling;
+	const cleaningUp = cancelling || task?.state === 'CANCELLING';
+	const locked = active || applyingDiarizationChange || startingTranscription || settlingResult;
 	const editable = !locked && (resultMode ? resultReady && task?.state !== 'FAILED' : sourcePreview);
 	const progressSection = element('transcription-progress');
 	progressSection.hidden = !active;
@@ -147,14 +176,15 @@ function updateControls(loading = false): void {
 		element('videomind-controls').insertBefore(confirmation, element('diarization-confirmation'));
 	}
 	for (const id of ['yes', 'no']) {
-		element<HTMLButtonElement>(id).disabled = subtitleDecision &&
-			(resolvingSubtitleDecision || cancelling || task?.task_id === resolvedSubtitleTask);
+		element<HTMLButtonElement>(id).disabled = subtitleDecision && resolvingSubtitleDecision;
 	}
-	element('status').hidden = subtitleDecision;
+	const stages = active && !subtitleDecision && !cleaningUp ? task?.stages ?? [] : [];
+	renderStages(stages);
+	element('status').hidden = subtitleDecision || (stages.length > 0 && task?.state !== 'GENERATING_MARKDOWN');
 	const cancelled = element('cancelled-status');
 	cancelled.hidden = task?.state !== 'CANCELLED';
 	if (!cancelled.hidden) cancelled.textContent = text.cancelled;
-	markdownField().hidden = active;
+	markdownField().hidden = active || (settlingResult && task?.state === 'COMPLETED');
 	markdownField().readOnly = !editable;
 	titleField().readOnly = !editable;
 	propertiesToggle().disabled = resultMode !== 'structured' || !editable;
@@ -162,11 +192,8 @@ function updateControls(loading = false): void {
 		field.disabled = resultMode === 'structured' ? !editable : locked;
 	});
 	element('action-buttons').classList.toggle('transcribing', locked);
-	const progress = element<HTMLProgressElement>('progress');
-	progress.hidden = !active || subtitleDecision;
-	progress.value = task?.progress || 0;
 	element('cancel').hidden = !active;
-	element<HTMLButtonElement>('cancel').disabled = cancelling;
+	element<HTMLButtonElement>('cancel').disabled = cleaningUp;
 	element('process-video').hidden = task?.state !== 'FAILED';
 	element<HTMLButtonElement>('clip-btn').disabled = loading || locked ||
 		(!originalPopupSucceeded && markdownField().dataset.clipperPlusMarkdown !== 'true');
@@ -287,7 +314,7 @@ export async function flushEditedMarkdown(): Promise<void> {
 }
 
 export async function readLatestVideoResult(): Promise<EditorEntry | null> {
-	if (!resultReady) return null;
+	if (!resultReady || settlingResult) return null;
 	const url = sourceUrl;
 	await flushEditedMarkdown();
 	const cached = await request<CachedResponse>('GET_CACHED_MARKDOWN', { url, structured: true });
@@ -302,13 +329,12 @@ function taskLabel(current: Task): string {
 	const states: Record<string, string> = {
 		QUEUED: text.queued, DOWNLOADING: text.downloading,
 		TRANSCRIBING: text.transcribing, DIARIZING: text.diarizing, GENERATING_MARKDOWN: text.generating,
-		COMPLETED: text.completed, FAILED: text.failed, CANCELLED: text.cancelled,
+		COMPLETED: text.completed, FAILED: text.failed, CANCELLING: text.cancelling, CANCELLED: text.cancelled,
 	};
-	return `${states[current.state] || text.ready}${terminal(current) ? '' : ` · ${Math.round((current.progress || 0) * 100)}%`}`;
+	return states[current.state] || text.ready;
 }
 
 function displayTask(current: Task | null): void {
-	if (current?.state === awaitingSubtitleDecision && current.task_id === resolvedSubtitleTask) return;
 	const wasWaiting = task?.state === awaitingSubtitleDecision;
 	task = current;
 	if (!current || terminal(current)) cancelling = false;
@@ -317,22 +343,18 @@ function displayTask(current: Task | null): void {
 	updateControls();
 }
 
-function stopFailedTask(current: Task, showError: boolean): void {
+function stopFailedTask(current: Task): void {
 	advanceGeneration();
 	startingTranscription = false;
+	settlingResult = false;
 	applyingDiarizationChange = false;
 	resolvingSubtitleDecision = false;
 	diarizationChange = null;
 	pending = null;
 	element('confirmation').hidden = true;
 	displayTask(current);
-	if (showError) {
-		const error = current.error;
-		setError(error && new NativeError(error.code, error.message), false);
-	} else {
-		clearError();
-		setStatus(text.ready);
-	}
+	const error = current.error;
+	setError(error && new NativeError(error.code, error.message), false);
 }
 
 function advanceGeneration(): number {
@@ -348,9 +370,9 @@ function nextGeneration(): number {
 	pending = null;
 	originalTranscriptBlocks = [];
 	startingTranscription = false;
+	settlingResult = false;
 	cancelling = false;
 	resolvingSubtitleDecision = false;
-	resolvedSubtitleTask = undefined;
 	diarizationChange = null;
 	applyingDiarizationChange = false;
 	loadReprocessInput = undefined;
@@ -528,14 +550,16 @@ async function runTranscription(input: TranscriptionInput, epoch: number, replac
 	if (!await currentTabStillMatches(url, epoch)) return;
 	cancelling = false;
 	task = { task_id: accepted.task_id, kind: 'transcription', source_url: url,
-		state: 'QUEUED', progress: 0, message: '', error: null, result: null };
+		state: 'QUEUED', stages: [], message: '', error: null, result: null };
 	sourceUrl = url;
+	startingTranscription = false;
+	applyingDiarizationChange = false;
 	updateControls();
 	await poll(epoch, url, accepted.task_id);
 }
 
 async function startProcessing(useOriginal: boolean, epoch = generation): Promise<void> {
-	if (!pending || epoch !== generation || startingTranscription || applyingDiarizationChange ||
+	if (!pending || epoch !== generation || startingTranscription || applyingDiarizationChange || settlingResult ||
 		(task && (!terminal(task) || task.state === 'FAILED'))) return;
 	epoch = advanceGeneration();
 	const input = pending;
@@ -567,29 +591,24 @@ async function startProcessing(useOriginal: boolean, epoch = generation): Promis
 }
 
 async function resolveSubtitleDecision(useWhisper: boolean): Promise<void> {
-	if (task?.state !== awaitingSubtitleDecision || resolvingSubtitleDecision || cancelling ||
-		task.task_id === resolvedSubtitleTask) return;
+	if (task?.state !== awaitingSubtitleDecision || resolvingSubtitleDecision || cancelling) return;
 	const active = task;
-	const epoch = generation;
+	const epoch = advanceGeneration();
 	const url = sourceUrl;
 	resolvingSubtitleDecision = true;
 	clearError();
 	updateControls();
 	try {
 		if (!await currentTabStillMatches(url, epoch)) return;
-		const { task: resumed } = await request<{ task: Task }>('RESOLVE_SUBTITLE_ALIGNMENT', {
+		const snapshot = await request<TaskStatus>('RESOLVE_SUBTITLE_ALIGNMENT', {
 			task_id: active.task_id, use_whisper: useWhisper,
 		});
-		if (await currentTabStillMatches(url, epoch) && task?.task_id === active.task_id) {
-			if (resumed.state === 'FAILED') {
-				stopFailedTask(resumed, true);
-				return;
-			}
-			resolvedSubtitleTask = active.task_id;
-			if (!terminal(resumed) && !terminal(task)) displayTask(resumed);
-		}
+		await poll(epoch, url, active.task_id, false, snapshot);
 	} catch (error) {
-		if (await currentTabStillMatches(url, epoch) && task?.task_id === active.task_id && !terminal(task)) setError(error, false);
+		if (await currentTabStillMatches(url, epoch) && task?.task_id === active.task_id && !terminal(task)) {
+			setError(error, false);
+			schedulePoll(epoch, url, active.task_id, true);
+		}
 	} finally {
 		if (epoch === generation) {
 			resolvingSubtitleDecision = false;
@@ -599,7 +618,7 @@ async function resolveSubtitleDecision(useWhisper: boolean): Promise<void> {
 }
 
 async function applyDiarizationChange(): Promise<void> {
-	if (!diarizationChange || !cacheVersion || applyingDiarizationChange || startingTranscription || (task && !terminal(task))) return;
+	if (!diarizationChange || !cacheVersion || applyingDiarizationChange || startingTranscription || settlingResult || (task && !terminal(task))) return;
 	const change = diarizationChange;
 	const epoch = advanceGeneration();
 	const url = sourceUrl;
@@ -633,43 +652,67 @@ function schedulePoll(epoch: number, url: string, taskId: string, retrying = fal
 	timer = setTimeout(() => { void poll(epoch, url, taskId, retrying); }, 600);
 }
 
-async function poll(epoch: number, url: string, taskId: string, retrying = false): Promise<void> {
+function resumeTask(current: Task, url: string, epoch: number): void {
+	sourceUrl = url;
+	settlingResult = false;
+	clearError();
+	element('confirmation').hidden = true;
+	displayTask(current);
+	schedulePoll(epoch, url, current.task_id);
+}
+
+async function poll(epoch: number, url: string, taskId: string, retrying = false, snapshot?: TaskStatus): Promise<void> {
 	if (epoch !== generation) return;
-	let observed: Task | null = null;
+	const stillObserving = async () => await currentTabStillMatches(url, epoch) &&
+		(task?.task_id === taskId || (!task && settlingResult));
 	try {
-		const { task: latest } = await request<TaskStatus>('GET_TASK_STATUS', { url, task_id: taskId, structured: true }).catch(error => {
-			if (error instanceof NativeError && error.code === 'TASK_NOT_FOUND') return { task: null };
+		const { task: latest, matches_source } = snapshot ?? await request<TaskStatus>('GET_TASK_STATUS', { url, task_id: taskId, structured: true }).catch(error => {
+			if (error instanceof NativeError && error.code === 'TASK_NOT_FOUND') return { task: null, matches_source: false };
 			throw error;
 		});
-		if (!await currentTabStillMatches(url, epoch) || task?.task_id !== taskId) return;
-		if (latest && latest.task_id !== taskId) {
+		if (!await stillObserving()) return;
+		if (latest && (latest.task_id !== taskId || !(matches_source ?? latest.source_url === task?.source_url))) {
 			schedulePoll(epoch, url, taskId, retrying);
 			return;
 		}
 		if (latest?.state === 'FAILED') {
-			stopFailedTask(latest, true);
+			stopFailedTask(latest);
 			return;
 		}
 		if (retrying || latest?.state === 'COMPLETED') clearError();
-		observed = latest;
-		const hasCachedEditor = markdownField().dataset.clipperPlusMarkdown === 'true';
-		if (!observed || observed.state === 'COMPLETED' || (terminal(observed) && !hasCachedEditor)) {
-			const cached = await request<CachedResponse>('GET_CACHED_MARKDOWN', { url, structured: true });
-			await originalPopupReady;
-			if (!await currentTabStillMatches(url, epoch)) return;
-			task = observed;
-			if (cached.entry) displayCached(cached.entry, cached.IsDiarization, url, cached.edit_error);
-			else setStatus(text.ready);
+		if (latest && !terminal(latest)) {
+			displayTask(latest);
+			schedulePoll(epoch, url, taskId);
+			return;
 		}
-		displayTask(observed);
-		if (observed && !terminal(observed)) schedulePoll(epoch, url, taskId);
+		settlingResult = latest?.state !== 'CANCELLED' || !resultReady;
+		displayTask(latest);
+		if (!settlingResult) return;
+
+		const cached = await request<CachedResponse>('GET_CACHED_MARKDOWN', { url, structured: true });
+		if (!await stillObserving()) return;
+		if (cached.active_task) {
+			resumeTask(cached.active_task, url, epoch);
+			return;
+		}
+		await originalPopupReady;
+		if (!await stillObserving()) return;
+		if (!cached.entry && (latest?.state === 'COMPLETED' || resultReady)) {
+			throw new NativeError('VIDEO_CACHE_CHANGED', text.errors.VIDEO_CACHE_CHANGED);
+		}
+		settlingResult = false;
+		if (cached.entry) displayCached(cached.entry, cached.IsDiarization, url, cached.edit_error);
+		else {
+			if (!latest) setStatus(text.ready);
+			updateControls();
+		}
 	} catch (error) {
-		if (!await currentTabStillMatches(url, epoch) || task?.task_id !== taskId) return;
-		if (observed?.state === 'CANCELLED') displayTask(observed);
-		else if (error instanceof NativeError && error.retryable) {
+		if (!await stillObserving()) return;
+		if (task?.state === 'CANCELLED') {
+			settlingResult = false;
+			updateControls();
+		} else if (error instanceof NativeError && error.retryable) {
 			schedulePoll(epoch, url, taskId, true);
-		} else if (observed?.state === 'COMPLETED') {
-			displayTask(observed);
 		}
 		setError(error, false);
 	}
@@ -703,22 +746,23 @@ function attachVideoControls(): void {
 	});
 	element('change-speakers').addEventListener('click', () => { void applyDiarizationChange(); });
 	element('cancel').addEventListener('click', async () => {
-		if (!task || terminal(task) || cancelling) return;
+		if (!task || terminal(task) || cancelling || task.state === 'CANCELLING') return;
 		const active = task;
-		const epoch = generation;
+		const epoch = advanceGeneration();
+		const url = sourceUrl;
 		cancelling = true;
+		resolvingSubtitleDecision = false;
+		setStatus(text.cancelling);
 		updateControls();
 		try {
-			const { task: cancelled } = await request<TaskStatus>('CANCEL_TASK', { task_id: active.task_id });
-			if (cancelled?.state === 'FAILED' && cancelled.task_id === active.task_id &&
-				await currentTabStillMatches(sourceUrl, epoch) && task?.task_id === active.task_id) {
-				stopFailedTask(cancelled, true);
-			}
+			const snapshot = await request<TaskStatus>('CANCEL_TASK', { task_id: active.task_id });
+			await poll(epoch, url, active.task_id, false, snapshot);
 		} catch (error) {
-			if (epoch === generation && task?.task_id === active.task_id && !terminal(task)) {
+			if (await currentTabStillMatches(url, epoch) && task?.task_id === active.task_id && !terminal(task)) {
 				cancelling = false;
-				updateControls();
+				displayTask(task);
 				setError(error, false);
+				schedulePoll(epoch, url, active.task_id, true);
 			}
 		}
 	});
@@ -793,13 +837,9 @@ export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined
 	};
 
 	const resume = (current: Task, operation: number) => {
-		sourceUrl = pageUrl;
-		clearError();
-		element('confirmation').hidden = true;
-		displayTask(current);
+		resumeTask(current, pageUrl, operation);
 		onVideoReady();
 		measure('task_progress_rendered', popupOpenedAt);
-		schedulePoll(operation, pageUrl, current.task_id);
 	};
 
 	const loadVideo = async (operation: number, current: Task | null, matchesSource: boolean) => {
@@ -887,7 +927,7 @@ export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined
 		const current = snapshot.task;
 		const matchesSource = snapshot.matches_source ?? (current?.source_url === pageUrl);
 		if (matchesSource && current?.state === 'FAILED') {
-			stopFailedTask(current, typeof current.failed_at_ms === 'number' && current.failed_at_ms >= performance.timeOrigin);
+			stopFailedTask(current);
 			onVideoReady();
 			return;
 		}

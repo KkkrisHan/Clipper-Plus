@@ -26,8 +26,14 @@ export interface Configuration {
 }
 export interface Result { markdown: string; title: string; IsDiarization?: boolean }
 export interface OriginalSubtitle { text: string; start?: number; end?: number }
+export interface TaskStage {
+	name: 'download' | 'transcribe' | 'diarization';
+	status: 'running' | 'completed';
+	mode: 'determinate' | 'indeterminate';
+	progress: number | null;
+}
 export interface Task {
-	task_id: string; kind: 'transcription'; source_url: string; state: string; progress: number;
+	task_id: string; kind: 'transcription'; source_url: string; state: string; stages: TaskStage[];
 	message: string; result: Result | null; error: SafeError | null;
 	failed_at_ms?: number;
 }

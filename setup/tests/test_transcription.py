@@ -225,7 +225,10 @@ class PipelineTests(unittest.TestCase):
             self.assertEqual(list(Path(root).iterdir()), [])
         self.assertEqual([call.args[0] for call in child.call_args_list], [downloader._download_worker, workflow._diarize_worker])
         self.assertEqual(child.call_args.args[1], ("audio.webm",))
-        self.assertEqual([call.args[0] for call in progress.call_args_list], ["DOWNLOADING", "DIARIZING", "GENERATING_MARKDOWN"])
+        self.assertEqual([(call.args[0], call.args[1], call.args[3:]) for call in progress.call_args_list], [
+            ("DOWNLOADING", None, ()), ("DOWNLOADING", None, (True,)),
+            ("DIARIZING", None, ()), ("DIARIZING", None, (True,)), ("GENERATING_MARKDOWN", None, ()),
+        ])
         self.assertIs(assemble.call_args.args[3], original)
         self.assertIn("[Speaker1] Original caption.", result["result"]["content"])
         self.assertTrue(result["IsDiarization"])
@@ -261,22 +264,28 @@ class PipelineTests(unittest.TestCase):
         self.assertNotIn("metadata", clip)
         self.assertIs(result["IsDiarization"], False)
         self.assertIs(assemble.call_args.kwargs["original_subtitles"], False)
-        self.assertEqual(progress.call_args.args[0], "GENERATING_MARKDOWN")
+        self.assertEqual([(call.args[0], call.args[1], call.args[3:]) for call in progress.call_args_list], [
+            ("DOWNLOADING", None, ()), ("DOWNLOADING", None, (True,)),
+            ("TRANSCRIBING", None, ()), ("TRANSCRIBING", None, (True,)), ("GENERATING_MARKDOWN", None, ()),
+        ])
 
     def test_diarization_uses_the_downloaded_audio_after_whisper(self):
         transcribed = [{"start": 0, "end": 3, "text": "Overlap. Other.", "words": [
             {"start": 0, "end": 1, "text": "Overlap."}, {"start": 2, "end": 3, "text": " Other."},
         ]}]
         turns = [{"start": 0, "end": 1, "speaker": "Alice"}, {"start": 0, "end": 1, "speaker": "Bob"}]
+        progress = Mock()
         with tempfile.TemporaryDirectory() as root, patch.object(workflow, "_run_child", side_effect=[
             {"audio": "audio.webm", "metadata": {}}, transcribed, turns,
         ]) as child:
-            result = workflow.process_video("https://example.com/v", {}, {}, Mock(), threading.Event(), root,
+            result = workflow.process_video("https://example.com/v", {}, {}, progress, threading.Event(), root,
                                             is_diarization=True)
             self.assertEqual(list(Path(root).iterdir()), [])
         self.assertEqual([call.args[0] for call in child.call_args_list],
                          [downloader._download_worker, transcription._whisper_worker, workflow._diarize_worker])
         self.assertEqual(child.call_args.args[1], ("audio.webm",))
+        self.assertEqual([call.args[0] for call in progress.call_args_list if call.args[3:] == ()],
+                         ["DOWNLOADING", "TRANSCRIBING", "DIARIZING", "GENERATING_MARKDOWN"])
         self.assertEqual(result["result"]["content"].split("## Transcript\n", 1)[1],
                          "\n[00:00:00] [Speaker1&Speaker2] Overlap.\n")
         self.assertIs(result["IsDiarization"], True)
@@ -429,7 +438,7 @@ class PipelineTests(unittest.TestCase):
                     self.assertIs(type(word["start"]), float)
                     self.assertIs(type(word["end"]), float)
                 self.assertEqual(len(segments), 3)
-                self.assertEqual([call.args[0][1][1] for call in connection.send.call_args_list], [.7, .9])
+                self.assertEqual([call.args[0][1][1] for call in connection.send.call_args_list], [50, 99])
 
     def test_whisper_batch_iteration_failure_is_safe(self):
         def fail():
@@ -485,6 +494,28 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(options["format"], "bestaudio/best")
         self.assertEqual(Path(options["outtmpl"]), root / "audio.%(ext)s")
         self.assertNotIn("postprocessors", options)
+
+    def test_download_progress_uses_exact_byte_counts_until_validation(self):
+        with tempfile.TemporaryDirectory() as directory, patch("videomind.download_network.GuardedYoutubeDL") as factory:
+            root = Path(directory).resolve()
+            audio = root / "audio.wav"
+            write_pcm(audio)
+            connection = Mock()
+
+            def extract(url, download):
+                options = factory.call_args.args[0]
+                hook = options["progress_hooks"][0]
+                hook({"status": "downloading", "downloaded_bytes": 20, "total_bytes_estimate": 100})
+                hook({"status": "downloading", "downloaded_bytes": 42, "total_bytes": 100})
+                hook({"status": "downloading", "downloaded_bytes": 80, "total_bytes_estimate": 120})
+                hook({"status": "downloading", "downloaded_bytes": 100, "total_bytes": 100})
+                hook({"status": "finished", "downloaded_bytes": 100, "total_bytes": 100})
+                options["post_hooks"][0](str(audio))
+                return {}
+
+            factory.return_value.__enter__.return_value.extract_info.side_effect = extract
+            downloader._download_worker("https://example.com/v", root, {}, connection)
+            self.assertEqual([call.args[0][1][1] for call in connection.send.call_args_list], [42, None, 99, None])
 
     def test_download_rejects_incomplete_and_unreadable_media(self):
         with tempfile.TemporaryDirectory() as directory:

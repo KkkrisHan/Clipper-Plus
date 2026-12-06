@@ -1,5 +1,6 @@
 """One in-memory operation, owned by the independent engine process."""
 from copy import deepcopy
+import math
 import threading
 import time
 from types import GeneratorType
@@ -11,6 +12,7 @@ from .errors import AppError
 
 TERMINAL = {"COMPLETED", "FAILED", "CANCELLED"}
 WAITING_FOR_SUBTITLE_DECISION = "WAITING_FOR_SUBTITLE_DECISION"
+STAGES = {"DOWNLOADING": "download", "TRANSCRIBING": "transcribe", "DIARIZING": "diarization"}
 
 
 class JobManager:
@@ -31,7 +33,7 @@ class JobManager:
             self._check_available()
             self._cancel = threading.Event()
             self._task = {"task_id": uuid4().hex, "kind": kind, "source_url": source_url,
-                          "state": "QUEUED", "progress": 0.0,
+                          "state": "QUEUED", "stages": [],
                           "message": "Task queued.",
                           "result": None, "error": None}
             identifier, cancel = self._task["task_id"], self._cancel
@@ -42,12 +44,32 @@ class JobManager:
         threading.Thread(target=self._run, args=(identifier, worker, cancel, decision), daemon=True,
                          name=f"videomind-{self._task['kind']}").start()
 
-    def _progress(self, identifier, state, progress, message):
-        if state not in {"DOWNLOADING", "TRANSCRIBING", "DIARIZING", "GENERATING_MARKDOWN"}:
-            return
+    def _progress(self, identifier, state, progress, message, completed=False):
         with self._lock:
-            if self._task["task_id"] == identifier:
-                self._task.update(state=state, progress=max(0.0, min(1.0, float(progress))), message=message)
+            task = self._task
+            if (task["task_id"] != identifier or self._cancel.is_set() or task["state"] in TERMINAL
+                    or task["state"] in {WAITING_FOR_SUBTITLE_DECISION, "GENERATING_MARKDOWN"}):
+                return
+            stages = task["stages"]
+            running = stages[-1] if stages and stages[-1]["status"] == "running" else None
+            name = STAGES.get(state)
+            if name:
+                if running is None:
+                    if completed or any(stage["name"] == name for stage in stages):
+                        return
+                    running = {"name": name, "status": "running", "progress": None}
+                    stages.append(running)
+                elif running["name"] != name:
+                    return
+                if completed:
+                    running.update(status="completed", mode="determinate", progress=100)
+                elif progress is None or not math.isfinite(progress):
+                    running["mode"] = "indeterminate"
+                else:
+                    running.update(mode="determinate", progress=max(running["progress"] or 0, min(99, int(progress))))
+            elif state != "GENERATING_MARKDOWN":
+                return
+            task.update(state=state, message=message)
 
     def _run(self, identifier, worker, cancel, decision):
         try:
@@ -87,14 +109,16 @@ class JobManager:
                     if stored is not None:
                         public_result = {"result": stored, "IsDiarization": result.get("IsDiarization") is True}
                 with self._lock:
-                    self._task.update(state="COMPLETED", progress=1.0, message="Task completed.", result=public_result)
+                    self._task.update(state="COMPLETED", message="Task completed.", result=public_result)
         except Exception as exc:
             error = exc if isinstance(exc, AppError) else AppError("PROCESSING_FAILED", "The task failed. Check the installation and try again.")
             with self._lock:
                 cache_errors = {"MARKDOWN_PERSISTENCE_FAILED", "MARKDOWN_STORE_UNAVAILABLE"}
                 cancelled = error.code == "CANCELLED" or (cancel.is_set() and error.code not in cache_errors)
                 self._task.update(state="CANCELLED" if cancelled else "FAILED", message="Task cancelled." if cancelled else error.message, result=None, error=AppError("CANCELLED", "Task cancelled.").to_dict() if cancelled else error.to_dict())
-                if not cancelled and self._task["kind"] == "transcription":
+                if cancelled:
+                    self._task["stages"] = []
+                elif self._task["kind"] == "transcription":
                     self._task["failed_at_ms"] = time.time_ns() / 1_000_000
 
     def status(self, identifier=None, *, include_result=True, structured=False):
@@ -115,16 +139,15 @@ class JobManager:
             if self._waiting is not None:
                 self._start_worker(identifier, self._waiting, self._cancel, use_whisper)
                 self._waiting = None
-                state = "TRANSCRIBING" if use_whisper else "GENERATING_MARKDOWN"
-                self._task.update(state=state, message="Preparing to resume subtitle processing.")
-            return self.status()
+                self._task.update(state="QUEUED", message="Preparing to resume subtitle processing.")
+            return self.status(include_result=False)
 
     def cancel(self, identifier):
         with self._completion_lock, self._lock:
             self.status(identifier, include_result=False)
             if self._task["state"] not in TERMINAL:
                 self._cancel.set()
-                self._task["message"] = "Cancelling; waiting for worker cleanup."
+                self._task.update(state="CANCELLING", stages=[], message="Cancelling; waiting for worker cleanup.")
             if self._waiting is not None:
                 steps, self._waiting = self._waiting, None
                 try:
@@ -132,4 +155,4 @@ class JobManager:
                 finally:
                     error = AppError("CANCELLED", "Task cancelled.")
                     self._task.update(state="CANCELLED", message=error.message, error=error.to_dict())
-            return self.status()
+            return self.status(include_result=False)

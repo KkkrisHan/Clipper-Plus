@@ -1,4 +1,6 @@
 """Whisper model loading and batch inference for a downloaded audio file."""
+import math
+
 from .errors import AppError, _log_exception, _safe_error
 from .whisper_models import DEFAULT_MODEL, load_model
 
@@ -18,7 +20,7 @@ def _whisper_worker(audio, config, connection):
         segments, info = pipeline.transcribe(audio, language=None, task="transcribe", multilingual=True,
                                              batch_size=8, beam_size=5, vad_filter=True, word_timestamps=True)
         output = []
-        duration = max(float(getattr(info, "duration", 0) or 0), 1)
+        duration = float(getattr(info, "duration", 0) or 0)
         last = -1
         for segment in segments:
             start, end = float(segment.start), float(segment.end)
@@ -27,10 +29,11 @@ def _whisper_worker(audio, config, connection):
                 words = [{"start": float(word.start), "end": float(word.end), "text": word.word}
                          for word in (getattr(segment, "words", None) or [])]
                 output.append({"start": start, "end": end, "text": text, "words": words})
-            percent = int(min(100, max(0, end) * 100 / duration))
-            if percent > last:
-                last = percent
-                connection.send(("progress", ("TRANSCRIBING", 0.5 + 0.4 * percent / 100, "Transcribing speech.")))
+            if math.isfinite(duration) and duration > 0 and 0 <= end <= duration:
+                percent = min(99, int(end / duration * 100))
+                if percent > last:
+                    last = percent
+                    connection.send(("progress", ("TRANSCRIBING", percent, "Transcribing speech.")))
         return output
     except FFmpegError as exc:
         _log_exception("whisper_audio_decode", exc)

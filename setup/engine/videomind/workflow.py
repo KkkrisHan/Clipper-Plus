@@ -211,7 +211,8 @@ def validate_original_subtitles(subtitles):
 
 
 def _transcribe_audio(audio, whisper_config, on_progress, cancel_event):
-    on_progress("TRANSCRIBING", 0.5, "Loading Whisper and detecting the spoken language.")
+    _cancelled(cancel_event)
+    on_progress("TRANSCRIBING", None, "Loading Whisper and detecting the spoken language.")
     result = _run_child(_whisper_worker, (audio, whisper_config), cancel_event, on_progress, timeout=28800)
     _cancelled(cancel_event)
     try:
@@ -221,6 +222,7 @@ def _transcribe_audio(audio, whisper_config, on_progress, cancel_event):
     if not has_words:
         raise AppError("NO_SPEECH_DETECTED", "No speech was detected in this video.")
     _cancelled(cancel_event)
+    on_progress("TRANSCRIBING", None, "Transcription complete.", True)
     return result
 
 
@@ -263,16 +265,21 @@ def process_video_steps(url: str, page_metadata: dict, whisper_config: dict,
                 directory = tempfile.mkdtemp(prefix="videomind-", dir=temp_root)
                 if shutil.disk_usage(directory).free < 256 * 1024 * 1024:
                     raise AppError("INSUFFICIENT_DISK_SPACE", "At least 256 MB of free space is required to start processing.")
-                on_progress("DOWNLOADING", 0.01, "Downloading audio.")
+                _cancelled(cancel_event)
+                on_progress("DOWNLOADING", None, "Downloading audio.")
                 downloaded = _run_child(_download_worker, (url, directory, service_config or {}), cancel_event, on_progress, timeout=7200)
                 audio, video_metadata = downloaded["audio"], downloaded["metadata"]
                 _cancelled(cancel_event)
+                on_progress("DOWNLOADING", None, "Audio downloaded.", True)
             if needs_whisper:
                 transcribe_result = _transcribe_audio(audio, whisper_config, on_progress, cancel_event)
                 have_transcribed = True
             if is_diarization:
-                on_progress("DIARIZING", 0.9 if have_transcribed else 0.5, "Identifying speakers.")
+                _cancelled(cancel_event)
+                on_progress("DIARIZING", None, "Identifying speakers.")
                 diarize_result = _run_child(_diarize_worker, (audio,), cancel_event, on_progress, timeout=28800)
+                _cancelled(cancel_event)
+                on_progress("DIARIZING", None, "Speakers identified.", True)
             _cancelled(cancel_event)
             if (not have_transcribed and is_diarization
                     and not check_subtitle_alignment(transcribe_result, diarize_result)):
@@ -283,7 +290,7 @@ def process_video_steps(url: str, page_metadata: dict, whisper_config: dict,
                     have_transcribed = True
                 else:
                     diarize_result = None
-            on_progress("GENERATING_MARKDOWN", 0.95, "Preparing the transcript.")
+            on_progress("GENERATING_MARKDOWN", None, "Preparing the transcript.")
             markers = []
             result = get_result(url, page_metadata, video_metadata, transcribe_result, diarize_result,
                                 original_subtitles=not have_transcribed,

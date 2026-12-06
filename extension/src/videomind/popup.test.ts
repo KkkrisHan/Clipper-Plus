@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { compile } from 'sass';
-import type { CachedResultEntry, MarkdownEntry, OriginalSubtitle, Task, VideoProperty } from './protocol';
+import type { CachedResultEntry, MarkdownEntry, OriginalSubtitle, Task, TaskStage, VideoProperty } from './protocol';
 import { setupPropertiesToggle } from '../utils/popup-properties';
 
 vi.mock('../utils/i18n', () => ({ translatePage: async () => {}, setupLanguageAndDirection: async () => {} }));
@@ -31,6 +31,7 @@ let startCalls: number;
 let beforeStartReply: (() => Promise<void>) | null;
 let removalFails: boolean;
 let cacheLookupFails: boolean;
+let beforeCacheReply: (() => Promise<void>) | null;
 let selectedUiLanguage: string | undefined;
 let backendUiLanguage: 'en' | 'zh-CN' | 'ja';
 let originalTranscript: unknown;
@@ -42,7 +43,7 @@ beforeEach(async () => {
 	vi.resetModules();
 	document.documentElement.innerHTML = markup.replace(/^[\s\S]*?<html[^>]*>|<\/html>[\s\S]*$/g, '');
 	calls = []; requests = []; current = null; cachedEntry = null; structuredEntry = null; failedSave = null;
-	cacheLookupFails = false; selectedUiLanguage = undefined; backendUiLanguage = 'en';
+	cacheLookupFails = false; beforeCacheReply = null; selectedUiLanguage = undefined; backendUiLanguage = 'en';
 	isDiarization = false; processingOnStart = false; removalFails = false; startError = null;
 	startCalls = 0; beforeStartReply = null;
 	statusCalls = 0; delayedStatusCall = null; timedOutStatusCall = null; resolveDelayedStatus = null;
@@ -58,6 +59,7 @@ beforeEach(async () => {
 			calls.push(req.type); requests.push({ type: req.type, payload: req.payload || {} });
 			let data: any = {};
 			if (req.type === 'GET_CACHED_MARKDOWN') {
+				await beforeCacheReply?.();
 				if (cacheLookupFails) return { id: req.id, status: 'error', error: { code: 'CACHE_READ_FAILED', message: 'Could not read saved Markdown.', retryable: true } };
 				const active = current && !['COMPLETED', 'FAILED', 'CANCELLED'].includes(current.state);
 				data = { entry: structuredEntry ?? legacyCacheResponse(), language: backendUiLanguage, IsDiarization: isDiarization,
@@ -71,6 +73,8 @@ beforeEach(async () => {
 				if (statusCalls === delayedStatusCall) return new Promise(resolve => {
 					resolveDelayedStatus = value => resolve({ id: req.id, status: 'ok', data: value });
 				});
+				if (req.payload.task_id && req.payload.task_id !== current?.task_id) return { id: req.id, status: 'error',
+					error: { code: 'TASK_NOT_FOUND', message: 'The task was replaced.', retryable: false } };
 				data = { task: current, matches_source: current?.source_url === req.payload.url };
 			}
 			const subtitleProcessing = req.type === 'START_SUBTITLE_PROCESSING';
@@ -89,7 +93,8 @@ beforeEach(async () => {
 				const result = { markdown, title: 'A video', IsDiarization: isDiarization };
 				current = { task_id: taskId, kind: 'transcription', source_url: req.payload.url,
 					state: startError ? 'FAILED' : processingOnStart ? 'DIARIZING' : 'COMPLETED',
-					progress: startError ? 0 : processingOnStart ? .9 : 1,
+					stages: startError ? [] : processingOnStart
+						? [completedStage('download'), runningStage('diarization', 90)] : [],
 					message: '', error: startError, result: processingOnStart || startError ? null : result,
 					...(startError ? { failed_at_ms: performance.timeOrigin + performance.now() } : {}) };
 				if (!processingOnStart && !startError) cachedEntry = { ...result, url: req.payload.url, completed_at: '', task_id: taskId,
@@ -116,9 +121,13 @@ beforeEach(async () => {
 					IsDiarization: false, cache_version: 'cached-task:0' };
 				data = { entry: legacyCacheResponse() };
 			}
-			if (req.type === 'CANCEL_TASK' && current) current = { ...current, state: 'CANCELLED' };
+			if (req.type === 'CANCEL_TASK' && current) {
+				current = { ...current, state: 'CANCELLED', stages: [] };
+				data = { task: current };
+			}
 			if (req.type === 'RESOLVE_SUBTITLE_ALIGNMENT' && current) {
-				current = { ...current, state: req.payload.use_whisper ? 'TRANSCRIBING' : 'COMPLETED', progress: .63 };
+				current = { ...current, state: req.payload.use_whisper ? 'TRANSCRIBING' : 'COMPLETED',
+					stages: req.payload.use_whisper ? [...current.stages, runningStage('transcribe', 63)] : current.stages };
 				if (!req.payload.use_whisper) {
 					cachedEntry = { url: activeUrl, markdown: editor().value, title: 'A video',
 						IsDiarization: false, completed_at: '', task_id: current.task_id };
@@ -132,6 +141,15 @@ beforeEach(async () => {
 });
 afterEach(() => window.dispatchEvent(new Event('pagehide')));
 
+const runningStage = (name: TaskStage['name'], progress: number | null): TaskStage => ({
+	name, status: 'running', mode: progress === null ? 'indeterminate' : 'determinate', progress,
+});
+const completedStage = (name: TaskStage['name']): TaskStage => ({
+	name, status: 'completed', mode: 'determinate', progress: 100,
+});
+const progressList = () => document.getElementById('progress')!;
+const progressRows = () => Array.from(progressList().querySelectorAll('[role="progressbar"]'));
+const progressValue = () => progressRows().pop()?.getAttribute('aria-valuenow');
 const click = (id: string) => (document.getElementById(id) as HTMLButtonElement).click();
 const titleField = () => document.getElementById('note-name-field') as HTMLTextAreaElement;
 const editor = () => document.getElementById('note-content-field') as HTMLTextAreaElement;
@@ -210,7 +228,7 @@ describe('Video integration in the upstream popup', () => {
 		installPropertyFormFixture();
 		const { result } = seedResult();
 		current = { task_id: 'stale-completion', kind: 'transcription', source_url: activeUrl, state: 'COMPLETED',
-			progress: 1, message: '', error: null, result: { title: 'Stale title', markdown: 'Stale task body' } };
+			stages: [], message: '', error: null, result: { title: 'Stale title', markdown: 'Stale task body' } };
 		await open();
 		expect(requests).toEqual(['GET_TASK_STATUS', 'GET_CACHED_MARKDOWN'].map(type => ({ type, payload: { url: activeUrl, structured: true } })));
 		expect(titleField().value).toBe(result.properties.title);
@@ -325,23 +343,24 @@ describe('Video integration in the upstream popup', () => {
 		expect(document.querySelector('.clipper')?.hasAttribute('inert')).toBe(true);
 		expect((document.getElementById('clip-btn') as HTMLButtonElement).disabled).toBe(true);
 		current = { task_id: 'active', kind: 'transcription', source_url: activeUrl,
-			state: 'TRANSCRIBING', progress: 0.42, message: '', error: null, result: null };
+			state: 'TRANSCRIBING', stages: [runningStage('transcribe', 42)], message: '', error: null, result: null };
 		resolveDelayedStatus!({ task: current });
 		await opening;
 		expect((document.getElementById('note-content-field') as HTMLTextAreaElement).hidden).toBe(true);
-		expect((document.getElementById('progress') as HTMLProgressElement).value).toBe(0.42);
+		expect(progressValue()).toBe('42');
 	});
 
-	it.each(['DOWNLOADING', 'TRANSCRIBING', 'DIARIZING'])('reopens during %s without waiting for extraction or cache', async state => {
+	it.each(['DOWNLOADING', 'TRANSCRIBING', 'DIARIZING'] as const)('reopens during %s without waiting for extraction or cache', async state => {
 		const extract = vi.fn(() => new Promise<never>(() => {}));
 		current = { task_id: 'active', kind: 'transcription', source_url: activeUrl,
-			state, progress: 0.42, message: '', error: null, result: null };
-		for (const progress of [0.42, 0.46, 0.51]) {
-			current.progress = progress;
+			state, stages: [], message: '', error: null, result: null };
+		const name = ({ DOWNLOADING: 'download', TRANSCRIBING: 'transcribe', DIARIZING: 'diarization' } as const)[state];
+		for (const progress of [42, 46, 51]) {
+			current.stages = [runningStage(name, progress)];
 			vi.resetModules();
 			const { initializeVideoPopupIfNeeded } = await import('./popup');
 			await initializeVideoPopupIfNeeded(activeUrl, extract);
-			expect((document.getElementById('progress') as HTMLProgressElement).value).toBe(progress);
+			expect(progressValue()).toBe(String(progress));
 			expect((document.getElementById('cancel') as HTMLButtonElement).hidden).toBe(false);
 			window.dispatchEvent(new Event('pagehide'));
 		}
@@ -351,37 +370,114 @@ describe('Video integration in the upstream popup', () => {
 
 	it('drops an in-flight poll response after closing the popup', async () => {
 		current = { task_id: 'active', kind: 'transcription', source_url: activeUrl,
-			state: 'DIARIZING', progress: 0.9, message: '', error: null, result: null };
+			state: 'DIARIZING', stages: [completedStage('download'), runningStage('diarization', 90)], message: '', error: null, result: null };
 		delayedStatusCall = 2;
 		await open();
 		await vi.waitFor(() => expect(resolveDelayedStatus).not.toBeNull(), { timeout: 1500 });
 		window.dispatchEvent(new Event('pagehide'));
-		resolveDelayedStatus!({ task: { ...current, state: 'COMPLETED', progress: 1 } });
+		resolveDelayedStatus!({ task: { ...current, state: 'COMPLETED' } });
 		await new Promise(resolve => setTimeout(resolve, 650));
 		expect(calls).toEqual(['GET_TASK_STATUS', 'GET_TASK_STATUS']);
+	});
+
+	it('reopens after a stage transition and switches from indeterminate to reported progress', async () => {
+		current = { task_id: 'active', kind: 'transcription', source_url: activeUrl, state: 'DOWNLOADING',
+			stages: [runningStage('download', null)], message: '', error: null, result: null };
+		await open();
+		expect(progressValue()).toBeNull();
+		close();
+		current = { ...current, state: 'TRANSCRIBING',
+			stages: [completedStage('download'), runningStage('transcribe', null)] };
+		await open();
+		const [download, transcribe] = progressRows();
+		expect(download.getAttribute('aria-valuenow')).toBe('100');
+		expect(transcribe.getAttribute('aria-valuenow')).toBeNull();
+		current.stages = [completedStage('download'), runningStage('transcribe', 35)];
+		await vi.waitFor(() => expect(transcribe.getAttribute('aria-valuenow')).toBe('35'), { timeout: 1500 });
+		expect(progressRows()[0]).toBe(download);
+		expect(download.getAttribute('aria-valuenow')).toBe('100');
+		expect(startCalls).toBe(0);
+	});
+
+	it('drops a stale stage reply after cancellation and observes the next task on reopen', async () => {
+		const downloading: Task = { task_id: 'old', kind: 'transcription', source_url: activeUrl,
+			state: 'DOWNLOADING', stages: [runningStage('download', 31)], message: '', error: null, result: null };
+		current = downloading;
+		delayedStatusCall = 2;
+		await open();
+		await vi.waitFor(() => expect(resolveDelayedStatus).not.toBeNull(), { timeout: 1500 });
+		click('cancel');
+		expect(progressList().hidden).toBe(true);
+		await vi.waitFor(() => expect(document.getElementById('cancelled-status')?.hidden).toBe(false));
+		close();
+		current = { ...downloading, task_id: 'new', stages: [runningStage('download', 12)] };
+		await open();
+		resolveDelayedStatus!({ task: downloading });
+		await vi.waitFor(() => expect(progressValue()).toBe('12'));
+		expect(document.getElementById('cancelled-status')?.hidden).toBe(true);
+	});
+
+	it.each(['COMPLETED', 'CANCELLED'])('publishes %s while cache and upstream content are still loading', async state => {
+		current = { task_id: 'active', kind: 'transcription', source_url: activeUrl, state: 'TRANSCRIBING',
+			stages: [completedStage('download'), runningStage('transcribe', null)], message: '', error: null, result: null };
+		const { initializeVideoPopupIfNeeded, markOriginalPopupReady } = await import('./popup');
+		await initializeVideoPopupIfNeeded(activeUrl, async () => null);
+		expect(progressRows()).toHaveLength(2);
+
+		let finishCache: (() => void) | undefined;
+		beforeCacheReply = () => new Promise<void>(resolve => { finishCache = resolve; });
+		if (state === 'COMPLETED') seedResult();
+		current = { ...current, state };
+		await vi.waitFor(() => expect(finishCache).toBeDefined(), { timeout: 1500 });
+		expect(progressRows()).toHaveLength(0);
+		expect(document.getElementById('cancel')?.hidden).toBe(true);
+		expect(document.getElementById('cancelled-status')?.hidden).toBe(state !== 'CANCELLED');
+		expect((document.getElementById('clip-btn') as HTMLButtonElement).disabled).toBe(true);
+		expect(editor().readOnly).toBe(true);
+
+		finishCache!();
+		markOriginalPopupReady();
+		await vi.waitFor(() => expect((document.getElementById('clip-btn') as HTMLButtonElement).disabled).toBe(false));
+		expect(editor().hidden).toBe(false);
+		if (state === 'COMPLETED') expect(editor().value).toBe(structuredEntry?.result.content);
+	});
+
+	it('replaces a missing tracked task with the matching active task before upstream content is ready', async () => {
+		current = { task_id: 'old', kind: 'transcription', source_url: activeUrl, state: 'TRANSCRIBING',
+			stages: [completedStage('download'), runningStage('transcribe', 31)], message: '', error: null, result: null };
+		const { initializeVideoPopupIfNeeded } = await import('./popup');
+		const extract = vi.fn(() => Promise.resolve(null));
+		await initializeVideoPopupIfNeeded(activeUrl, extract);
+		expect(progressRows()).toHaveLength(2);
+		current = { ...current, task_id: 'new', state: 'DOWNLOADING', stages: [runningStage('download', 12)] };
+		await vi.waitFor(() => expect(progressValue()).toBe('12'), { timeout: 1500 });
+		expect(progressRows()).toHaveLength(1);
+		expect(extract).not.toHaveBeenCalled();
+		await vi.waitFor(() => expect(requests.some(request => request.payload.task_id === 'new')).toBe(true), { timeout: 1500 });
+		expect(progressValue()).toBe('12');
 	});
 
 	it.each([1, 2])('recovers an IPC timeout on status call %s with one observer', async failedCall => {
 		timedOutStatusCall = failedCall;
 		current = { task_id: 'active', kind: 'transcription', source_url: activeUrl,
-			state: 'DIARIZING', progress: 0.9, message: '', error: null, result: null };
+			state: 'DIARIZING', stages: [completedStage('download'), runningStage('diarization', 90)], message: '', error: null, result: null };
 		await open();
 		await vi.waitFor(() => expect(document.getElementById('error')?.textContent).toContain('IPC_RESPONSE_TIMEOUT'), { timeout: 1500 });
-		current.progress = 0.92;
-		await vi.waitFor(() => expect((document.getElementById('progress') as HTMLProgressElement).value).toBe(0.92), { timeout: 1500 });
+		current.stages = [completedStage('download'), runningStage('diarization', 92)];
+		await vi.waitFor(() => expect(progressValue()).toBe('92'), { timeout: 1500 });
 		expect((document.getElementById('error') as HTMLElement).hidden).toBe(true);
 		expect(calls).toEqual(Array(failedCall + 1).fill('GET_TASK_STATUS'));
 	});
 
 	it.each(['FAILED', 'CANCELLED'])('recovers a %s task that stopped while closed without submitting again', async state => {
 		current = { task_id: 'active', kind: 'transcription', source_url: activeUrl,
-			state, progress: 0.9, message: '', result: null, failed_at_ms: performance.timeOrigin - 10, error: state === 'FAILED'
+			state, stages: [completedStage('download'), runningStage('diarization', 90)], message: '', result: null, failed_at_ms: performance.timeOrigin - 10, error: state === 'FAILED'
 				? { code: 'DIARIZATION_FAILED', message: '', retryable: false } : null };
 		await open();
 		expect(editor().hidden).toBe(false);
 		expect((document.getElementById('clip-btn') as HTMLButtonElement).disabled).toBe(false);
-		expect(errorAlert().hidden).toBe(true);
-		expect(errorAlert().textContent).toBe('');
+		expect(errorAlert().hidden).toBe(state !== 'FAILED');
+		if (state === 'FAILED') expect(errorAlert().textContent).toContain('DIARIZATION_FAILED');
 		expect((document.getElementById('cancelled-status') as HTMLElement).hidden).toBe(state !== 'CANCELLED');
 		if (state === 'FAILED') {
 			expect(calls).toEqual(['GET_TASK_STATUS']);
@@ -396,28 +492,22 @@ describe('Video integration in the upstream popup', () => {
 		await vi.waitFor(() => expect(calls.filter(command => command === 'START_TRANSCRIPTION')).toHaveLength(1));
 	});
 
-	it('forgets a displayed error across popup sessions and restores the restart interaction', async () => {
+	it('restores a displayed error and the restart interaction after reopening', async () => {
 		startError = botError;
 		await open();
 		expect(errorAlert().hidden).toBe(false);
 		expect(errorAlert().textContent).toContain(botError.code);
 		close();
 
-		const newOrigin = performance.timeOrigin + performance.now() + 1;
-		const origin = vi.spyOn(performance, 'timeOrigin', 'get').mockReturnValue(newOrigin);
-		try {
-			await open();
-			expect(errorAlert().hidden).toBe(true);
-			expect(errorAlert().textContent).toBe('');
-			expect(document.getElementById('status')?.textContent).toBe('Ready');
-			expect(document.getElementById('confirmation')?.hidden).toBe(true);
-			expect(startCalls).toBe(1);
-			startError = null;
-			click('process-video');
-			await vi.waitFor(() => expect(editor().value).toContain('Spoken words.'));
-		} finally {
-			origin.mockRestore();
-		}
+		await open();
+		expect(errorAlert().hidden).toBe(false);
+		expect(errorAlert().textContent).toContain(botError.code);
+		expect(document.getElementById('status')?.textContent).toBe('Task failed');
+		expect(document.getElementById('confirmation')?.hidden).toBe(true);
+		expect(startCalls).toBe(1);
+		startError = null;
+		click('process-video');
+		await vi.waitFor(() => expect(editor().value).toContain('Spoken words.'));
 	});
 
 	it('shows a failure after reopening while the original task is still running', async () => {
@@ -425,7 +515,7 @@ describe('Video integration in the upstream popup', () => {
 		await open();
 		close();
 		await open();
-		expect((document.getElementById('progress') as HTMLProgressElement).value).toBe(.9);
+		expect(progressValue()).toBe('90');
 		expect(errorAlert().hidden).toBe(true);
 		originalTranscript = '**0:01** · Original subtitles';
 		const extractions = originalExtractionCalls;
@@ -441,7 +531,7 @@ describe('Video integration in the upstream popup', () => {
 
 	it('shows a failure from the current session even in the first status response', async () => {
 		current = { task_id: 'failed-while-opening', kind: 'transcription', source_url: activeUrl,
-			state: 'FAILED', progress: .6, message: '', error: botError, result: null,
+			state: 'FAILED', stages: [], message: '', error: botError, result: null,
 			failed_at_ms: performance.timeOrigin + performance.now() };
 		await open();
 		expect(errorAlert().hidden).toBe(false);
@@ -451,14 +541,14 @@ describe('Video integration in the upstream popup', () => {
 
 	it.each([false, true])('stops at a failed task before looking up cache (live: %s)', async live => {
 		current = { task_id: 'known-failure', kind: 'transcription', source_url: activeUrl,
-			state: 'FAILED', progress: .6, message: '', error: botError, result: null,
+			state: 'FAILED', stages: [], message: '', error: botError, result: null,
 			failed_at_ms: performance.timeOrigin + (live ? performance.now() : -1) };
 		cacheLookupFails = true;
 		await open();
 		expect(calls).toEqual(['GET_TASK_STATUS']);
 		expect(document.getElementById('confirmation')?.hidden).toBe(true);
-		expect(errorAlert().hidden).toBe(!live);
-		if (live) expect(errorAlert().textContent).toContain(botError.code);
+		expect(errorAlert().hidden).toBe(false);
+		expect(errorAlert().textContent).toContain(botError.code);
 		expect(startCalls).toBe(0);
 
 		cacheLookupFails = false;
@@ -470,7 +560,7 @@ describe('Video integration in the upstream popup', () => {
 	it('keeps a saved result available after a current reprocess failure', async () => {
 		seedCache(false);
 		current = { task_id: 'failed-reprocess', kind: 'transcription', source_url: activeUrl,
-			state: 'FAILED', progress: .6, message: '', error: botError, result: null,
+			state: 'FAILED', stages: [], message: '', error: botError, result: null,
 			failed_at_ms: performance.timeOrigin + performance.now() };
 		await open();
 		expect(calls).toEqual(['GET_TASK_STATUS']);
@@ -514,14 +604,14 @@ describe('Video integration in the upstream popup', () => {
 		processingOnStart = true;
 		startError = null;
 		click('process-video');
-		const progress = document.getElementById('progress') as HTMLProgressElement;
-		await vi.waitFor(() => expect(progress.value).toBe(.9));
+		const progress = progressList();
+		await vi.waitFor(() => expect(progressValue()).toBe('90'));
 		delayedStatusCall = statusCalls + 1;
 		await vi.waitFor(() => expect(resolveDelayedStatus).not.toBeNull(), { timeout: 1500 });
 		expect(requests[requests.length - 1].payload.task_id).toBe('transcript-2');
 		resolveDelayedStatus!({ task: firstTask });
-		current = { ...current!, progress: .92 };
-		await vi.waitFor(() => expect(progress.value).toBe(.92), { timeout: 1500 });
+		current = { ...current!, stages: [completedStage('download'), runningStage('diarization', 92)] };
+		await vi.waitFor(() => expect(progressValue()).toBe('92'), { timeout: 1500 });
 		expect(progress.hidden).toBe(false);
 		expect(errorAlert().hidden).toBe(true);
 		expect(errorAlert().textContent).toBe('');
@@ -530,21 +620,21 @@ describe('Video integration in the upstream popup', () => {
 	it.each([['en', 'Cancel'], ['zh-CN', '取消']])('shows progress in the editor and restores content on cancellation (%s)', async (language, cancelLabel) => {
 		backendUiLanguage = language as 'en' | 'zh-CN';
 		current = { task_id: 'active', kind: 'transcription', source_url: activeUrl,
-			state: 'TRANSCRIBING', progress: 0.42, message: '', error: null, result: null };
+			state: 'TRANSCRIBING', stages: [runningStage('transcribe', 42)], message: '', error: null, result: null };
 		await open();
 		const editor = document.getElementById('note-content-field') as HTMLTextAreaElement;
-		const progress = document.getElementById('progress') as HTMLProgressElement;
+		const progress = progressList();
 		const cancel = document.getElementById('cancel') as HTMLButtonElement;
 		const save = document.getElementById('clip-btn') as HTMLButtonElement;
 		expect(editor.hidden).toBe(true);
 		expect(editor.value).toContain('Original description');
 		expect(document.getElementById('transcription-progress')?.parentElement?.id).toBe('note-content-container');
 		expect(progress.hidden).toBe(false);
-		expect(progress.value).toBe(0.42);
+		expect(progressValue()).toBe('42');
 		expect(save.disabled).toBe(true);
 		expect(cancel.hidden).toBe(false);
 		expect(cancel.textContent).toBe(cancelLabel);
-		expect(document.getElementById('status')?.textContent).toContain(language === 'zh-CN' ? '正在转录音频' : 'Transcribing audio');
+		expect(progressRows()[0].getAttribute('aria-label')).toBe(language === 'zh-CN' ? '转录' : 'Transcribe');
 		expect(save.nextElementSibling).toBe(cancel);
 		expect(document.querySelectorAll('#progress, #cancel')).toHaveLength(2);
 		click('cancel');
@@ -558,7 +648,7 @@ describe('Video integration in the upstream popup', () => {
 
 	it('restores the editor and save button after a failed transcription', async () => {
 		current = { task_id: 'failed', kind: 'transcription', source_url: activeUrl,
-			state: 'TRANSCRIBING', progress: 0.5, message: '', error: null, result: null };
+			state: 'TRANSCRIBING', stages: [runningStage('transcribe', 50)], message: '', error: null, result: null };
 		await open();
 		current = { ...current, state: 'FAILED', error: { code: 'TRANSCRIPTION_FAILED', message: 'Failed', retryable: false } };
 		await vi.waitFor(() => expect((document.getElementById('error') as HTMLElement).hidden).toBe(false), { timeout: 2000 });
@@ -672,7 +762,7 @@ describe('Video integration in the upstream popup', () => {
 		const opening = initializeVideoPopupIfNeeded(activeUrl, () => extraction);
 		await vi.waitFor(() => expect(calls).toContain('GET_CACHED_MARKDOWN'));
 		expect(calls[0]).toBe('GET_TASK_STATUS');
-		expect((document.getElementById('progress') as HTMLProgressElement).hidden).toBe(true);
+		expect(progressList().hidden).toBe(true);
 		expect(calls).not.toContain('VIDEO_INSPECT');
 		finishExtraction({ extractedContent: { transcript: '**0:01** · Caption text' } });
 		await opening;
@@ -718,18 +808,18 @@ describe('Video integration in the upstream popup', () => {
 		expect(starts).toHaveLength(1);
 		expect(starts[0].payload.original_subtitles).toEqual(originalSubtitles);
 		expect(starts[0].payload.metadata).not.toHaveProperty('original_transcript');
-		expect((document.getElementById('progress') as HTMLProgressElement).hidden).toBe(false);
+		expect(progressList().hidden).toBe(false);
 		expect(editor().hidden).toBe(true);
 	});
 
 	it.each([
-		['en', 'cannot be reliably aligned', 'Yes, transcribe'],
-		['zh-CN', '无法可靠地与说话人区间对齐', '是，转录音频'],
-		['ja', '話者の区間に正確に対応させられません', 'はい、文字起こし'],
-	])('restores the localized subtitle decision in the progress area (%s)', async (language, prompt, yesLabel) => {
+		['en', 'cannot be reliably aligned', 'Yes, transcribe', 'No, give up diarization'],
+		['zh-CN', '无法可靠地与说话人区间对齐', '是，转录音频', 'No, 放弃说话人识别'],
+		['ja', '話者の区間に正確に対応させられません', 'はい、文字起こし', 'いいえ、話者識別を行わない'],
+	])('restores the localized subtitle decision in the progress area (%s)', async (language, prompt, yesLabel, noLabel) => {
 		backendUiLanguage = language as typeof backendUiLanguage;
 		current = { task_id: 'waiting', kind: 'transcription', source_url: activeUrl,
-			state: 'WAITING_FOR_SUBTITLE_DECISION', progress: .5, message: '', error: null, result: null };
+			state: 'WAITING_FOR_SUBTITLE_DECISION', stages: [completedStage('download'), completedStage('diarization')], message: '', error: null, result: null };
 		await open();
 		expect(originalExtractionCalls).toBe(0);
 		expect(calls).toEqual(['GET_TASK_STATUS']);
@@ -738,12 +828,16 @@ describe('Video integration in the upstream popup', () => {
 		expect(confirmation.parentElement?.id).toBe('transcription-progress');
 		expect(confirmation.textContent).toContain(prompt);
 		expect(document.getElementById('yes')?.textContent).toContain(yesLabel);
+		expect(document.getElementById('no')?.textContent).toBe(noLabel);
 		expect(editor().hidden).toBe(true);
-		expect((document.getElementById('progress') as HTMLProgressElement).hidden).toBe(true);
+		expect(progressList().hidden).toBe(true);
+		click('yes');
 		click('yes');
 		click('no');
-		await vi.waitFor(() => expect((document.getElementById('progress') as HTMLProgressElement).value).toBe(.63));
-		expect((document.getElementById('progress') as HTMLProgressElement).hidden).toBe(false);
+		await vi.waitFor(() => expect(progressValue()).toBe('63'));
+		expect(Array.from(progressList().children, row => (row as HTMLElement).dataset.stage)).toEqual(['download', 'diarization', 'transcribe']);
+		expect(progressRows().map(row => row.getAttribute('aria-valuenow'))).toEqual(['100', '100', '63']);
+		expect(progressList().hidden).toBe(false);
 		expect(confirmation.hidden).toBe(true);
 		expect(requests.filter(({ type }) => type === 'RESOLVE_SUBTITLE_ALIGNMENT')).toEqual([
 			{ type: 'RESOLVE_SUBTITLE_ALIGNMENT', payload: { task_id: 'waiting', use_whisper: true } },
@@ -752,9 +846,10 @@ describe('Video integration in the upstream popup', () => {
 
 	it('preserves the note after resolving No on the existing job', async () => {
 		current = { task_id: 'waiting', kind: 'transcription', source_url: activeUrl,
-			state: 'WAITING_FOR_SUBTITLE_DECISION', progress: .5, message: '', error: null, result: null };
+			state: 'WAITING_FOR_SUBTITLE_DECISION', stages: [completedStage('download'), completedStage('diarization')], message: '', error: null, result: null };
 		await open('---\nreview: original\n---\nUser note and original subtitles.');
 		const original = editor().value;
+		click('no');
 		click('no');
 		await vi.waitFor(() => expect(editor().hidden).toBe(false), { timeout: 1500 });
 		expect(editor().value).toBe(original);
@@ -762,6 +857,7 @@ describe('Video integration in the upstream popup', () => {
 		expect(calls).not.toContain('START_TRANSCRIPTION');
 		expect(requests.find(({ type }) => type === 'RESOLVE_SUBTITLE_ALIGNMENT')?.payload)
 			.toEqual({ task_id: 'waiting', use_whisper: false });
+		expect(calls.filter(command => command === 'RESOLVE_SUBTITLE_ALIGNMENT')).toHaveLength(1);
 	});
 
 	it('sends only the unedited Unicode transcript', async () => {
@@ -915,7 +1011,7 @@ describe('Video integration in the upstream popup', () => {
 		expect(calls).not.toContain('VIDEO_INSPECT');
 		expect(originalExtractionCalls).toBe(1);
 		expect((document.getElementById('confirmation') as HTMLElement).hidden).toBe(false);
-		expect((document.getElementById('progress') as HTMLProgressElement).hidden).toBe(true);
+		expect(progressList().hidden).toBe(true);
 	});
 
 	it('does not start Whisper when upstream extraction fails', async () => {
@@ -1070,14 +1166,16 @@ describe('Video integration in the upstream popup', () => {
 		expect(editor().value).toBe(outcome === 'COMPLETED' ? 'Newly cached text' : oldText);
 	});
 
-	it('does not let an old task error replace a successful cache hit', async () => {
+	it('preserves the real failure until Process Video restores the saved clip', async () => {
 		cachedEntry = { url: activeUrl, title: 'Cached', markdown: '# Cached', completed_at: '2026-11-09T12:00:00Z', task_id: 'cached-task' };
-		current = { task_id: 'old-failure', kind: 'transcription', source_url: activeUrl, state: 'FAILED', progress: 0,
+		current = { task_id: 'old-failure', kind: 'transcription', source_url: activeUrl, state: 'FAILED', stages: [],
 			message: '', error: { code: 'TRANSCRIPTION_FAILED', message: 'Old error', retryable: false }, result: null };
 		await open();
 		expect(calls).toEqual(['GET_TASK_STATUS']);
-		expect((document.getElementById('error') as HTMLElement).hidden).toBe(true);
+		expect(errorAlert().hidden).toBe(false);
 		click('process-video');
 		await vi.waitFor(() => expect(document.getElementById('status')?.textContent).toBe('Completed'));
+		expect(errorAlert().hidden).toBe(true);
+		expect(editor().value).toBe('# Cached');
 	});
 });

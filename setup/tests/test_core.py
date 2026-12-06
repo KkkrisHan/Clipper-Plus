@@ -144,6 +144,47 @@ class StorageTests(unittest.TestCase):
 
 
 class JobTests(unittest.TestCase):
+    def test_stage_snapshots_ignore_late_and_cancelled_updates(self):
+        manager = JobManager()
+        started, release = threading.Event(), threading.Event()
+        callbacks = []
+
+        def worker(progress, cancel):
+            callbacks.append(progress)
+            started.set()
+            release.wait(3)
+            return {}
+
+        identifier = manager.start("transcription", worker)
+        self.assertTrue(started.wait(2))
+        progress = callbacks[0]
+        stages = lambda: manager.status(identifier)["stages"]
+        try:
+            self.assertEqual(stages(), [])
+            progress("DOWNLOADING", None, "Starting")
+            self.assertEqual(stages(), [{"name": "download", "status": "running", "mode": "indeterminate", "progress": None}])
+            progress("DOWNLOADING", 48, "Exact")
+            progress("DOWNLOADING", None, "Estimate only")
+            self.assertEqual((stages()[0]["mode"], stages()[0]["progress"]), ("indeterminate", 48))
+            progress("DOWNLOADING", 31, "Late report")
+            self.assertEqual((stages()[0]["mode"], stages()[0]["progress"]), ("determinate", 48))
+            progress("DOWNLOADING", 100, "Transfer ended; validation pending")
+            self.assertEqual(stages()[0]["progress"], 99)
+            progress("DOWNLOADING", None, "Validated", True)
+            progress("DIARIZING", None, "Starting")
+            progress("DOWNLOADING", 30, "Late report")
+            self.assertEqual([(stage["name"], stage["progress"]) for stage in stages()], [("download", 100), ("diarization", None)])
+            self.assertEqual(manager.status(identifier)["state"], "DIARIZING")
+            self.assertEqual(manager.cancel(identifier)["state"], "CANCELLING")
+            progress("DIARIZING", 85, "Late report from cancelled task")
+            self.assertEqual(stages(), [])
+        finally:
+            release.set()
+        self.assertEqual(wait_terminal(manager, identifier)["state"], "CANCELLED")
+        next_id = manager.start("transcription", lambda *_: {})
+        progress("TRANSCRIBING", 83, "Late report from replaced task")
+        self.assertEqual(wait_terminal(manager, next_id)["stages"], [])
+
     def test_concurrent_start_and_cancel_wait_for_cleanup(self):
         manager = JobManager()
         started, release = threading.Event(), threading.Event()

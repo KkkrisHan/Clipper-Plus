@@ -107,7 +107,7 @@ class SubtitleDecisionTests(unittest.TestCase):
             self.diarization_thread = threading.current_thread()
             return self.diarization
         self.assertEqual(worker, workflow._whisper_worker)
-        progress("TRANSCRIBING", 0.72, "Transcribing speech.")
+        progress("TRANSCRIBING", 72, "Transcribing speech.")
         self.whisper_status = self.app.jobs.status(self.task_id)
         return self.words
 
@@ -144,14 +144,19 @@ class SubtitleDecisionTests(unittest.TestCase):
         self.check.assert_called_once_with(self.subtitles, self.diarization)
         self.align.assert_not_called()
         self.assertEqual(self.call("GET_CACHED_MARKDOWN", url=self.url)["active_task"], parked)
+        self.assertEqual(parked["stages"], [
+            {"name": name, "status": "completed", "mode": "determinate", "progress": 100}
+            for name in ("download", "diarization")
+        ])
         self.assertIsNone(self.store.get_markdown(self.url))
 
     def test_no_preserves_the_original_transcript_and_persists_actual_diarization(self):
         self.start()
         self.wait_for_decision()
         self.call("RESOLVE_SUBTITLE_ALIGNMENT", task_id=self.task_id, use_whisper=False)
-        self.wait_for("COMPLETED")
+        completed = self.wait_for("COMPLETED")
         self.call("RESOLVE_SUBTITLE_ALIGNMENT", task_id=self.task_id, use_whisper=True)
+        self.assertEqual([stage["name"] for stage in completed["stages"]], ["download", "diarization"])
         entry = self.store.get_markdown(self.url)
         self.assertEqual(entry["markdown"], "## Transcript\n\n" + self.embedded)
         self.assertEqual(entry["title"], "Edited title")
@@ -167,13 +172,16 @@ class SubtitleDecisionTests(unittest.TestCase):
         self.wait_for_decision()
         self.call("RESOLVE_SUBTITLE_ALIGNMENT", task_id=self.task_id, use_whisper=True)
         self.call("RESOLVE_SUBTITLE_ALIGNMENT", task_id=self.task_id, use_whisper=False)
-        self.wait_for("COMPLETED")
+        completed = self.wait_for("COMPLETED")
         self.assertEqual(self.calls, ["_download_worker", "_diarize_worker", "_whisper_worker"])
         self.check.assert_called_once()
         self.align.assert_called_once_with(self.words, self.diarization, original_subtitles=False)
         self.assertFalse(self.assemble.call_args.kwargs["original_subtitles"])
         self.assertEqual(self.whisper_status["state"], "TRANSCRIBING")
-        self.assertEqual(self.whisper_status["progress"], 0.72)
+        self.assertEqual([(stage["name"], stage["progress"]) for stage in self.whisper_status["stages"]],
+                         [("download", 100), ("diarization", 100), ("transcribe", 72)])
+        self.assertEqual([(stage["name"], stage["progress"]) for stage in completed["stages"]],
+                         [("download", 100), ("diarization", 100), ("transcribe", 100)])
         entry = self.store.get_markdown(self.url)
         self.assertTrue(entry["IsDiarization"])
         self.assertTrue(entry["markdown"].startswith("## Transcript\n"))
@@ -218,7 +226,9 @@ class SubtitleDecisionTests(unittest.TestCase):
     def test_cancel_while_parked_cleans_audio_without_persisting_or_resuming(self):
         self.start()
         self.wait_for_decision()
-        self.assertEqual(self.call("CANCEL_TASK", task_id=self.task_id)["task"]["state"], "CANCELLED")
+        cancelled = self.call("CANCEL_TASK", task_id=self.task_id)["task"]
+        self.assertEqual(cancelled["state"], "CANCELLED")
+        self.assertEqual(cancelled["stages"], [])
         self.call("RESOLVE_SUBTITLE_ALIGNMENT", task_id=self.task_id, use_whisper=True)
         self.assertIsNone(self.store.get_markdown(self.url))
         self.assertFalse(self.audio.exists())
