@@ -219,23 +219,22 @@ declare global {
 				// Use parseAsync to ensure async variables like {{transcript}} are available.
 				// If it hangs (e.g. another extension has corrupted fetch), fall back to sync parse.
 				const pageUrl = document.URL;
-				const captions = captureDefuddleCaptions(pageUrl);
-				const defuddle = new Defuddle(document, { url: pageUrl, fetch: captions.fetch });
-				const parseTimeout = new Promise<never>((_, reject) =>
-					setTimeout(() => reject(new Error('parseAsync timeout')), 8000)
-				);
-				let parsedAsync = true;
-				const defuddled = await Promise.race([defuddle.parseAsync(), parseTimeout])
-					.catch(() => {
-						parsedAsync = false;
-						return defuddle.parse();
-					});
+				const captions = request.includeVideoSubtitles === false ? undefined : captureDefuddleCaptions(pageUrl);
+				const defuddle = new Defuddle(document, { url: pageUrl, fetch: captions?.fetch });
+				let parsedAsync = false;
+				const defuddled = captions ? await Promise.race([
+					defuddle.parseAsync(),
+					new Promise<never>((_, reject) => setTimeout(() => reject(new Error('parseAsync timeout')), 8000)),
+				]).then(result => {
+					parsedAsync = true;
+					return result;
+				}, () => defuddle.parse()) : defuddle.parse();
 				const extractedContent: { [key: string]: string } = {
 					...defuddled.variables,
 				};
-				const captionTracks = Array.from(document.querySelectorAll<HTMLTrackElement>('video track')).filter(({ readyState, track }) =>
+				const captionTracks = captions ? Array.from(document.querySelectorAll<HTMLTrackElement>('video track')).filter(({ readyState, track }) =>
 					readyState === HTMLTrackElement.LOADED && track.mode !== 'disabled' &&
-					['captions', 'subtitles'].includes(track.kind) && track.cues?.length);
+					['captions', 'subtitles'].includes(track.kind) && track.cues?.length) : [];
 				const showingTracks = captionTracks.filter(({ track }) => track.mode === 'showing');
 				const hiddenTracks = captionTracks.filter(({ track }) => track.mode === 'hidden');
 				let originalSubtitles: OriginalSubtitle[] = [];
@@ -251,7 +250,7 @@ declare global {
 					});
 					if (originalSubtitles.length) break;
 				}
-				if (parsedAsync && document.URL === pageUrl) {
+				if (captions && parsedAsync && document.URL === pageUrl) {
 					const sourceCaptions = captions.select(defuddled.content, extractedContent.transcript, defuddled.language);
 					if (!originalSubtitles.length) originalSubtitles = sourceCaptions ?? [];
 				}

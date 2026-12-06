@@ -77,7 +77,7 @@
 	color: var(--text-muted);
 	font-size: var(--font-ui-small);
 
-	&:not(:has(#error:not([hidden]), #cancelled-status:not([hidden]), #confirmation:not([hidden]), #diarization-confirmation:not([hidden]))) {
+	&:not(:has(> :not([hidden]))) {
 		display: none;
 	}
 

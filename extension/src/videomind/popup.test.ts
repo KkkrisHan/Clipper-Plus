@@ -27,7 +27,6 @@ let startCalls: number;
 let beforeStartReply: (() => Promise<void>) | null;
 let removalFails: boolean;
 let cacheLookupFails: boolean;
-let beforeCacheReply: (() => void) | null;
 let selectedUiLanguage: string | undefined;
 let backendUiLanguage: 'en' | 'zh-CN' | 'ja';
 let originalTranscript: unknown;
@@ -40,7 +39,7 @@ beforeEach(async () => {
 	document.documentElement.innerHTML = markup.replace(/^[\s\S]*?<html[^>]*>|<\/html>[\s\S]*$/g, '');
 	calls = []; requests = []; current = null; cachedEntry = null; cacheLookupFails = false; selectedUiLanguage = undefined; backendUiLanguage = 'en';
 	isDiarization = false; processingOnStart = false; removalFails = false; startError = null;
-	startCalls = 0; beforeStartReply = null; beforeCacheReply = null;
+	startCalls = 0; beforeStartReply = null;
 	statusCalls = 0; delayedStatusCall = null; timedOutStatusCall = null; resolveDelayedStatus = null;
 	activeUrl = 'https://youtube.com/watch?v=abc'; pageHasVideo = true;
 	originalTranscript = ''; originalExtractionCalls = 0;
@@ -54,7 +53,6 @@ beforeEach(async () => {
 			calls.push(req.type); requests.push({ type: req.type, payload: req.payload || {} });
 			let data: any = {};
 			if (req.type === 'GET_CACHED_MARKDOWN') {
-				beforeCacheReply?.();
 				if (cacheLookupFails) return { id: req.id, status: 'error', error: { code: 'CACHE_READ_FAILED', message: 'Could not read saved Markdown.', retryable: true } };
 				const active = current && !['COMPLETED', 'FAILED', 'CANCELLED'].includes(current.state);
 				data = { entry: cachedEntry, language: backendUiLanguage, IsDiarization: isDiarization,
@@ -230,9 +228,16 @@ describe('Video integration in the upstream popup', () => {
 		expect(errorAlert().hidden).toBe(true);
 		expect(errorAlert().textContent).toBe('');
 		expect((document.getElementById('cancelled-status') as HTMLElement).hidden).toBe(state !== 'CANCELLED');
-		expect(calls).toEqual(['GET_TASK_STATUS', 'GET_CACHED_MARKDOWN']);
-		expect(document.getElementById('confirmation-title')?.textContent).toBe('Run transcription again?');
-		click('yes');
+		if (state === 'FAILED') {
+			expect(calls).toEqual(['GET_TASK_STATUS']);
+			expect(originalExtractionCalls).toBe(0);
+			expect(document.getElementById('confirmation')?.hidden).toBe(true);
+			click('process-video');
+		} else {
+			expect(calls).toEqual(['GET_TASK_STATUS', 'GET_CACHED_MARKDOWN']);
+			expect(document.getElementById('confirmation-title')?.textContent).toBe('Run transcription again?');
+			click('yes');
+		}
 		await vi.waitFor(() => expect(calls.filter(command => command === 'START_TRANSCRIPTION')).toHaveLength(1));
 	});
 
@@ -250,10 +255,10 @@ describe('Video integration in the upstream popup', () => {
 			expect(errorAlert().hidden).toBe(true);
 			expect(errorAlert().textContent).toBe('');
 			expect(document.getElementById('status')?.textContent).toBe('Ready');
-			expect(document.getElementById('confirmation')?.hidden).toBe(false);
+			expect(document.getElementById('confirmation')?.hidden).toBe(true);
 			expect(startCalls).toBe(1);
 			startError = null;
-			click('yes');
+			click('process-video');
 			await vi.waitFor(() => expect(editor().value).toContain('Spoken words.'));
 		} finally {
 			origin.mockRestore();
@@ -267,9 +272,15 @@ describe('Video integration in the upstream popup', () => {
 		await open();
 		expect((document.getElementById('progress') as HTMLProgressElement).value).toBe(.9);
 		expect(errorAlert().hidden).toBe(true);
+		originalTranscript = '**0:01** · Original subtitles';
+		const extractions = originalExtractionCalls;
 		current = { ...current!, state: 'FAILED', error: botError };
 		await vi.waitFor(() => expect(errorAlert().textContent).toContain(botError.code), { timeout: 1500 });
 		expect(errorAlert().hidden).toBe(false);
+		expect(document.getElementById('confirmation')?.hidden).toBe(true);
+		expect(document.getElementById('diarization-confirmation')?.hidden).toBe(true);
+		expect(originalExtractionCalls).toBe(extractions);
+		click('process-video');
 		await vi.waitFor(() => expect(document.getElementById('confirmation')?.hidden).toBe(false));
 	});
 
@@ -283,51 +294,35 @@ describe('Video integration in the upstream popup', () => {
 		expect(startCalls).toBe(0);
 	});
 
-	it.each([false, true])('lets users retry a known failure when cache lookup fails (live: %s)', async live => {
+	it.each([false, true])('stops at a failed task before looking up cache (live: %s)', async live => {
 		current = { task_id: 'known-failure', kind: 'transcription', source_url: activeUrl,
 			state: 'FAILED', progress: .6, message: '', error: botError, result: null,
 			failed_at_ms: performance.timeOrigin + (live ? performance.now() : -1) };
 		cacheLookupFails = true;
 		await open();
-		expect(document.getElementById('confirmation')?.hidden).toBe(false);
-		expect(errorAlert().textContent).toContain(live ? botError.code : 'CACHE_READ_FAILED');
-		if (!live) expect(errorAlert().textContent).not.toContain(botError.code);
+		expect(calls).toEqual(['GET_TASK_STATUS']);
+		expect(document.getElementById('confirmation')?.hidden).toBe(true);
+		expect(errorAlert().hidden).toBe(!live);
+		if (live) expect(errorAlert().textContent).toContain(botError.code);
 		expect(startCalls).toBe(0);
 
 		cacheLookupFails = false;
-		click('yes');
-		expect(errorAlert().hidden).toBe(true);
+		click('process-video');
 		await vi.waitFor(() => expect(editor().value).toContain('Spoken words.'));
-	});
-
-	it.each([false, true])('ignores a failed snapshot when cache returns a newer result (resumed: %s)', async resumed => {
-		const failedAt = performance.timeOrigin + performance.now();
-		const failed: Task = { task_id: 'failed-task', kind: 'transcription', source_url: activeUrl,
-			state: 'FAILED', progress: .6, message: '', error: botError, result: null, failed_at_ms: failedAt };
-		beforeCacheReply = () => {
-			current = { ...failed, task_id: 'newer-task', state: 'COMPLETED', error: null, progress: 1 };
-			seedCache(false);
-			cachedEntry = { ...cachedEntry!, task_id: current.task_id,
-				completed_at: new Date(Math.floor(failedAt / 1000) * 1000).toISOString() };
-		};
-		current = resumed ? { ...failed, state: 'DOWNLOADING', error: null } : failed;
-		await open();
-		if (resumed) current = failed;
-		await vi.waitFor(() => expect(editor().value).toContain('Saved heading'), { timeout: 1500 });
 		expect(errorAlert().hidden).toBe(true);
-		expect(errorAlert().textContent).toBe('');
-		expect(document.getElementById('status')?.textContent).toBe('Completed');
 	});
 
-	it('shows a current reprocess failure alongside the older saved result', async () => {
+	it('keeps a saved result available after a current reprocess failure', async () => {
 		seedCache(false);
 		current = { task_id: 'failed-reprocess', kind: 'transcription', source_url: activeUrl,
 			state: 'FAILED', progress: .6, message: '', error: botError, result: null,
 			failed_at_ms: performance.timeOrigin + performance.now() };
 		await open();
-		expect(editor().value).toContain('Saved heading');
+		expect(calls).toEqual(['GET_TASK_STATUS']);
 		expect(errorAlert().textContent).toContain(botError.code);
 		expect(errorAlert().hidden).toBe(false);
+		click('process-video');
+		await vi.waitFor(() => expect(editor().value).toContain('Saved heading'));
 	});
 
 	it('clears the current failure before retry returns and can recover from an immediate start failure', async () => {
@@ -338,11 +333,11 @@ describe('Video integration in the upstream popup', () => {
 		let finishStart!: () => void;
 		beforeStartReply = () => new Promise<void>(resolve => { finishStart = resolve; });
 		startError = { code: 'INVALID_URL', message: 'Start rejected', retryable: false };
-		click('yes');
+		click('process-video');
+		await vi.waitFor(() => expect(startCalls).toBe(2));
 		expect(errorAlert().hidden).toBe(true);
 		expect(errorAlert().textContent).toBe('');
 		expect(document.getElementById('status')?.textContent).toBe('Queued');
-		expect(startCalls).toBe(2);
 		finishStart();
 		await vi.waitFor(() => expect(errorAlert().textContent).toBe('Enter a valid HTTP or HTTPS video URL. (INVALID_URL)'));
 		expect(errorAlert().hidden).toBe(false);
@@ -363,7 +358,7 @@ describe('Video integration in the upstream popup', () => {
 		const firstTask = current;
 		processingOnStart = true;
 		startError = null;
-		click('yes');
+		click('process-video');
 		const progress = document.getElementById('progress') as HTMLProgressElement;
 		await vi.waitFor(() => expect(progress.value).toBe(.9));
 		delayedStatusCall = statusCalls + 1;
@@ -908,6 +903,11 @@ describe('Video integration in the upstream popup', () => {
 			cachedEntry = { ...cachedEntry!, markdown: 'Newly cached text', IsDiarization: true, cache_version: 'transcript:1' };
 		}
 		await vi.waitFor(() => expect(editor().hidden).toBe(false), { timeout: 2000 });
+		if (outcome === 'FAILED') {
+			expect(document.getElementById('diarization-confirmation')?.hidden).toBe(true);
+			click('process-video');
+			await vi.waitFor(() => expect(editor().value).toBe(oldText));
+		}
 		expect(editor().value).toBe(outcome === 'COMPLETED' ? 'Newly cached text' : oldText);
 	});
 
@@ -916,8 +916,9 @@ describe('Video integration in the upstream popup', () => {
 		current = { task_id: 'old-failure', kind: 'transcription', source_url: activeUrl, state: 'FAILED', progress: 0,
 			message: '', error: { code: 'TRANSCRIPTION_FAILED', message: 'Old error', retryable: false }, result: null };
 		await open();
-		expect(calls).toEqual(['GET_TASK_STATUS', 'GET_CACHED_MARKDOWN']);
+		expect(calls).toEqual(['GET_TASK_STATUS']);
 		expect((document.getElementById('error') as HTMLElement).hidden).toBe(true);
-		expect(document.getElementById('status')?.textContent).toContain('Completed');
+		click('process-video');
+		await vi.waitFor(() => expect(document.getElementById('status')?.textContent).toBe('Completed'));
 	});
 });

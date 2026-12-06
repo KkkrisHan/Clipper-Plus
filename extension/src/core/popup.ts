@@ -23,7 +23,7 @@ import { sanitizeFileName } from '../utils/string-utils';
 import { saveFile } from '../utils/file-utils';
 import { translatePage, getMessage, setupLanguageAndDirection } from '../utils/i18n';
 import { formatPropertyValue } from '../utils/shared';
-import { flushEditedMarkdown, initializeVideoPopupIfNeeded, markOriginalPopupReady, recordOriginalTemplateMarkdown } from '../videomind/popup';
+import { flushEditedMarkdown, initializeVideoPopupIfNeeded, isVideoTaskFailed, markOriginalPopupReady, recordOriginalTemplateMarkdown } from '../videomind/popup';
 
 interface ReaderModeResponse {
 	success: boolean;
@@ -99,7 +99,7 @@ async function getCurrentTabInfo(): Promise<{ url: string; title?: string }> {
 	try {
 		const tab = await getTabInfo(currentTabId);
 		// Try to get the title from the extracted content if available
-		const extractedData = await memoizedExtractPageContent(currentTabId);
+		const extractedData = await memoizedExtractPageContent(currentTabId, !isVideoTaskFailed());
 		return { 
 			url: tab.url, 
 			title: extractedData?.title || document.title 
@@ -112,15 +112,15 @@ async function getCurrentTabInfo(): Promise<{ url: string; title?: string }> {
 
 // Memoize extractPageContent with URL-sensitive key
 const memoizedExtractPageContent = memoizeWithExpiration(
-	async (tabId: number) => {
+	async (tabId: number, includeVideoSubtitles = true) => {
 		await getTabInfo(tabId);
-		return extractPageContent(tabId);
+		return extractPageContent(tabId, includeVideoSubtitles);
 	},
 	{
 		expirationMs: 5000,
-		keyFn: async (tabId: number) => {
+		keyFn: async (tabId: number, includeVideoSubtitles = true) => {
 			const tab = await getTabInfo(tabId);
-			return `${tabId}-${tab.url}`;
+			return `${tabId}-${tab.url}-${includeVideoSubtitles}`;
 		}
 	}
 );
@@ -415,7 +415,8 @@ document.addEventListener('DOMContentLoaded', async function() {
 				}
 
 				// Initial content load
-				const extracted = await refreshFields(currentTabId, {}, getFirstExtraction);
+			const extracted = await refreshFields(currentTabId, {}, () => isVideoTaskFailed()
+				? memoizedExtractPageContent(tab.id, false) : getFirstExtraction());
 				if (extracted) console.info('[Clipper Plus] video_init_timing', {
 					stage: 'T4_markdown_first_render', at_ms: Math.round(performance.timeOrigin + performance.now())
 				});
@@ -692,7 +693,7 @@ async function refreshFields(tabId: number, { checkTemplateTriggers = true, rebu
 		}
 
 		// Start content extraction (don't await yet)
-		const extractionPromise = initialExtraction ? initialExtraction() : memoizedExtractPageContent(tabId);
+	const extractionPromise = initialExtraction ? initialExtraction() : memoizedExtractPageContent(tabId, !isVideoTaskFailed());
 
 		// Match URL/regex triggers immediately (schema triggers will await extraction)
 		if (checkTemplateTriggers) {

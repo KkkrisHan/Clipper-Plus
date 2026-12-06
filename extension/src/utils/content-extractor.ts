@@ -66,11 +66,11 @@ export interface ContentResponse {
 	metaTags: { name?: string | null; property?: string | null; content: string | null }[];
 }
 
-async function sendExtractRequest(tabId: number): Promise<ContentResponse> {
+async function sendExtractRequest(tabId: number, includeVideoSubtitles: boolean): Promise<ContentResponse> {
 	const response = await browser.runtime.sendMessage({
 		action: "sendMessageToTab",
 		tabId: tabId,
-		message: { action: "getPageContent" }
+		message: { action: "getPageContent", ...(includeVideoSubtitles ? {} : { includeVideoSubtitles: false }) }
 	}) as ContentResponse & { success?: boolean; error?: string };
 
 	// Check for explicit error from background script
@@ -103,9 +103,9 @@ async function sendExtractRequest(tabId: number): Promise<ContentResponse> {
 	throw new Error('No content received from page');
 }
 
-export async function extractPageContent(tabId: number): Promise<ContentResponse | null> {
+export async function extractPageContent(tabId: number, includeVideoSubtitles = true): Promise<ContentResponse | null> {
 	try {
-		return await sendExtractRequest(tabId);
+		return await sendExtractRequest(tabId, includeVideoSubtitles);
 	} catch (firstError) {
 		// First attempt failed — this commonly happens on Safari after an
 		// extension update when a zombie content script (runtime invalidated)
@@ -118,7 +118,7 @@ export async function extractPageContent(tabId: number): Promise<ContentResponse
 			// If force-inject fails, proceed anyway — the retry may still work.
 		}
 		try {
-			return await sendExtractRequest(tabId);
+			return await sendExtractRequest(tabId, includeVideoSubtitles);
 		} catch (retryError) {
 			console.error('[Obsidian Clipper] Extraction failed after retry:', retryError);
 			throw new Error('Web Clipper was not able to start. Please try reloading the page.');
