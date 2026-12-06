@@ -166,8 +166,13 @@ class JobTests(unittest.TestCase):
         manager = JobManager()
         def worker(*_):
             raise RuntimeError("secret-value")
+        before = time.time_ns() / 1_000_000
         identifier = manager.start("transcription", worker)
-        self.assertNotIn("secret-value", json.dumps(wait_terminal(manager, identifier)))
+        failed = wait_terminal(manager, identifier)
+        self.assertEqual(failed["error"]["code"], "PROCESSING_FAILED")
+        self.assertGreaterEqual(failed["failed_at_ms"], before)
+        self.assertEqual(failed["failed_at_ms"], manager.status(identifier)["failed_at_ms"])
+        self.assertNotIn("secret-value", json.dumps(failed))
         self.assertIsNone(JobManager().status())
 
 

@@ -117,7 +117,7 @@ def _child_entry(connection, ready, target, arguments):
         result = target(*arguments, connection)
         connection.send(("result", result))
     except BaseException as exc:
-        error = _safe_error(exc, "download")
+        error = _safe_error(exc, "download" if target is _download_worker else "processing")
         diagnostic_exc = exc.__cause__ or exc
         connection.send(("error", {"error": error.to_dict(),
                                     "diagnostic_type": type(diagnostic_exc).__name__,
@@ -306,4 +306,4 @@ def process_video_steps(url: str, page_metadata: dict, whisper_config: dict,
             if directory is not None:
                 shutil.rmtree(directory, onerror=_remove_readonly_file)
     except OSError as exc:
-        raise _safe_error(exc, "download") from None
+        raise _safe_error(exc, "processing") from None

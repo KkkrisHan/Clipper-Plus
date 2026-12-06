@@ -44,6 +44,10 @@ def failed_worker(connection):
         raise AppError("VIDEO_FORMAT_UNAVAILABLE", "The video has no audio stream.", True) from exc
 
 
+def unexpected_worker_failure(message, connection):
+    raise RuntimeError(message)
+
+
 def descendant_worker(connection):
     process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"],
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -413,9 +417,11 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(caught.exception.code, "WHISPER_MODEL_FAILED")
         self.assertNotIn("secret", str(caught.exception))
 
-    def download_from_hook(self, root, *paths):
+    def download_from_hook(self, root, *paths, warning=None):
         with patch("videomind.download_network.GuardedYoutubeDL") as factory:
             def extract(url, download):
+                if warning:
+                    factory.call_args.args[0]["logger"].warning(warning)
                 for path in paths:
                     factory.call_args.args[0]["post_hooks"][0](str(path))
                 return {"title": "Downloaded"}
@@ -428,7 +434,7 @@ class PipelineTests(unittest.TestCase):
             root = Path(directory).resolve()
             audio = root / "completed.wav"
             write_pcm(audio)
-            result, options = self.download_from_hook(root, audio)
+            result, options = self.download_from_hook(root, audio, warning="HTTP Error 429: Too Many Requests")
         self.assertEqual(result["audio"], str(audio))
         self.assertEqual(result["metadata"]["title"], "Downloaded")
         self.assertEqual(options["format"], "bestaudio/best")
@@ -442,11 +448,32 @@ class PipelineTests(unittest.TestCase):
             write_pcm(partial)
             invalid = root / "audio.webm"
             invalid.write_bytes(b"invalid media")
-            for paths, code in (((), "DOWNLOAD_FAILED"), ((partial,), "DOWNLOAD_FAILED"),
+            for paths, code in (((), "VIDEO_DOWNLOAD_INCOMPLETE"), ((partial,), "VIDEO_DOWNLOAD_INCOMPLETE"),
                                 ((invalid,), "VIDEO_FORMAT_UNAVAILABLE")):
                 with self.subTest(paths=paths), self.assertRaises(AppError) as caught:
                     self.download_from_hook(root, *paths)
                 self.assertEqual(caught.exception.code, code)
+
+    def test_download_failure_keeps_redacted_diagnostics(self):
+        failure = (
+            "Sign in to confirm you're not a bot. https://private.example/video?token=url-secret\n"
+            "Cookie: SID=first-cookie-secret; HSID=second-cookie-secret\n"
+            "Proxy-Authorization: Basic basic-auth-secret\n"
+            "{'Cookie': 'SID=repr-short-secret; HSID=repr-long-secret'}\n"
+            "socks5://proxy-user-secret:proxy'password-secret@proxy.example"
+        )
+        with tempfile.TemporaryDirectory() as directory, \
+                patch("videomind.download_network.GuardedYoutubeDL") as factory, \
+                self.assertLogs("videomind.transcription", level="ERROR") as logs:
+            factory.return_value.__enter__.return_value.extract_info.side_effect = RuntimeError(failure)
+            with self.assertRaises(AppError) as caught:
+                downloader._download_worker("https://example.com/video", directory, {}, Mock())
+        self.assertEqual(caught.exception.code, "VIDEO_BOT_VERIFICATION_REQUIRED")
+        self.assertIn("not a bot", logs.output[0])
+        for output in (str(caught.exception.to_dict()), logs.output[0], str(caught.exception.__cause__)):
+            self.assertNotIn("-secret", output)
+            self.assertNotIn("private.example", output)
+            self.assertNotIn("proxy.example", output)
 
 
 class SpawnTests(unittest.TestCase):
@@ -473,6 +500,12 @@ class SpawnTests(unittest.TestCase):
         self.assertIn("exception_type=RuntimeError", logs.output[0])
         self.assertIn("[URL REDACTED]", logs.output[0])
         self.assertNotIn("secret", logs.output[0])
+
+    def test_real_spawn_classifies_unexpected_non_download_failure_as_processing(self):
+        for message in ("HTTP Error 404 from diarization worker", "Model unavailable", "HTTP Error 429"):
+            with self.subTest(message=message), self.assertRaises(AppError) as caught:
+                workflow._run_child(unexpected_worker_failure, (message,), threading.Event(), timeout=15)
+            self.assertEqual(caught.exception.code, "PROCESSING_FAILED")
 
     def test_real_spawn_cancellation_reaps_child(self):
         event = threading.Event()

@@ -29,6 +29,7 @@ export interface OriginalSubtitle { text: string; start?: number; end?: number }
 export interface Task {
 	task_id: string; kind: 'transcription'; source_url: string; state: string; progress: number;
 	message: string; result: Result | null; error: SafeError | null;
+	failed_at_ms?: number;
 }
 export interface MarkdownEntry {
  url: string; title: string; markdown: string; completed_at: string; task_id: string;

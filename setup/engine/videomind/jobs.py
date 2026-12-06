@@ -1,6 +1,7 @@
 """One in-memory operation, owned by the independent engine process."""
 from copy import deepcopy
 import threading
+import time
 from types import GeneratorType
 from uuid import uuid4
 
@@ -89,6 +90,8 @@ class JobManager:
                 cache_errors = {"MARKDOWN_PERSISTENCE_FAILED", "MARKDOWN_STORE_UNAVAILABLE"}
                 cancelled = error.code == "CANCELLED" or (cancel.is_set() and error.code not in cache_errors)
                 self._task.update(state="CANCELLED" if cancelled else "FAILED", message="Task cancelled." if cancelled else error.message, result=None, error=AppError("CANCELLED", "Task cancelled.").to_dict() if cancelled else error.to_dict())
+                if not cancelled and self._task["kind"] == "transcription":
+                    self._task["failed_at_ms"] = time.time_ns() / 1_000_000
 
     def status(self, identifier=None, *, include_result=True):
         with self._lock:

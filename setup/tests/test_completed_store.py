@@ -232,6 +232,8 @@ class CompletedMarkdownStoreTests(unittest.TestCase):
         response = app.handle({"id": "cached", "type": "GET_CACHED_MARKDOWN", "payload": {"url": self.url}})
         self.assertEqual(response["status"], "ok")
         self.assertEqual(response["data"]["entry"]["markdown"], "# Persisted success")
+        self.assertEqual(response["data"]["entry"]["task_id"], "completed-before-popup-closed")
+        self.assertEqual(response["data"]["current_task_id"], task_id)
 
     def test_remove_generated_speakers_preserves_clipping_and_edits(self):
         result = render_clip_text({"title": "Sample", "metadata": {

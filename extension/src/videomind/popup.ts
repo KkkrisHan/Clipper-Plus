@@ -4,7 +4,10 @@ import { translatePage, setupLanguageAndDirection } from '../utils/i18n';
 import type { ContentResponse } from '../utils/content-extractor';
 import { createMarkdownContent } from 'defuddle/full';
 
-type CachedResponse = { entry: MarkdownEntry | null; language: Configuration['language']; IsDiarization: boolean; active_task: Task | null };
+type CachedResponse = {
+	entry: MarkdownEntry | null; language: Configuration['language']; IsDiarization: boolean;
+	active_task: Task | null; current_task_id?: string | null;
+};
 type TaskStatus = { task: Task | null; matches_source?: boolean };
 type TranscriptionInput = {
 	url: string; metadata: Record<string, unknown>;
@@ -26,6 +29,7 @@ let resolvedSubtitleTask: string | undefined;
 let diarizationChange: 'remove' | 'reprocess' | null = null;
 let applyingDiarizationChange = false;
 let loadReprocessInput: (() => Promise<TranscriptionInput>) | undefined;
+let prepareInput: ((epoch: number) => Promise<boolean>) | undefined;
 let cacheVersion: string | undefined;
 let generation = 0;
 let popupOpenedAt = performance.now();
@@ -67,7 +71,7 @@ function localize(): void {
 	const hasOriginal = !!pending?.original_subtitles?.length;
 	const subtitleDecision = task?.state === awaitingSubtitleDecision;
 	element('confirmation-title').textContent = subtitleDecision ? text.subtitleAlignmentPrompt
-		: !hasOriginal && (task?.state === 'FAILED' || task?.state === 'CANCELLED')
+		: !hasOriginal && (task?.state === 'FAILED' || task?.state === 'CANCELLED' || !element('error').hidden)
 		? text.retryPrompt : text.confirm;
 	element('yes').textContent = text.yes;
 	element('no').textContent = subtitleDecision ? text.skipSubtitleDiarization : hasOriginal ? text.useOriginal : text.no;
@@ -85,7 +89,13 @@ function setError(error: unknown, updateStatus = true): void {
 	const message = native ? ((text.errors as Record<string, string>)[native.code] || text.failed) : text.failed;
 	target.textContent = native ? `${message} (${native.code})` : message;
 	target.hidden = false;
-	if (updateStatus) setStatus(message);
+	if (updateStatus) setStatus(text.failed);
+}
+
+function clearError(): void {
+	const target = element('error');
+	target.hidden = true;
+	target.textContent = '';
 }
 
 function showControls(): void {
@@ -135,6 +145,7 @@ function updateControls(): void {
 }
 
 function displayCached(entry: MarkdownEntry, isDiarization: boolean, url: string): void {
+	clearError();
 	sourceUrl = url;
 	cacheVersion = entry.cache_version;
 	titleField().value = entry.title || 'Video';
@@ -223,15 +234,23 @@ function displayTask(current: Task | null): void {
 	if (current) setStatus(taskLabel(current));
 	if (wasWaiting !== (current?.state === awaitingSubtitleDecision)) localize();
 	updateControls();
+}
+
+function displayTaskError(current: Task | null): void {
 	if (current?.state === 'FAILED' && current.error) {
-		setError(new NativeError(current.error.code, current.error.message));
+		setError(new NativeError(current.error.code, current.error.message), false);
 	}
 }
 
-function nextGeneration(): number {
+function advanceGeneration(): number {
 	generation += 1;
 	if (timer) clearTimeout(timer);
 	timer = undefined;
+	return generation;
+}
+
+function nextGeneration(): number {
+	advanceGeneration();
 	task = null;
 	pending = null;
 	originalTranscriptBlocks = [];
@@ -242,6 +261,7 @@ function nextGeneration(): number {
 	diarizationChange = null;
 	applyingDiarizationChange = false;
 	loadReprocessInput = undefined;
+	prepareInput = undefined;
 	return generation;
 }
 
@@ -383,11 +403,13 @@ async function runTranscription(input: TranscriptionInput, epoch: number, replac
 }
 
 async function startProcessing(useOriginal: boolean, epoch = generation, readOriginalNote?: () => Promise<string>): Promise<void> {
-	if (!pending || epoch !== generation || startingTranscription || (task && !terminal(task))) return;
+	if (!pending || epoch !== generation || startingTranscription || applyingDiarizationChange || (task && !terminal(task))) return;
+	epoch = advanceGeneration();
 	const input = pending;
 	startingTranscription = true;
 	element('confirmation').hidden = true;
-	element('error').hidden = true;
+	clearError();
+	setStatus(text.queued);
 	updateControls();
 	try {
 		const body = markdownField().value;
@@ -407,7 +429,11 @@ async function startProcessing(useOriginal: boolean, epoch = generation, readOri
 			original_markdown_subtitle_span: subtitleSpan,
 		} : {}) }, epoch);
 	} catch (error) {
-		if (epoch === generation) setError(error);
+		if (await currentTabStillMatches(input.url, epoch)) {
+			setError(error);
+			localize();
+			element('confirmation').hidden = false;
+		}
 	} finally {
 		if (epoch === generation) {
 			startingTranscription = false;
@@ -423,7 +449,7 @@ async function resolveSubtitleDecision(useWhisper: boolean): Promise<void> {
 	const epoch = generation;
 	const url = sourceUrl;
 	resolvingSubtitleDecision = true;
-	element('error').hidden = true;
+	clearError();
 	updateControls();
 	try {
 		if (!await currentTabStillMatches(url, epoch)) return;
@@ -435,7 +461,7 @@ async function resolveSubtitleDecision(useWhisper: boolean): Promise<void> {
 			if (!terminal(resumed) && !terminal(task)) displayTask(resumed);
 		}
 	} catch (error) {
-		if (epoch === generation) setError(error, false);
+		if (await currentTabStillMatches(url, epoch) && task?.task_id === active.task_id && !terminal(task)) setError(error, false);
 	} finally {
 		if (epoch === generation) {
 			resolvingSubtitleDecision = false;
@@ -445,13 +471,14 @@ async function resolveSubtitleDecision(useWhisper: boolean): Promise<void> {
 }
 
 async function applyDiarizationChange(): Promise<void> {
-	if (!diarizationChange || !cacheVersion || applyingDiarizationChange || (task && !terminal(task))) return;
+	if (!diarizationChange || !cacheVersion || applyingDiarizationChange || startingTranscription || (task && !terminal(task))) return;
 	const change = diarizationChange;
-	const epoch = generation;
+	const epoch = advanceGeneration();
 	const url = sourceUrl;
 	const version = cacheVersion;
 	applyingDiarizationChange = true;
-	element('error').hidden = true;
+	clearError();
+	setStatus(change === 'remove' ? text.completed : text.queued);
 	updateControls();
 	try {
 		await flushEditedMarkdown();
@@ -464,7 +491,7 @@ async function applyDiarizationChange(): Promise<void> {
 			if (await currentTabStillMatches(url, epoch)) await runTranscription(input, epoch, version);
 		}
 	} catch (error) {
-		if (epoch === generation) setError(error);
+		if (await currentTabStillMatches(url, epoch)) setError(error);
 	} finally {
 		if (epoch === generation) {
 			applyingDiarizationChange = false;
@@ -482,15 +509,24 @@ async function poll(epoch: number, url: string, taskId: string, retrying = false
 	if (epoch !== generation) return;
 	let observed: Task | null = null;
 	try {
-		const { task: latest } = await request<TaskStatus>('GET_TASK_STATUS', { url });
-		if (!await currentTabStillMatches(url, epoch)) return;
-		if (retrying) element('error').hidden = true;
-		observed = latest?.task_id === taskId ? latest : null;
+		const { task: latest } = await request<TaskStatus>('GET_TASK_STATUS', { url, task_id: taskId }).catch(error => {
+			if (error instanceof NativeError && error.code === 'TASK_NOT_FOUND') return { task: null };
+			throw error;
+		});
+		if (!await currentTabStillMatches(url, epoch) || task?.task_id !== taskId) return;
+		if (latest && latest.task_id !== taskId) {
+			schedulePoll(epoch, url, taskId, retrying);
+			return;
+		}
+		if (retrying || latest?.state === 'COMPLETED') clearError();
+		observed = latest;
 		const hasCachedEditor = markdownField().dataset.clipperPlusMarkdown === 'true';
 		if (!observed || observed.state === 'COMPLETED' || (terminal(observed) && !hasCachedEditor)) {
 			const cached = await request<CachedResponse>('GET_CACHED_MARKDOWN', { url });
 			await originalPopupReady;
 			if (!await currentTabStillMatches(url, epoch)) return;
+			if (observed?.state === 'FAILED' && cached.current_task_id !== undefined &&
+				cached.current_task_id !== observed.task_id) observed = null;
 			task = observed;
 			if (cached.entry) displayCached(cached.entry, cached.IsDiarization, url);
 			else setStatus(text.ready);
@@ -498,15 +534,20 @@ async function poll(epoch: number, url: string, taskId: string, retrying = false
 		displayTask(observed);
 		if (observed && !terminal(observed)) schedulePoll(epoch, url, taskId);
 	} catch (error) {
-		if (await currentTabStillMatches(url, epoch)) {
-			if (observed?.state === 'FAILED' || observed?.state === 'CANCELLED') {
-				displayTask(observed);
-				if (!observed.error || observed.state === 'CANCELLED') setError(error, false);
-				return;
-			}
-			setError(error, false);
-			if (error instanceof NativeError && error.retryable) schedulePoll(epoch, url, taskId, true);
+		if (!await currentTabStillMatches(url, epoch) || task?.task_id !== taskId) return;
+		if (observed?.state === 'FAILED' || observed?.state === 'CANCELLED') displayTask(observed);
+		else if (error instanceof NativeError && error.retryable) {
+			schedulePoll(epoch, url, taskId, true);
+		} else if (observed?.state === 'COMPLETED') {
+			displayTask(observed);
 		}
+		if (observed?.state !== 'FAILED' || !observed.error) setError(error, false);
+	}
+	displayTaskError(observed);
+	if (observed?.state === 'FAILED' && markdownField().dataset.clipperPlusMarkdown !== 'true' &&
+		await prepareInput?.(epoch).catch(() => false) && epoch === generation) {
+		localize();
+		element('confirmation').hidden = false;
 	}
 }
 
@@ -555,8 +596,7 @@ function attachVideoControls(readOriginalNote?: () => Promise<string>): void {
 	});
 	window.addEventListener('pagehide', () => {
 		void flushEditedMarkdown().catch(() => undefined);
-		generation += 1;
-		if (timer) clearTimeout(timer);
+		advanceGeneration();
 	}, { once: true });
 }
 
@@ -579,6 +619,7 @@ export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined
 	readOriginalNote?: () => Promise<string>): Promise<void> {
 	const epoch = nextGeneration();
 	popupOpenedAt = performance.now();
+	clearError();
 	measure('T0_popup_initialization', popupOpenedAt);
 	const urlStarted = performance.now();
 	const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -607,9 +648,27 @@ export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined
 		return input;
 	};
 
+	prepareInput = async operation => {
+		if (pending) return true;
+		const extracted = await getOriginalContent().catch(() => null);
+		const clipping = await originalClipping;
+		measure('original_extraction', detectionStarted);
+		measure('T2_original_extraction_completed', popupOpenedAt);
+		if (clipping === null || !extracted || !await currentTabStillMatches(pageUrl, operation)) return false;
+		const readyStarted = performance.now();
+		const input = transcriptionInput(candidate, extracted);
+		const transcriptHtml = defuddleTranscript(extracted.content);
+		input.original_subtitles = readOriginalSubtitles(extracted, transcriptHtml);
+		originalTranscriptBlocks = transcriptBlocks(extracted, transcriptHtml, pageUrl);
+		pending = input;
+		measure('transcript_detection', readyStarted);
+		measure('T3_transcript_detection_completed', popupOpenedAt);
+		return true;
+	};
+
 	const resume = (current: Task) => {
 		sourceUrl = pageUrl;
-		element('error').hidden = true;
+		clearError();
 		element('confirmation').hidden = true;
 		displayTask(current);
 		onVideoReady();
@@ -639,44 +698,48 @@ export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined
 			return;
 		}
 
-		element('error').hidden = true;
+		clearError();
+		const settled = matchesSource && (current?.state === 'FAILED' || current?.state === 'CANCELLED') ? current : null;
+		let showCurrentFailure = settled?.state === 'FAILED' &&
+			typeof settled.failed_at_ms === 'number' && settled.failed_at_ms >= performance.timeOrigin;
 		try {
 			const cacheStarted = performance.now();
-			const cached = await request<CachedResponse>('GET_CACHED_MARKDOWN', { url: pageUrl });
+			let cached: CachedResponse | undefined;
+			try {
+				cached = await request<CachedResponse>('GET_CACHED_MARKDOWN', { url: pageUrl });
+			} catch (error) {
+				if (!settled) throw error;
+				if (!await currentTabStillMatches(pageUrl, epoch)) return;
+				if (!showCurrentFailure || !settled.error) setError(error, false);
+			}
 			measure('cache_lookup', cacheStarted);
 			measure('T1_history_lookup_completed', popupOpenedAt);
 			if (!await currentTabStillMatches(pageUrl, epoch)) return;
-			if (cached.active_task) {
+			if (cached?.active_task) {
 				resume(cached.active_task);
 				return;
 			}
-			if (cached.entry) {
+			if (cached?.current_task_id !== undefined && cached.current_task_id !== settled?.task_id) {
+				showCurrentFailure = false;
+			}
+			if (cached?.entry) {
 				await originalPopupReady;
 				if (!await currentTabStillMatches(pageUrl, epoch)) return;
 				element('confirmation').hidden = true;
 				displayCached(cached.entry, cached.IsDiarization, pageUrl);
+				if (showCurrentFailure) displayTaskError(settled);
 				onVideoReady();
 				return;
 			}
 
-			const settled = matchesSource && (current?.state === 'FAILED' || current?.state === 'CANCELLED') ? current : null;
 			if (settled) {
 				displayTask(settled);
+				if (showCurrentFailure) displayTaskError(settled);
+				else if (settled.state === 'FAILED') setStatus(text.ready);
 				onVideoReady();
 			}
-			const extracted = await getOriginalContent().catch(() => null);
-			const clipping = await originalClipping;
-			measure('original_extraction', detectionStarted);
-			measure('T2_original_extraction_completed', popupOpenedAt);
-			if (clipping === null || !extracted || !await currentTabStillMatches(pageUrl, epoch)) return;
-			const readyStarted = performance.now();
-			pending = transcriptionInput(candidate, extracted);
-			const transcriptHtml = defuddleTranscript(extracted.content);
-			pending.original_subtitles = readOriginalSubtitles(extracted, transcriptHtml);
-			const hasTranscript = !!pending.original_subtitles?.length;
-			originalTranscriptBlocks = transcriptBlocks(extracted, transcriptHtml, pageUrl);
-			measure('transcript_detection', readyStarted);
-			measure('T3_transcript_detection_completed', popupOpenedAt);
+			if (!await prepareInput?.(epoch) || epoch !== generation) return;
+			const hasTranscript = !!pending?.original_subtitles?.length;
 			if (current && !terminal(current)) {
 				setStatus(text.busy);
 				return;
@@ -688,7 +751,10 @@ export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined
 			}
 			if (!settled && !hasTranscript) await startProcessing(false, epoch);
 		} catch (error) {
-			if (await currentTabStillMatches(pageUrl, epoch)) setError(error);
+			if (await currentTabStillMatches(pageUrl, epoch)) {
+				if (showCurrentFailure && settled?.error) displayTaskError(settled);
+				else setError(error);
+			}
 		}
 	};
 	await observe();

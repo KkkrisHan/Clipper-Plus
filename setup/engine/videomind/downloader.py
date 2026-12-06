@@ -8,7 +8,8 @@ import socket
 import stat
 from urllib.parse import urlsplit
 
-from .errors import AppError, _diagnostic_log, _safe_error
+from .errors import AppError, _diagnostic_log, _safe_diagnostic, _safe_error
+from .errors import classify_download_error as classify_download_error
 
 
 def js_runtime_options(service_config):
@@ -39,43 +40,6 @@ class _QuietLogger:
     def debug(self, message): pass
     def warning(self, message): pass
     def error(self, message): pass
-
-
-def classify_download_error(exc, phase="download"):
-    """Return safe actionable errors without retaining yt-dlp's private URL text."""
-    pending, seen = [exc], set()
-    while pending:
-        error = pending.pop()
-        if not isinstance(error, BaseException) or id(error) in seen:
-            continue
-        if isinstance(error, AppError):
-            return error
-        seen.add(id(error))
-        pending.extend((error.__cause__, getattr(error, "cause", None),
-                        (getattr(error, "exc_info", None) or (None, None))[1]))
-    kind = type(exc).__name__
-    text = str(exc).lower()
-    if any(term in text for term in ("no supported javascript runtime", "no supported js runtime", "javascript runtime is not available")):
-        return AppError("YOUTUBE_JS_RUNTIME_MISSING", "YouTube needs the Deno runtime. Run Clipper Plus Setup to install or repair it.")
-    if any(term in text for term in ("js challenge", "javascript challenge", "challenge solving failed", "challenge solver")):
-        return AppError("YOUTUBE_JS_CHALLENGE_FAILED", "YouTube's JavaScript check could not be solved. Verify Deno and yt-dlp-ejs in Setup.", True)
-    if "yt-dlp-ejs" in text or "ejs scripts" in text or "no ejs" in text:
-        return AppError("YOUTUBE_EJS_MISSING", "YouTube challenge scripts are missing. Run Setup to repair yt-dlp[default].")
-    if "po token" in text or "pot provider" in text:
-        return AppError("YOUTUBE_PO_TOKEN_REQUIRED", "YouTube requires a PO Token for this format. Try another available format or video.", True)
-    if "unsupported url" in text:
-        return AppError("UNSUPPORTED_URL", "This page is not a supported video page.")
-    if any(term in text for term in ("no video formats", "requested format is not available")):
-        return AppError("VIDEO_FORMAT_UNAVAILABLE", "No supported video or audio format is available.")
-    if any(term in text for term in ("private video", "sign in", "login required", "members-only", "authentication required")):
-        return AppError("VIDEO_AUTHENTICATION_REQUIRED", "This video is private or YouTube requires sign-in or bot verification from this network.")
-    if any(term in text for term in ("video unavailable", "has been removed", "this video is unavailable", "not available in your country")):
-        return AppError("VIDEO_UNAVAILABLE", "This video is unavailable or restricted by its publisher.")
-    if any(term in text for term in ("timed out", "timeout", "connection reset", "temporary failure", "name or service not known", "urlopen error", "urllib error")):
-        return AppError("VIDEO_NETWORK_ERROR", "The video service or network did not respond. Try again.", True)
-    if kind in {"HTTPError"} and getattr(exc, "code", None) in {401, 403}:
-        return AppError("VIDEO_DOWNLOAD_FAILED", "The video server denied this download. This does not necessarily mean sign-in is required.", True)
-    return AppError("VIDEO_DOWNLOAD_FAILED", "Video processing failed. Check the Clipper Plus diagnostic log for its safe error type and stage.", True)
 
 
 _NAT64 = ipaddress.IPv6Network("64:ff9b::/96")
@@ -218,8 +182,7 @@ def _download_worker(url, directory, service_config, connection):
             raise AppError("VIDEO_FORMAT_UNAVAILABLE", "The downloaded audio is unreadable or uses an unsupported format.") from None
         return {"audio": str(audio), "metadata": _normalise_metadata(info, url)}
     except Exception as exc:
-        error = (_safe_error(exc, "download") if isinstance(exc, ImportError)
-                 else classify_download_error(exc, "download"))
+        error = _safe_error(exc, "download")
         diagnostic = error.__cause__
         if not isinstance(diagnostic, _VideoDiagnostic):
             try:
@@ -227,13 +190,14 @@ def _download_worker(url, directory, service_config, connection):
             except AppError:
                 host = "unknown"
             cause = exc.__cause__ or getattr(exc, "cause", None) or exc
-            diagnostic = _VideoDiagnostic(f"stage=yt_dlp_download host={host} error_type={type(cause).__name__}")
+            diagnostic = _VideoDiagnostic(f"stage=yt_dlp_download host={host} error_type={type(cause).__name__}"
+                                          f" diagnostic={_safe_diagnostic(exc)}")
         _diagnostic_log.error("error_code=%s %s", error.code, diagnostic)
         raise error from diagnostic
 
 
 def _downloaded_audio(task_root: Path, completed_files: list[str]) -> Path:
-    invalid = AppError("DOWNLOAD_FAILED", "The downloader did not provide one valid completed audio file.", True)
+    invalid = AppError("VIDEO_DOWNLOAD_INCOMPLETE", "The downloader did not provide one valid completed audio file.", True)
     if len(completed_files) != 1 or not isinstance(completed_files[0], str):
         raise invalid
     audio = Path(completed_files[0])

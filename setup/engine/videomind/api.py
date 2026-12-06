@@ -186,11 +186,13 @@ class Application:
                 language = payload.get("ui_language", "en")
                 if language not in {"en", "zh-CN", "ja"}:
                     language = "en"
-                current = self.jobs.status()
+                entry = self.cache_store.get_markdown(url)
+                # The cache may already contain a completion newer than the Popup's last task status.
+                current = self.jobs.status(include_result=False)
                 active_task = current if (current and current["state"] not in TERMINAL and current["source_url"]
                                           and canonical_url(current["source_url"]) == key) else None
-                data = {"entry": self.cache_store.get_markdown(url), "language": language,
-                        "IsDiarization": config.get("IsDiarization", False), "active_task": active_task}
+                data = {"entry": entry, "language": language, "IsDiarization": config.get("IsDiarization", False),
+                        "active_task": active_task, "current_task_id": current["task_id"] if current else None}
             elif command == "REMOVE_CACHED_SPEAKERS":
                 url = required_text(payload, "url", 8192)
                 cache_version = required_text(payload, "cache_version", 256)
