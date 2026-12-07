@@ -50,6 +50,9 @@
 				<div id="transcription-progress" hidden>
 					<span id="status" role="status" aria-live="polite"></span>
 					<div id="progress" hidden></div>
+					<div id="confirmation" role="group" hidden aria-labelledby="confirmation-title">
+						<span id="confirmation-title" aria-live="polite"></span><button id="yes"></button><button id="no"></button>
+					</div>
 				</div>
 			</div>
 			<div class="clipper-footer">
@@ -91,9 +94,6 @@
 				<span id="error" role="alert" hidden></span>
 				<span id="cancelled-status" role="status" hidden></span>
 				<button id="process-video" class="mod-cta" type="button" hidden></button>
-				<div id="confirmation" role="group" hidden aria-labelledby="confirmation-title">
-					<span id="confirmation-title" aria-live="polite"></span><button id="yes"></button><button id="no"></button>
-				</div>
 				<div id="diarization-confirmation" role="group" hidden aria-labelledby="diarization-confirmation-title">
 					<span id="diarization-confirmation-title"></span>
 					<button id="keep-speakers" type="button"></button><button id="change-speakers" type="button"></button>

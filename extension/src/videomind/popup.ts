@@ -173,23 +173,22 @@ function updateControls(loading = false): void {
 	const savedResultFailed = resultReady && task?.state === 'FAILED';
 	const editable = !locked && (resultMode ? resultReady && task?.state !== 'FAILED' : sourcePreview);
 	const progressSection = element('transcription-progress');
-	progressSection.hidden = !active;
 	const confirmation = element('confirmation');
-	if (subtitleDecision) {
-		if (confirmation.parentElement !== progressSection) progressSection.append(confirmation);
-		confirmation.hidden = false;
-	} else if (confirmation.parentElement === progressSection) {
-		confirmation.hidden = true;
-		element('videomind-controls').insertBefore(confirmation, element('diarization-confirmation'));
-	}
-	if (subtitleChoice) confirmation.hidden = false;
-	else if (!subtitleDecision && (active || startingTranscription || task?.state === 'FAILED')) confirmation.hidden = true;
+	if (subtitleDecision || subtitleChoice) confirmation.hidden = false;
+	else if (active || startingTranscription || task?.state === 'FAILED') confirmation.hidden = true;
+	// Subtitle prompts live in the Content area; keep it visible while one is shown.
+	progressSection.hidden = !active && confirmation.hidden;
+	// Only a subtitle/alignment decision owns the Content area. The retry prompt
+	// shown on CANCELLED/error recovery must leave the restored editor visible.
+	const decisionOnly = subtitleDecision || subtitleChoice ||
+		(!confirmation.hidden && element('error').hidden && task?.state !== 'CANCELLED');
+	element('note-content-container').classList.toggle('subtitle-decision', decisionOnly);
 	for (const id of ['yes', 'no']) {
 		element<HTMLButtonElement>(id).disabled = (subtitleDecision || subtitleChoice) && resolvingSubtitleDecision;
 	}
-	const stages = active && !subtitleDecision && !cleaningUp ? task?.stages ?? [] : [];
+	const stages = active && !subtitleDecision && !subtitleChoice && !cleaningUp ? task?.stages ?? [] : [];
 	renderStages(stages);
-	element('status').hidden = subtitleDecision || subtitleChoice || (stages.length > 0 && task?.state !== 'GENERATING_MARKDOWN');
+	element('status').hidden = !confirmation.hidden || (stages.length > 0 && task?.state !== 'GENERATING_MARKDOWN');
 	const cancelled = element('cancelled-status');
 	cancelled.hidden = task?.state !== 'CANCELLED';
 	if (!cancelled.hidden) cancelled.textContent = text.cancelled;
@@ -708,6 +707,7 @@ function attachVideoControls(): void {
 		}
 		element('confirmation').hidden = true;
 		setStatus(text.ready);
+		updateControls();
 	});
 	element('keep-speakers').addEventListener('click', () => {
 		diarizationChange = null;
@@ -860,6 +860,7 @@ export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined
 				localize();
 				element('confirmation').hidden = false;
 				if (!settled) setStatus(text.confirm);
+				updateControls();
 			}
 			if (!settled && !hasTranscript) await startProcessing(false, operation);
 		} catch (error) {

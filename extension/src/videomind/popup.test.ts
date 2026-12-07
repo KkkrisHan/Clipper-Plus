@@ -541,7 +541,8 @@ describe('Video integration in the upstream popup', () => {
 			.toEqual({ failed_task_id: 'transcript' });
 		close();
 		await open();
-		expect(document.getElementById('confirmation')?.parentElement?.id).toBe('videomind-controls');
+		expect(document.getElementById('confirmation')?.parentElement?.id).toBe('transcription-progress');
+		expect(document.getElementById('transcription-progress')?.parentElement?.id).toBe('note-content-container');
 		expect(document.getElementById('confirmation')?.hidden).toBe(false);
 		expect(document.getElementById('confirmation-title')?.textContent).toContain('Subtitles are available');
 		click('no');
@@ -1235,5 +1236,162 @@ describe('Video integration in the upstream popup', () => {
 		expect(document.getElementById('process-video')?.hidden).toBe(false);
 		expect(document.getElementById('reprocess')?.hidden).toBe(true);
 		expect(startCalls).toBe(0);
+	});
+
+	describe('subtitle transcription decision in the Content area', () => {
+		const prompt = () => document.getElementById('confirmation') as HTMLElement;
+		const inContent = () => prompt().parentElement?.id === 'transcription-progress' &&
+			document.getElementById('transcription-progress')?.parentElement?.id === 'note-content-container';
+		const withSubtitles = () => { originalTranscript = '**0:01** · Caption text'; };
+
+		it('places the detected-subtitle prompt and both buttons inside the Content area', async () => {
+			withSubtitles();
+			await open();
+			await vi.waitFor(() => expect(prompt().hidden).toBe(false));
+			expect(inContent()).toBe(true);
+			expect(document.getElementById('videomind-controls')?.querySelector('#confirmation')).toBeNull();
+			expect(prompt().querySelector('#yes')).not.toBeNull();
+			expect(prompt().querySelector('#no')).not.toBeNull();
+			expect(prompt().querySelectorAll('button')).toHaveLength(2);
+			expect(document.getElementById('confirmation-title')?.textContent).toContain('Subtitles are available');
+			expect(document.getElementById('status')?.hidden).toBe(true);
+			expect(progressList().hidden).toBe(true);
+			expect(errorAlert().hidden).toBe(true);
+			expect(diarizationPrompt().hidden).toBe(true);
+			expect(document.getElementById('vault-select')).not.toBeNull();
+			expect(document.getElementById('path-name-field')).not.toBeNull();
+			expect(document.getElementById('action-buttons')).not.toBeNull();
+		});
+
+		it('keeps the Content-area decision from sharing the editor row', async () => {
+			installPropertyFormFixture();
+			withSubtitles();
+			await open();
+			await vi.waitFor(() => expect(prompt().hidden).toBe(false));
+			expect(inContent()).toBe(true);
+			expect(document.getElementById('note-content-container')?.classList.contains('subtitle-decision')).toBe(true);
+			expect(getComputedStyle(editor()).display).toBe('none');
+			expect(getComputedStyle(prompt()).display).toBe('flex');
+			expect(prompt().querySelector('#yes')).not.toBeNull();
+			expect(prompt().querySelector('#no')).not.toBeNull();
+			expect(document.getElementById('videomind-controls')?.querySelector('#confirmation')).toBeNull();
+			expect(progressList().hidden).toBe(true);
+			expect(errorAlert().hidden).toBe(true);
+			expect(diarizationPrompt().hidden).toBe(true);
+		});
+
+		it('keeps the editor editable and CANCELLED controls visible behind the retry prompt', async () => {
+			installPropertyFormFixture();
+			current = { task_id: 'cancelled', kind: 'transcription', source_url: activeUrl,
+				state: 'CANCELLED', stages: [], message: '', error: null, result: null };
+			await open();
+			await vi.waitFor(() => expect(prompt().hidden).toBe(false));
+			expect(document.getElementById('confirmation-title')?.textContent).toBe('Run transcription again?');
+			expect(inContent()).toBe(true);
+			expect(document.getElementById('note-content-container')?.classList.contains('subtitle-decision')).toBe(false);
+			expect(getComputedStyle(editor()).display).not.toBe('none');
+			expect(editor().hidden).toBe(false);
+			expect(editor().readOnly).toBe(false);
+			expect(document.getElementById('cancelled-status')?.hidden).toBe(false);
+			expect((document.getElementById('clip-btn') as HTMLButtonElement).disabled).toBe(false);
+			expect(document.getElementById('process-video')?.hidden).toBe(true);
+			expect(progressList().hidden).toBe(true);
+			click('yes');
+			await vi.waitFor(() => expect(calls.filter(command => command === 'START_TRANSCRIPTION')).toHaveLength(1));
+		});
+
+		it('keeps the editor visible when a start failure shows the retry prompt', async () => {
+			installPropertyFormFixture();
+			startError = { code: 'INVALID_URL', message: 'Invalid URL', retryable: false };
+			await open();
+			await vi.waitFor(() => expect(errorAlert().textContent).toContain('INVALID_URL'));
+			expect(prompt().hidden).toBe(false);
+			expect(document.getElementById('confirmation-title')?.textContent).toBe('Run transcription again?');
+			expect(document.getElementById('note-content-container')?.classList.contains('subtitle-decision')).toBe(false);
+			expect(getComputedStyle(editor()).display).not.toBe('none');
+			expect(editor().hidden).toBe(false);
+			expect(errorAlert().hidden).toBe(false);
+			expect((document.getElementById('clip-btn') as HTMLButtonElement).disabled).toBe(false);
+		});
+
+		it('clears the decision-only state and restores the editor after the decision resolves', async () => {
+			installPropertyFormFixture();
+			withSubtitles();
+			await open();
+			await vi.waitFor(() => expect(prompt().hidden).toBe(false));
+			const container = document.getElementById('note-content-container')!;
+			expect(container.classList.contains('subtitle-decision')).toBe(true);
+			expect(getComputedStyle(editor()).display).toBe('none');
+			click('yes');
+			await vi.waitFor(() => expect(editor().value).toContain('Spoken words.'));
+			expect(prompt().hidden).toBe(true);
+			expect(container.classList.contains('subtitle-decision')).toBe(false);
+			expect(getComputedStyle(editor()).display).not.toBe('none');
+			expect(editor().hidden).toBe(false);
+			expect((document.getElementById('clip-btn') as HTMLButtonElement).disabled).toBe(false);
+		});
+
+		it.each([
+			['yes', 'START_TRANSCRIPTION'],
+			['no', 'START_SUBTITLE_PROCESSING'],
+		])('keeps the %s decision action working from the Content area', async (button, command) => {
+			withSubtitles();
+			await open();
+			await vi.waitFor(() => expect(prompt().hidden).toBe(false));
+			expect(inContent()).toBe(true);
+			click(button);
+			await vi.waitFor(() => expect(calls).toContain(command));
+			const payload = requests.find(request => request.type === command)?.payload;
+			if (button === 'yes') expect(payload).not.toHaveProperty('original_subtitles');
+			else expect(payload?.original_subtitles).toEqual([{ start: 1, text: 'Caption text' }]);
+			expect(prompt().hidden).toBe(true);
+		});
+
+		it('restores the detected-subtitle prompt in the Content area after reopening', async () => {
+			withSubtitles();
+			await open();
+			await vi.waitFor(() => expect(prompt().hidden).toBe(false));
+			close();
+			await open();
+			await vi.waitFor(() => expect(prompt().hidden).toBe(false));
+			expect(inContent()).toBe(true);
+			expect(document.getElementById('confirmation-title')?.textContent).toContain('Subtitles are available');
+			expect(progressList().hidden).toBe(true);
+			expect(document.getElementById('videomind-controls')?.querySelector('#confirmation')).toBeNull();
+		});
+
+		it('restores a WAITING_FOR_SUBTITLE_CHOICE task with the same Content layout', async () => {
+			current = { task_id: 'waiting-choice', kind: 'transcription', source_url: activeUrl,
+				state: 'WAITING_FOR_SUBTITLE_CHOICE', stages: [], message: '', error: null, result: null };
+			await open();
+			expect(prompt().hidden).toBe(false);
+			expect(inContent()).toBe(true);
+			expect(document.getElementById('confirmation-title')?.textContent).toContain('Subtitles are available');
+			expect(document.getElementById('no')?.textContent).toBe('No, use original subtitles');
+			expect(progressList().hidden).toBe(true);
+			expect(errorAlert().hidden).toBe(true);
+			expect(diarizationPrompt().hidden).toBe(true);
+			click('no');
+			click('no');
+			await vi.waitFor(() => expect(progressValue()).toBe('10'));
+			expect(requests.filter(request => request.type === 'RESOLVE_SUBTITLE_CHOICE').map(request => request.payload))
+				.toEqual([{ task_id: 'waiting-choice', use_whisper: false }]);
+		});
+
+		it('uses the same Content layout when Retry reaches the subtitle choice', async () => {
+			withSubtitles();
+			current = { task_id: 'failed', kind: 'transcription', source_url: activeUrl, state: 'FAILED',
+				stages: [], message: '', error: { code: 'TRANSCRIPTION_FAILED', message: '', retryable: true }, result: null };
+			await open();
+			expect(errorAlert().hidden).toBe(false);
+			click('process-video');
+			await vi.waitFor(() => expect(prompt().hidden).toBe(false), { timeout: 2000 });
+			expect(current?.state).toBe('WAITING_FOR_SUBTITLE_CHOICE');
+			expect(inContent()).toBe(true);
+			expect(document.getElementById('confirmation-title')?.textContent).toContain('Subtitles are available');
+			expect(errorAlert().hidden).toBe(true);
+			expect(progressList().hidden).toBe(true);
+			expect(document.getElementById('videomind-controls')?.querySelector('#confirmation')).toBeNull();
+		});
 	});
 });

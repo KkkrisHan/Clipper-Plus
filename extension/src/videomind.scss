@@ -193,3 +193,8 @@
 #transcription-progress #confirmation-title {
 	flex-basis: 100%;
 }
+
+/* Only a subtitle/alignment decision owns the Content area; the retry prompt does not. */
+#note-content-container.subtitle-decision #note-content-field {
+	display: none;
+}
