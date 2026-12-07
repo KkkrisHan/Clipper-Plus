@@ -79,6 +79,8 @@ Web page ──> Chrome extension ──> extracted content / subtitles
 
 The Native Messaging host passes short requests to an independent engine over a per-user Windows named pipe. Closing the popup or Chrome does not stop an already running engine task. Task progress is transient; completed Markdown and history are stored under the local `runtime/` directory. Setup creates that directory, and Git ignores it.
 
+If History reports that its cache exceeds 128 MiB, let any active video or model operation finish and close Chrome. From the project folder, run `.\setup\start_engine.bat --archive-oversized-cache`. Setup stops an idle Engine and archives the original JSON in `runtime/cache/`. The next clip starts a fresh History and cache. The archived JSON retains all prior entries, and exported Markdown files stay in place.
+
 ### Data and current limits
 
 - Audio transcription runs on the user's machine. yt-dlp still contacts the video source to obtain audio; model files may be downloaded on first use.

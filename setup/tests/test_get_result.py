@@ -12,6 +12,9 @@ def segments_for(*items):
     transcript = [{"start": start, "end": end, "text": text} for start, end, text, _ in items]
     turns = [{"start": start, "end": end, "speaker": speaker}
              for start, end, _, speaker in items if speaker is not None]
+    if items and not turns:
+        end = max(item[1] for item in items)
+        turns = [{"start": end + 1, "end": end + 2, "speaker": "Outside the transcript"}]
     return _assemble_segments(transcript, turns)
 
 
@@ -198,6 +201,12 @@ class UnknownPostProcessingTests(unittest.TestCase):
             segments_for((0, 0.4, "Yes.", None), (0.4, 1, "Thank you.", None)),
             [segment(0.4, 1, "Thank you.")],
         )
+
+    def test_successful_diarization_without_usable_turns_keeps_whisper_text(self):
+        transcript = [word_segment((0, 0.4, "Yes.")), word_segment((0.4, 1, " Thank you."))]
+        for turns in ([], [{"start": 0, "end": 0, "speaker": "Alice"}], [{"speaker": "Alice"}]):
+            with self.subTest(turns=turns):
+                self.assertEqual(_assemble_segments(transcript, turns), _assemble_segments(transcript))
 
     def test_word_timed_text_is_processed_after_segmentation(self):
         words = [

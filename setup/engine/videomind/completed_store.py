@@ -10,6 +10,7 @@ import re
 import threading
 import time
 from urllib.parse import parse_qs, urlsplit, urlunsplit
+from uuid import uuid4
 
 from .clip_text import _digest, move_speaker_markers, remove_speaker_markers
 from .contracts import encode_message
@@ -21,6 +22,7 @@ _locks_guard = threading.Lock()
 _path_locks: dict[str, threading.RLock] = {}
 _YOUTUBE_ID = re.compile(r"^[A-Za-z0-9_-]{6,20}$")
 MAX_MARKDOWN_BYTES = 850_000
+MAX_STORE_BYTES = 128 * 1024 * 1024
 MAX_TITLE_LENGTH = 1000
 _MAX_LOCAL_MARKDOWN_BYTES = MAX_MARKDOWN_BYTES
 
@@ -89,6 +91,20 @@ def _cache_version(entry):
 def _check_cache_version(entry, expected):
     if expected is not None and (not isinstance(entry, dict) or _cache_version(entry) != expected):
         raise AppError("VIDEO_CACHE_CHANGED", "The cached clip changed. Reopen the popup to load the latest text.", True)
+
+
+def result_digest(result):
+    return _digest(json.dumps(result, ensure_ascii=False, sort_keys=True))
+
+
+def check_replacement(entry, result, condition):
+    _check_cache_version(entry, condition.get("replace_cache_version"))
+    digest = condition.get("replace_result_digest")
+    if digest is not None and (result is None or result_digest(result) != digest):
+        raise AppError("VIDEO_CACHE_CHANGED", "The cached clip was edited during processing. Reopen the popup to load the latest text.", True)
+    content_digest = condition.get("replace_content_digest")
+    if content_digest is not None and (result is None or _digest(result["content"]) != content_digest):
+        raise AppError("VIDEO_CACHE_CHANGED", "The transcript was edited while speaker diarization was running.", True)
 
 
 def _legacy_result(entry):
@@ -193,8 +209,9 @@ class CompletedMarkdownStore:
         if not self.path.exists():
             return self._empty()
         try:
-            if self.path.stat().st_size > 128 * 1024 * 1024:
-                raise ValueError("store is too large")
+            if self.path.stat().st_size > MAX_STORE_BYTES:
+                raise AppError("MARKDOWN_STORE_OVERSIZED",
+                               "History exceeds the 128 MiB cache limit. Run Setup with --archive-oversized-cache to keep a backup and start a new cache.")
             value = json.loads(self.path.read_text(encoding="utf-8-sig"))
             if (not isinstance(value, dict) or value.get("version") != 1
                     or not isinstance(value.get("entries"), dict)
@@ -204,6 +221,14 @@ class CompletedMarkdownStore:
         except (OSError, ValueError, TypeError) as exc:
             _log.error("completed_markdown_read_failed exception_type=%s", type(exc).__name__)
             raise AppError("MARKDOWN_STORE_UNAVAILABLE", "Completed Markdown storage is unreadable. Check the Clipper Plus data directory.") from None
+
+    def archive_oversized(self):
+        with _file_lock(self.path):
+            if not self.path.exists() or self.path.stat().st_size <= MAX_STORE_BYTES:
+                return None
+            archive = self.path.with_name(f"{self.path.stem}.oversized-{uuid4().hex}.json")
+            self.path.rename(archive)
+            return archive
 
     def _read(self) -> dict:
         try:
@@ -222,15 +247,18 @@ class CompletedMarkdownStore:
             with temporary.open("w", encoding="utf-8", newline="\n") as stream:
                 json.dump(value, stream, ensure_ascii=False, separators=(",", ":"))
                 stream.flush()
+                if os.fstat(stream.fileno()).st_size > MAX_STORE_BYTES:
+                    raise AppError("MARKDOWN_STORE_FULL", "The result would exceed the 128 MiB local cache limit. Free space in History and try again.", True)
                 os.fsync(stream.fileno())
             _replace_with_retry(temporary, self.path)
         except (OSError, ValueError, TypeError, UnicodeError) as exc:
+            _log.error("completed_markdown_write_failed stage=atomic_replace exception_type=%s", type(exc).__name__)
+            raise AppError("MARKDOWN_PERSISTENCE_FAILED", "Completed Markdown could not be saved to the Clipper Plus data directory.") from None
+        finally:
             try:
                 temporary.unlink(missing_ok=True)
             except OSError:
                 pass
-            _log.error("completed_markdown_write_failed stage=atomic_replace exception_type=%s", type(exc).__name__)
-            raise AppError("MARKDOWN_PERSISTENCE_FAILED", "Completed Markdown could not be saved to the Clipper Plus data directory.") from None
 
     def _update(self, callback):
         try:
@@ -262,18 +290,13 @@ class CompletedMarkdownStore:
         clip = {"properties": {key: clip["properties"][key] for key in PROPERTY_KEYS}, "content": clip["content"]}
         if entry["IsDiarization"] and result.get("speaker_markers"):
             entry["speaker_markers"] = result["speaker_markers"]
-        replace_version = result.get("replace_cache_version")
-        replace_content_digest = result.get("replace_content_digest")
-
         def save(data):
             previous_entry = data["entries"].get(key)
-            _check_cache_version(previous_entry, replace_version)
             previous = data["history"].get(key, {})
             previous_clip = _entry_result(previous_entry)
-            if replace_content_digest is not None and (previous_clip is None or _digest(previous_clip["content"]) != replace_content_digest):
-                raise AppError("VIDEO_CACHE_CHANGED", "The transcript was edited while speaker diarization was running.", True)
+            check_replacement(previous_entry, previous_clip, result)
             if previous_clip is not None:
-                if replace_version is not None and "result" in previous_entry:
+                if result.get("replace_cache_version") is not None and "replace_result_digest" not in result and "result" in previous_entry:
                     clip["properties"] = previous_clip["properties"].copy()
                 else:
                     clip["properties"]["created"] = previous_clip["properties"]["created"]

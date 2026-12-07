@@ -1263,7 +1263,10 @@ describe('Video integration in the upstream popup', () => {
 		await open();
 		expect(errorAlert().textContent).toBe('The video platform requires human verification. The video is temporarily unavailable.');
 		expect(document.getElementById('process-video')?.hidden).toBe(false);
-		expect(document.getElementById('reprocess')?.hidden).toBe(true);
+		expect(document.getElementById('reprocess')?.hidden).toBe(false);
+		click('reprocess');
+		await vi.waitFor(() => expect(openWindow).toHaveBeenCalledOnce());
+		expect(new URL(openWindow.mock.calls[0][0].url).hash).toContain('task=new-failure');
 		expect(startCalls).toBe(0);
 	});
 

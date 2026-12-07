@@ -309,6 +309,25 @@ class CompletedMarkdownStoreTests(unittest.TestCase):
         self.assertEqual(self.store.get_markdown(self.url)["markdown"], "# previous")
         self.assertEqual(list(self.root.glob("*.tmp")), [])
 
+    def test_cache_capacity_is_checked_before_replace_and_oversized_history_can_be_archived(self):
+        self.seed(markdown="# Earlier 😀")
+        before = self.path.read_bytes()
+        with patch("videomind.completed_store.MAX_STORE_BYTES", len(before)):
+            self.assertEqual(self.store.get_markdown(self.url)["markdown"], "# Earlier 😀")
+            with self.assertRaises(AppError) as full:
+                self.store.store_task_result("https://example.com/new", "new", {"title": "New", "markdown": "# New"})
+            self.assertEqual(full.exception.code, "MARKDOWN_STORE_FULL")
+            self.assertEqual(self.path.read_bytes(), before)
+            self.assertEqual(list(self.root.glob("*.tmp")), [])
+        with patch("videomind.completed_store.MAX_STORE_BYTES", len(before) - 1):
+            with self.assertRaises(AppError) as oversized:
+                self.store.list_history()
+            self.assertEqual(oversized.exception.code, "MARKDOWN_STORE_OVERSIZED")
+            archive = self.store.archive_oversized()
+            self.assertEqual(archive.read_bytes(), before)
+            self.assertFalse(self.path.exists())
+            self.assertEqual(self.store.list_history()["items"], [])
+
     def test_transient_replace_permission_error_is_retried(self):
         real_replace = os.replace
         attempts = []
@@ -575,6 +594,35 @@ class CompletedMarkdownStoreTests(unittest.TestCase):
         self.assertEqual(late["error"]["code"], "TASK_NOT_FOUND")
         self.assertEqual(call("START_TRANSCRIPTION", **restart)["error"]["code"], "VIDEO_CACHE_CHANGED")
         self.assertEqual(self.path.read_bytes(), before)
+
+    def test_reprocess_and_retry_cannot_overwrite_edits_or_recreate_deleted_cache(self):
+        for change in ("edit", "delete"):
+            with self.subTest(change=change):
+                store = CompletedMarkdownStore(self.root / f"{change}.json")
+                store.store_task_result(self.url, "old", {"title": "Old", "markdown": "# Original"})
+                version = store.get_markdown(self.url)["cache_version"]
+                app = Application({"whisper": {}}, cache_store=store,
+                                  transcriber=lambda *_args, **_kwargs: {"title": "New", "markdown": "# New"})
+
+                def call(command, **payload):
+                    return app.handle({"id": command, "type": command, "payload": payload})
+
+                attempt = call("START_TRANSCRIPTION", url=self.url, restart={"cache_version": version})["data"]["task_id"]
+                if change == "delete":
+                    store.delete_history(self.url, delete_cache=True)
+                else:
+                    store.update_result(self.url, {"properties": {"title": "New manual title"}}, version)
+                before = store.path.read_bytes()
+                call("RESOLVE_VIDEO_SOURCE", task_id=attempt, source={"metadata": {}})
+                deadline = time.monotonic() + 2
+                task = app.jobs.status(attempt)
+                while task["state"] not in {"FAILED", "COMPLETED"} and time.monotonic() < deadline:
+                    time.sleep(.005)
+                    task = app.jobs.status(attempt)
+                self.assertEqual(task["error"]["code"], "VIDEO_CACHE_CHANGED")
+                retry = call("START_TRANSCRIPTION", url=self.url, restart={"failed_task_id": attempt})
+                self.assertEqual(retry["error"]["code"], "VIDEO_CACHE_CHANGED")
+                self.assertEqual(store.path.read_bytes(), before)
 
     def test_video_source_timeout_releases_slot_and_rejects_late_source(self):
         jobs = JobManager()

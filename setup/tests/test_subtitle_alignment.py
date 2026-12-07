@@ -190,6 +190,20 @@ class SubtitleDecisionTests(unittest.TestCase):
         self.assertIn("[Speaker1] Whisper sentence.", entry["markdown"])
         self.assertFalse(self.audio.exists())
 
+    def test_empty_diarization_keeps_whisper_text_without_speaker_labels(self):
+        self.diarization = []
+        self.words = [{"start": 1, "end": 2, "text": "Yes.",
+                       "words": [{"start": 1, "end": 2, "text": "Yes."}]}]
+        self.start()
+        self.wait_for_decision()
+        self.call("RESOLVE_SUBTITLE_ALIGNMENT", task_id=self.task_id, use_whisper=True)
+        self.wait_for("COMPLETED")
+        self.align.assert_not_called()
+        entry = self.store.get_markdown(self.url)
+        self.assertIn("[00:00:01] Yes.", entry["markdown"])
+        self.assertFalse(entry["IsDiarization"])
+        self.assertTrue(self.config["IsDiarization"])
+
     def test_passing_original_cues_align_and_replace_the_original_block(self):
         cues = [{"start": 1, "end": 2, "text": "Original caption."}]
         self.start(cues)

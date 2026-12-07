@@ -14,7 +14,7 @@ from .diarization_setup import run_diarization_setup
 from .errors import AppError
 from .jobs import JobManager, TERMINAL, WAITING_FOR_SUBTITLE_CHOICE, WAITING_FOR_SUBTITLE_DECISION, WAITING_FOR_VIDEO_SOURCE
 from .storage import save_markdown
-from .completed_store import CompletedMarkdownStore, MAX_MARKDOWN_BYTES, canonical_url
+from .completed_store import CompletedMarkdownStore, MAX_MARKDOWN_BYTES, canonical_url, check_replacement, result_digest
 from .runtime import atomic_json, runtime_paths
 from .workflow import process_video_steps, validate_original_subtitles
 from .downloader import _validate_url
@@ -160,18 +160,22 @@ class Application:
                 restart = payload.get("restart")
                 if "restart" in payload and (not isinstance(restart, dict) or options or replace_version is not None):
                     raise AppError("INVALID_REQUEST", "Invalid video restart.")
-                replace_content_digest = None
+                replacement = None
                 with self._diarization_lock:
                     config = deepcopy(self.config) if self.config is not None else load_config()
                     is_diarization = config.get("IsDiarization", False)
                     if restart is not None:
-                        current, matches_source = self.jobs.status_for_source(canonical_url(url))
+                        current, matches_source = self.jobs.status_for_source(canonical_url(url), include_replacement=True)
                         if current and current["state"] not in TERMINAL:
                             raise AppError("TASK_BUSY", "Another task is active. Wait for it to finish or cancel it.", True)
                         if "failed_task_id" in restart:
                             failed_id = required_text(restart, "failed_task_id", 128)
                             if not matches_source or current["task_id"] != failed_id or current["state"] != "FAILED":
                                 raise AppError("VIDEO_CACHE_CHANGED", "The video task changed. Reopen the popup.", True)
+                            replacement = current["replacement"]
+                            if replacement is not None:
+                                entry = self.cache_store.get_markdown(url, structured=True)
+                                check_replacement(entry, entry["result"] if entry else None, replacement)
                         else:
                             version = required_text(restart, "cache_version", 256)
                             previous_id = restart.get("previous_task_id")
@@ -179,15 +183,16 @@ class Application:
                                 required_text(restart, "previous_task_id", 128)
                             entry = self.cache_store.get_markdown(url, structured=True)
                             if (entry is None or entry["cache_version"] != version
-                                    or (matches_source and (current["state"] == "FAILED" or current["task_id"] != previous_id))):
+                                    or (matches_source and current["task_id"] != previous_id)):
                                 raise AppError("VIDEO_CACHE_CHANGED", "The cached clip changed. Reopen the popup.", True)
-                    if replace_version is not None:
+                            replacement = {"replace_cache_version": version, "replace_result_digest": result_digest(entry["result"])}
+                    elif replace_version is not None:
                         if not is_diarization:
                             raise AppError("DIARIZATION_SETTING_CHANGED", "Speaker diarization is now disabled. Reopen the popup.", True)
                         entry = self.cache_store.get_markdown(url)
                         if not entry or entry["IsDiarization"] or entry["cache_version"] != replace_version:
                             raise AppError("VIDEO_CACHE_CHANGED", "The cached clip changed. Reopen the popup to load the latest text.", True)
-                        replace_content_digest = _digest(entry["markdown"])
+                        replacement = {"replace_cache_version": replace_version, "replace_content_digest": _digest(entry["markdown"])}
 
                     def worker(progress, cancel, source=None):
                         input_metadata, input_options = metadata, options
@@ -207,10 +212,10 @@ class Application:
                                                   **input_options)
                         if isinstance(result, GeneratorType):
                             result = yield from result
-                        return {"IsDiarization": False, **result, "replace_cache_version": replace_version,
-                                "replace_content_digest": replace_content_digest}
+                        return {"IsDiarization": False, **result, **(replacement or {})}
 
-                    task_id = self.jobs.start("transcription", worker, source_url=url, wait_for_source=restart is not None)
+                    task_id = self.jobs.start("transcription", worker, source_url=url, wait_for_source=restart is not None,
+                                              replacement=replacement)
                 status, data = "accepted", {"task_id": task_id}
             elif command == "CANCEL_TASK":
                 data = {"task": self.jobs.cancel(required_text(payload, "task_id", 128))}

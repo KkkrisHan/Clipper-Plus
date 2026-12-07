@@ -232,7 +232,9 @@ try {
     Write-Host '[SETUP] Starting the existing Clipper Plus Setup flow'
     Push-Location $Project
     try {
-        & $python (Join-Path $Setup 'main.py') --install @SetupArgs
+        $setupMode = if ($SetupArgs -contains '--archive-oversized-cache') { '--archive-oversized-cache' } else { '--install' }
+        $setupOptions = @($SetupArgs | Where-Object { $_ -ne '--archive-oversized-cache' })
+        & $python (Join-Path $Setup 'main.py') $setupMode @setupOptions
         $setupExit = $LASTEXITCODE
     } finally { Pop-Location }
     if ($setupExit -ne 0) { throw "Existing Setup exited with code $setupExit." }

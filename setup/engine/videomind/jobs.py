@@ -34,7 +34,7 @@ class JobManager:
         if self._task and self._task["state"] not in TERMINAL:
             raise AppError("TASK_BUSY", "Another task is active. Wait for it to finish or cancel it.", True)
 
-    def start(self, kind, worker, source_url="", *, wait_for_source=False):
+    def start(self, kind, worker, source_url="", *, wait_for_source=False, replacement=None):
         with self._lock:
             self._check_available()
             self._cancel = threading.Event()
@@ -44,6 +44,7 @@ class JobManager:
                           "state": WAITING_FOR_VIDEO_SOURCE if wait_for_source else "QUEUED", "stages": [],
                           "message": "Task queued.",
                           "result": None, "error": None}
+            self._task["replacement"] = replacement
             identifier, cancel = self._task["task_id"], self._cancel
             if wait_for_source:
                 self._waiting = worker
@@ -163,24 +164,31 @@ class JobManager:
         if self._source_key:
             self._finished[self._source_key] = self._task | {"result": None}
 
-    def status(self, identifier=None, *, include_result=True, structured=False):
+    def status(self, identifier=None, *, include_result=True, structured=False, include_replacement=False):
         with self._lock:
             if identifier is not None and (not self._task or identifier != self._task["task_id"]):
                 raise AppError("TASK_NOT_FOUND", "This task is no longer available.")
-            if self._task and not include_result:
-                return deepcopy(self._task | {"result": None})
-            task = deepcopy(self._task)
+            if not self._task:
+                return None
+            task = self._task.copy()
+            if not include_result:
+                task["result"] = None
+            if not include_replacement:
+                task.pop("replacement")
+            task = deepcopy(task)
             if not structured and task and task["kind"] == "transcription" and task["result"] and "result" in task["result"]:
                 result = task["result"]
                 result.update(markdown_fields(result.pop("result")))
             return task
 
-    def status_for_source(self, source_key):
+    def status_for_source(self, source_key, *, include_replacement=False):
         with self._lock:
             if self._task and self._source_key == source_key:
-                return self.status(include_result=False), True
+                return self.status(include_result=False, include_replacement=include_replacement), True
             finished = self._finished.get(source_key)
-            return (deepcopy(finished), True) if finished else (self.status(include_result=False), False)
+            if finished:
+                return deepcopy(finished if include_replacement else {k: v for k, v in finished.items() if k != "replacement"}), True
+            return self.status(include_result=False), False
 
     def resolve(self, identifier, expected_state, decision):
         with self._lock:

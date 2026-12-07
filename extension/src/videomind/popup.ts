@@ -204,7 +204,7 @@ function updateControls(loading = false): void {
 	element('cancel').hidden = !active;
 	element<HTMLButtonElement>('cancel').disabled = cleaningUp;
 	element('process-video').hidden = task?.state !== 'FAILED';
-	element('reprocess').hidden = !resultReady || locked || task?.state === 'FAILED' || !cacheVersion;
+	element('reprocess').hidden = !resultReady || locked || !cacheVersion;
 	element<HTMLButtonElement>('clip-btn').disabled = loading || locked ||
 		(!originalPopupSucceeded && markdownField().dataset.clipperPlusMarkdown !== 'true');
 	element('diarization-confirmation').hidden = !diarizationChange || locked || task?.state === 'FAILED';
@@ -672,7 +672,7 @@ async function poll(epoch: number, url: string, taskId: string, retrying = false
 			return;
 		}
 		if (cached.source_task?.state === 'FAILED') {
-			if (cached.entry) displayCached(cached.entry, cached.IsDiarization, url, cached.edit_error, cached.entry.task_id ?? undefined);
+			if (cached.entry) displayCached(cached.entry, cached.IsDiarization, url, cached.edit_error, cached.source_task.task_id);
 			stopFailedTask(cached.source_task);
 			return;
 		}
@@ -863,7 +863,7 @@ export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined
 				return;
 			}
 			if (cached?.source_task?.state === 'FAILED') {
-				if (cached.entry) displayCached(cached.entry, cached.IsDiarization, pageUrl, cached.edit_error, cached.entry.task_id ?? undefined);
+				if (cached.entry) displayCached(cached.entry, cached.IsDiarization, pageUrl, cached.edit_error, cached.source_task.task_id);
 				stopFailedTask(cached.source_task);
 				onVideoReady();
 				return;

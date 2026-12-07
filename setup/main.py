@@ -21,6 +21,7 @@ sys.path.insert(0, str(SETUP / "engine"))
 
 from videomind.config import (current_sid, legacy_config_path,
                               load_config, write_config)
+from videomind.completed_store import CompletedMarkdownStore
 from videomind.engine_lifecycle import engine_maintenance, ensure_engine_ready
 from videomind.errors import AppError
 from videomind.runtime import copy_verified, ensure_runtime, migrate_legacy_data, migration_lock, runtime_paths
@@ -565,8 +566,10 @@ def install(extension_id_override=None):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Clipper Plus Setup (English only)")
-    parser.add_argument("--check", action="store_true", help="Read-only environment diagnostics")
-    parser.add_argument("--install", action="store_true", help="Initialize or repair the local installation")
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--check", action="store_true", help="Read-only environment diagnostics")
+    action.add_argument("--install", action="store_true", help="Initialize or repair the local installation")
+    action.add_argument("--archive-oversized-cache", action="store_true", help="Keep a backup of the oversized cache and start a new cache")
     parser.add_argument("--extension-id", help="Use the current Chrome extension ID during installation or repair")
     args = parser.parse_args(argv)
     try:
@@ -574,6 +577,15 @@ def main(argv=None):
             return 0 if check_environment() else 1
         if args.install:
             return install(args.extension_id)
+        if args.archive_oversized_cache:
+            store = CompletedMarkdownStore(runtime_paths().cache / "completed_markdown.json")
+            with engine_maintenance():
+                try:
+                    archive = store.archive_oversized()
+                except OSError:
+                    raise AppError("CACHE_ARCHIVE_FAILED", "Could not archive the oversized cache. Check the cache folder permissions.") from None
+            print(f"Previous cache and History kept at {archive}" if archive else "No oversized cache was found.")
+            return 0
         parser.print_help()
         print("No changes were made. Run with --check to diagnose or --install to initialize or repair.")
         return 0

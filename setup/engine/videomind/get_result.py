@@ -146,17 +146,30 @@ def _query_group(start, end, speakers):
     return {"speaker": speakers, "time": {"start": start, "end": end}, "words": []}
 
 
-def _speaker_groups(diarization_result):
-    intervals = []
+def _speaker_interval(turn, location):
+    start, end = _read_interval(turn, location)
+    if start == end:
+        return None
+    speaker = turn.get("speaker")
+    if not isinstance(speaker, str) or not speaker or speaker == "unknown":
+        raise ValueError(f"{location}.speaker must be a nonempty string other than 'unknown'")
+    return start, end, speaker
+
+
+def _has_speaker_intervals(diarization_result):
+    _require_list(diarization_result, "diarization_result")
     for index, turn in enumerate(diarization_result):
-        location = f"diarization_result[{index}]"
-        start, end = _read_interval(turn, location)
-        if start == end:
+        try:
+            if _speaker_interval(turn, f"diarization_result[{index}]") is not None:
+                return True
+        except ValueError:
             continue
-        speaker = turn.get("speaker")
-        if not isinstance(speaker, str) or not speaker or speaker == "unknown":
-            raise ValueError(f"{location}.speaker must be a nonempty string other than 'unknown'")
-        intervals.append((start, end, speaker))
+    return False
+
+
+def _speaker_groups(diarization_result):
+    intervals = [interval for index, turn in enumerate(diarization_result)
+                 if (interval := _speaker_interval(turn, f"diarization_result[{index}]")) is not None]
     if not intervals:
         return []
 
@@ -280,6 +293,8 @@ def _is_single_word(text):
 
 def _assemble_segments(transcribe_result, diarization_result=None, *, original_subtitles=False):
     _require_list(transcribe_result, "transcribe_result")
+    if not original_subtitles and diarization_result is not None and not _has_speaker_intervals(diarization_result):
+        diarization_result = None
     segments = []
     if transcribe_result:
         if diarization_result is None and original_subtitles:
