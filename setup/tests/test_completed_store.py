@@ -362,7 +362,7 @@ class CompletedMarkdownStoreTests(unittest.TestCase):
         self.assertTrue(downloaded.is_file())
         self.assertEqual(call("GET_HISTORY", {})["total"], 0)
 
-    def test_cached_markdown_wins_even_when_latest_task_for_url_failed(self):
+    def test_cache_response_preserves_saved_markdown_and_exposes_latest_failure(self):
         config = {"version": 1, "language": "en", "storage": {"original_dir": str(self.root)},
                   "whisper": {"model": "base", "device": "cpu", "compute_type": "int8"}}
         app = Application(config, cache_store=self.store)
@@ -380,6 +380,7 @@ class CompletedMarkdownStoreTests(unittest.TestCase):
         self.assertEqual(response["data"]["entry"]["markdown"], "# Persisted success")
         self.assertEqual(response["data"]["entry"]["task_id"], "completed-before-popup-closed")
         self.assertEqual(response["data"]["current_task_id"], task_id)
+        self.assertEqual(response["data"]["source_task"]["state"], "FAILED")
 
     def test_remove_generated_speakers_preserves_clipping_and_edits(self):
         transcript, markers = render_transcript([
@@ -495,6 +496,85 @@ class CompletedMarkdownStoreTests(unittest.TestCase):
         self.assertEqual(task["state"], "FAILED")
         self.assertEqual(task["error"]["code"], "MARKDOWN_PERSISTENCE_FAILED")
         self.assertIsNone(self.store.get_markdown(self.url))
+
+    def test_restart_parks_for_captions_and_snapshots_configuration_until_retry(self):
+        self.seed(markdown="# Original")
+        original = self.store.get_markdown(self.url)
+        config = {"IsDiarization": True, "whisper": {"model": "base"}}
+        invocations = []
+
+        def transcriber(_url, _metadata, whisper, _progress, _cancel, *, service_config=None, is_diarization, **options):
+            invocations.append((whisper["model"], is_diarization, options))
+            if is_diarization:
+                raise AppError("DIARIZATION_FAILED", "Fixture failure.")
+            return {"title": "New", "markdown": "# Replacement"}
+
+        app = Application(config, transcriber=transcriber, cache_store=self.store)
+
+        def call(command, **payload):
+            return app.handle({"id": command, "type": command, "payload": payload})
+
+        def wait(task_id, state):
+            deadline = time.monotonic() + 2
+            while time.monotonic() < deadline:
+                task = app.jobs.status(task_id)
+                if task["state"] == state:
+                    return task
+                time.sleep(.005)
+            self.fail(task)
+
+        expected = {"url": self.url, "restart": {"cache_version": original["cache_version"]}}
+        attempt = call("START_TRANSCRIPTION", **expected)["data"]["task_id"]
+        wait(attempt, "WAITING_FOR_VIDEO_SOURCE")
+        self.assertEqual(call("START_TRANSCRIPTION", **expected)["error"]["code"], "TASK_BUSY")
+        config["whisper"]["model"], config["IsDiarization"] = "tiny", False
+        subtitles = [{"text": "Original captions", "start": 1, "end": 2}]
+        source = {"metadata": {"title": "Fixture"}, "original_subtitles": subtitles}
+        self.assertEqual(call("RESOLVE_VIDEO_SOURCE", task_id=attempt, source=source)["status"], "ok")
+        waiting = wait(attempt, "WAITING_FOR_SUBTITLE_CHOICE")
+        self.assertEqual(waiting["stages"], [])
+        self.assertEqual(call("GET_CACHED_MARKDOWN", url=self.url)["data"]["active_task"]["task_id"], attempt)
+        self.assertEqual(call("RESOLVE_SUBTITLE_ALIGNMENT", task_id=attempt, use_whisper=True)["data"]["task"]["state"],
+                         "WAITING_FOR_SUBTITLE_CHOICE")
+        self.assertEqual(self.store.get_markdown(self.url), original)
+        call("RESOLVE_SUBTITLE_CHOICE", task_id=attempt, use_whisper=False)
+        call("RESOLVE_SUBTITLE_CHOICE", task_id=attempt, use_whisper=True)
+        wait(attempt, "FAILED")
+        self.assertEqual(invocations, [("base", True, {"original_subtitles": subtitles})])
+        self.assertEqual(self.store.get_markdown(self.url), original)
+
+        other = call("START_TRANSCRIPTION", url="https://example.com/other")["data"]["task_id"]
+        wait(other, "COMPLETED")
+        self.assertEqual(call("GET_TASK_STATUS", url=self.url)["data"]["task"]["task_id"], attempt)
+        self.assertEqual(call("START_TRANSCRIPTION", **expected)["error"]["code"], "VIDEO_CACHE_CHANGED")
+        retry_payload = {"url": self.url, "restart": {"failed_task_id": attempt}}
+        retry = call("START_TRANSCRIPTION", **retry_payload)["data"]["task_id"]
+        self.assertNotEqual(retry, attempt)
+        self.assertEqual(call("RESOLVE_VIDEO_SOURCE", task_id=attempt, source=source)["error"]["code"], "TASK_NOT_FOUND")
+        call("RESOLVE_VIDEO_SOURCE", task_id=retry, source=source)
+        wait(retry, "WAITING_FOR_SUBTITLE_CHOICE")
+        call("RESOLVE_SUBTITLE_CHOICE", task_id=retry, use_whisper=True)
+        wait(retry, "COMPLETED")
+        self.assertEqual(invocations[-1], ("tiny", False, {}))
+        self.assertEqual(self.store.get_markdown(self.url)["task_id"], retry)
+        self.assertEqual(call("START_TRANSCRIPTION", **retry_payload)["error"]["code"], "VIDEO_CACHE_CHANGED")
+
+    def test_restart_cancel_during_source_collection_preserves_original_and_rejects_stale_input(self):
+        self.seed(markdown="# Original")
+        before = self.path.read_bytes()
+        app = Application({"whisper": {}}, cache_store=self.store)
+        version = self.store.get_markdown(self.url)["cache_version"]
+
+        def call(command, **payload):
+            return app.handle({"id": command, "type": command, "payload": payload})
+
+        restart = {"url": self.url, "restart": {"cache_version": version}}
+        task = call("START_TRANSCRIPTION", **restart)["data"]["task_id"]
+        self.assertEqual(call("CANCEL_TASK", task_id=task)["data"]["task"]["state"], "CANCELLED")
+        late = call("RESOLVE_VIDEO_SOURCE", task_id=task, source={"metadata": {}})
+        self.assertEqual(late["data"]["task"]["state"], "CANCELLED")
+        self.assertEqual(call("START_TRANSCRIPTION", **restart)["error"]["code"], "VIDEO_CACHE_CHANGED")
+        self.assertEqual(self.path.read_bytes(), before)
 
 
 class CompletionOrderingTests(unittest.TestCase):

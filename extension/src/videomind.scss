@@ -1,9 +1,13 @@
 .clipper:has(#note-content-field[data-clipper-plus-markdown='true']):not(:has(#popup-properties[data-video-result='true'])),
-.clipper:has(#action-buttons.transcribing) {
+.clipper:has(#action-buttons.transcribing, #action-buttons.video-result-failed) {
 	> .metadata-properties-header,
 	> .metadata-properties {
 		display: none;
 	}
+}
+
+.clipper:has(#action-buttons.video-result-failed) > #note-name-field {
+	display: none;
 }
 
 .clipper:has(#popup-properties[data-video-result='true']) #note-content-container {
@@ -109,8 +113,46 @@
 	}
 }
 
-.action-buttons #cancel[hidden] {
+.action-buttons #cancel[hidden],
+.action-buttons #reprocess[hidden] {
 	display: none;
+}
+
+.action-buttons:has(#reprocess:not([hidden])) {
+	column-gap: 0.5rem;
+
+	.menu-btn {
+		position: static;
+		order: 1;
+		margin-inline-start: -0.5rem;
+	}
+
+	#clip-btn {
+		border-start-end-radius: 0;
+		border-end-end-radius: 0;
+	}
+
+	#reprocess {
+		order: 2;
+		width: auto;
+		color: #fff;
+		background: #b52437;
+		&:hover { background: #971e2e; }
+	}
+}
+
+.reprocess-window {
+	min-height: 100vh;
+	display: grid;
+	place-items: center;
+	padding: 1rem;
+	text-align: center;
+
+	h1 { font-size: var(--font-ui-medium); }
+	.reprocess-actions { display: flex; gap: 0.5rem; }
+	#confirm-no { background: #fff; color: #242424; }
+	#confirm-no:hover { background: #eee; }
+	#reprocess-error { color: var(--text-error); }
 }
 
 /* Error and confirmation keep their existing location and behavior. */

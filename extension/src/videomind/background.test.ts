@@ -101,4 +101,36 @@ describe('Clipper Plus Native bridge', () => {
 		}));
 		expect(nativeRequests).toEqual([request]);
 	});
+
+	it('accepts a restart before collecting captions and resolves only the confirmed source', async () => {
+		const url = 'https://example.com/video';
+		const readSource = vi.fn();
+		let finishSource!: (source: { url: string; metadata: object }) => void;
+		readSource.mockReturnValue(new Promise(resolve => { finishSource = resolve; }));
+		chrome.tabs = { get: vi.fn().mockResolvedValue({ url }) } as unknown as typeof chrome.tabs;
+		(await import('./background')).installVideoMindBridge(readSource);
+		sendNativeMessage.mockImplementation((_host, request, reply) => {
+			nativeRequests.push(request);
+			reply(request.id === 'restart' ? { id: request.id, status: 'accepted', data: { task_id: 'new-task' } }
+				: { id: request.id, status: 'ok', data: {} });
+		});
+		const message = { action: 'videomind', request: { id: 'restart', type: 'START_TRANSCRIPTION',
+			payload: { url, source_tab_id: 7, restart: { cache_version: 'old:0' } } } };
+		const privatePage = { id: 'extension-id', url: 'chrome-extension://extension-id/reprocess.html' };
+		const denied = vi.fn();
+		const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+		runtimeMessage?.(message, { ...privatePage, url }, denied);
+		expect(denied).toHaveBeenCalledWith(expect.objectContaining({ error: expect.objectContaining({ code: 'REQUEST_ORIGIN_DENIED' }) }));
+		expect(nativeRequests).toHaveLength(0);
+		log.mockRestore();
+		const reply = vi.fn();
+		runtimeMessage?.(message, privatePage, reply);
+		await vi.waitFor(() => expect(reply).toHaveBeenCalledWith(expect.objectContaining({ status: 'accepted' })));
+		expect(readSource).toHaveBeenCalledWith(7);
+		expect(nativeRequests).toHaveLength(1);
+		expect(nativeRequests[0].payload).not.toHaveProperty('source_tab_id');
+		finishSource({ url: 'https://example.com/other', metadata: {} });
+		await vi.waitFor(() => expect(nativeRequests[nativeRequests.length - 1]).toMatchObject({ type: 'RESOLVE_VIDEO_SOURCE',
+			payload: { task_id: 'new-task', source: null } }));
+	});
 });

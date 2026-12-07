@@ -44,6 +44,7 @@ module.exports = (env, argv) => {
 			'videomind-style': './src/videomind.scss',
 			'content-loader': './src/content-loader.ts',
 			popup: './src/core/popup.ts',
+			reprocess: './src/videomind/reprocess.ts',
 			settings: './src/core/settings.ts',
 			highlights: './src/core/highlights.ts',
 			'reader-page': './src/core/reader-view.ts',
@@ -148,6 +149,7 @@ module.exports = (env, argv) => {
 						to: "manifest.json" 
 					},
 					{ from: "src/popup.html", to: "popup.html" },
+					{ from: "src/reprocess.html", to: "reprocess.html" },
 					{ from: "src/side-panel.html", to: "side-panel.html" },
 					{ from: "src/settings.html", to: "settings.html" },
 					{ from: "src/highlights.html", to: "highlights.html" },

@@ -6,12 +6,15 @@ import time
 from types import GeneratorType
 from uuid import uuid4
 
-from .completed_store import markdown_fields
+from .completed_store import canonical_url, markdown_fields
 from .contracts import encode_message
 from .errors import AppError
 
 TERMINAL = {"COMPLETED", "FAILED", "CANCELLED"}
 WAITING_FOR_SUBTITLE_DECISION = "WAITING_FOR_SUBTITLE_DECISION"
+WAITING_FOR_SUBTITLE_CHOICE = "WAITING_FOR_SUBTITLE_CHOICE"
+WAITING_FOR_VIDEO_SOURCE = "WAITING_FOR_VIDEO_SOURCE"
+WAITING = {WAITING_FOR_SUBTITLE_DECISION, WAITING_FOR_SUBTITLE_CHOICE, WAITING_FOR_VIDEO_SOURCE}
 STAGES = {"DOWNLOADING": "download", "TRANSCRIBING": "transcribe", "DIARIZING": "diarization"}
 
 
@@ -22,22 +25,28 @@ class JobManager:
         self._task = None
         self._cancel = None
         self._waiting = None
+        self._finished = {}
         self._on_completed = on_completed
 
     def _check_available(self):
         if self._task and self._task["state"] not in TERMINAL:
             raise AppError("TASK_BUSY", "Another task is active. Wait for it to finish or cancel it.", True)
 
-    def start(self, kind, worker, source_url=""):
+    def start(self, kind, worker, source_url="", *, wait_for_source=False):
         with self._lock:
             self._check_available()
             self._cancel = threading.Event()
+            self._source_key = canonical_url(source_url) if source_url else None
+            self._finished.pop(self._source_key, None)
             self._task = {"task_id": uuid4().hex, "kind": kind, "source_url": source_url,
-                          "state": "QUEUED", "stages": [],
+                          "state": WAITING_FOR_VIDEO_SOURCE if wait_for_source else "QUEUED", "stages": [],
                           "message": "Task queued.",
                           "result": None, "error": None}
             identifier, cancel = self._task["task_id"], self._cancel
-            self._start_worker(identifier, worker, cancel)
+            if wait_for_source:
+                self._waiting = worker
+            else:
+                self._start_worker(identifier, worker, cancel)
             return identifier
 
     def _start_worker(self, identifier, worker, cancel, decision=None):
@@ -48,7 +57,7 @@ class JobManager:
         with self._lock:
             task = self._task
             if (task["task_id"] != identifier or self._cancel.is_set() or task["state"] in TERMINAL
-                    or task["state"] in {WAITING_FOR_SUBTITLE_DECISION, "GENERATING_MARKDOWN"}):
+                    or task["state"] in WAITING or task["state"] == "GENERATING_MARKDOWN"):
                 return
             stages = task["stages"]
             running = stages[-1] if stages and stages[-1]["status"] == "running" else None
@@ -78,15 +87,15 @@ class JobManager:
             if isinstance(result, GeneratorType):
                 steps = result
                 try:
-                    steps.send(decision)
+                    wait_for = steps.send(decision)
                 except StopIteration as completed:
                     result = completed.value
                 else:
                     with self._lock:
                         if not cancel.is_set():
                             self._waiting = steps
-                            self._task.update(state=WAITING_FOR_SUBTITLE_DECISION,
-                                              message="Waiting for a subtitle alignment decision.")
+                            self._task.update(state=wait_for or WAITING_FOR_SUBTITLE_DECISION,
+                                              message="Waiting for a subtitle decision.")
                             return
                     steps.close()
                     raise AppError("CANCELLED", "Task cancelled.")
@@ -105,21 +114,35 @@ class JobManager:
                 # concurrent cancel either wins before this point or observes
                 # the completed task after the cache commit.
                 if persists_clip:
-                    stored = self._on_completed(identifier, self._task["source_url"], result)
+                    try:
+                        stored = self._on_completed(identifier, self._task["source_url"], result)
+                    except Exception as exc:
+                        self._fail(exc, cancel)
+                        return
                     if stored is not None:
                         public_result = {"result": stored, "IsDiarization": result.get("IsDiarization") is True}
                 with self._lock:
                     self._task.update(state="COMPLETED", message="Task completed.", result=public_result)
+                    self._remember_completion()
         except Exception as exc:
-            error = exc if isinstance(exc, AppError) else AppError("PROCESSING_FAILED", "The task failed. Check the installation and try again.")
-            with self._lock:
-                cache_errors = {"MARKDOWN_PERSISTENCE_FAILED", "MARKDOWN_STORE_UNAVAILABLE"}
-                cancelled = error.code == "CANCELLED" or (cancel.is_set() and error.code not in cache_errors)
-                self._task.update(state="CANCELLED" if cancelled else "FAILED", message="Task cancelled." if cancelled else error.message, result=None, error=AppError("CANCELLED", "Task cancelled.").to_dict() if cancelled else error.to_dict())
-                if cancelled:
-                    self._task["stages"] = []
-                elif self._task["kind"] == "transcription":
-                    self._task["failed_at_ms"] = time.time_ns() / 1_000_000
+            self._fail(exc, cancel)
+
+    def _fail(self, exc, cancel):
+        error = exc if isinstance(exc, AppError) else AppError("PROCESSING_FAILED", "The task failed. Check the installation and try again.")
+        with self._lock:
+            cancelled = error.code == "CANCELLED" or cancel.is_set()
+            if cancelled:
+                error = AppError("CANCELLED", "Task cancelled.")
+                self._task["stages"] = []
+            elif self._task["kind"] == "transcription":
+                self._task["failed_at_ms"] = time.time_ns() / 1_000_000
+            self._task.update(state="CANCELLED" if cancelled else "FAILED", message=error.message,
+                              result=None, error=error.to_dict())
+            self._remember_completion()
+
+    def _remember_completion(self):
+        if self._source_key:
+            self._finished[self._source_key] = self._task | {"result": None}
 
     def status(self, identifier=None, *, include_result=True, structured=False):
         with self._lock:
@@ -133,13 +156,24 @@ class JobManager:
                 result.update(markdown_fields(result.pop("result")))
             return task
 
-    def resolve_subtitle_alignment(self, identifier, use_whisper):
+    def status_for_source(self, source_key):
+        with self._lock:
+            if self._task and self._source_key == source_key:
+                return self.status(include_result=False), True
+            finished = self._finished.get(source_key)
+            return (deepcopy(finished), True) if finished else (self.status(include_result=False), False)
+
+    def resolve(self, identifier, expected_state, decision):
         with self._lock:
             self.status(identifier, include_result=False)
-            if self._waiting is not None:
-                self._start_worker(identifier, self._waiting, self._cancel, use_whisper)
+            if self._task["state"] == expected_state and self._waiting is not None:
+                waiting = self._waiting
+                if expected_state == WAITING_FOR_VIDEO_SOURCE:
+                    self._start_worker(identifier, lambda progress, cancel: waiting(progress, cancel, decision), self._cancel)
+                else:
+                    self._start_worker(identifier, waiting, self._cancel, decision)
                 self._waiting = None
-                self._task.update(state="QUEUED", message="Preparing to resume subtitle processing.")
+                self._task.update(state="QUEUED", message="Preparing to resume processing.")
             return self.status(include_result=False)
 
     def cancel(self, identifier):
@@ -151,8 +185,8 @@ class JobManager:
             if self._waiting is not None:
                 steps, self._waiting = self._waiting, None
                 try:
-                    steps.close()
+                    if isinstance(steps, GeneratorType):
+                        steps.close()
                 finally:
-                    error = AppError("CANCELLED", "Task cancelled.")
-                    self._task.update(state="CANCELLED", message=error.message, error=error.to_dict())
+                    self._fail(AppError("CANCELLED", "Task cancelled."), self._cancel)
             return self.status(include_result=False)

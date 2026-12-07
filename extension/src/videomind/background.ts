@@ -1,8 +1,9 @@
 import { PROTOCOL_VERSION, commands } from './protocol';
 import type { SafeError } from './protocol';
 import { interfaceLanguage } from './i18n';
+import type { TranscriptionInput } from './video-input';
 
-export function installVideoMindBridge(): void {
+export function installVideoMindBridge(readVideoSource?: (tabId: number) => Promise<TranscriptionInput | null>): void {
  let pendingEdits = Promise.resolve();
  const failedEdits = new Map<string, Map<string, { version?: string; error: SafeError }>>();
  chrome.runtime.onMessage.addListener((message, sender, reply) => {
@@ -72,14 +73,12 @@ export function installVideoMindBridge(): void {
    }
    reply(response);
   };
-  const send = () => new Promise<void>(done => {
-   if (exceedsLimit) {
-    respond({ id: req.id, status: 'error', error: { code: 'MESSAGE_TOO_LARGE', message: 'This document is too large for Native Messaging.', retryable: false } });
-    done();
+  const send = (nativeRequest: typeof req) => new Promise<any>(done => {
+   if (new TextEncoder().encode(JSON.stringify(nativeRequest)).length > 900000) {
+    done({ id: nativeRequest.id, status: 'error', error: { code: 'MESSAGE_TOO_LARGE', message: 'This document is too large for Native Messaging.', retryable: false } });
     return;
    }
-   chrome.runtime.sendNativeMessage('com.videomind.host', forwarded, response => {
-    done();
+   chrome.runtime.sendNativeMessage('com.videomind.host', nativeRequest, response => {
     const failed = chrome.runtime.lastError;
     if (failed) {
      const detail = (failed.message || '').toLowerCase();
@@ -88,19 +87,50 @@ export function installVideoMindBridge(): void {
       : detail.includes('host has exited') || detail.includes('failed to start')
        ? 'NATIVE_HOST_FAILED_TO_START' : 'NATIVE_MESSAGING_FAILED';
      console.error('[Clipper Plus] Native host call failed', { code, command: safeCommand, protocol_version: PROTOCOL_VERSION });
-     respond({ id: req.id, status: 'error', error: {
+     done({ id: nativeRequest.id, status: 'error', error: {
       code, message: code === 'NATIVE_HOST_NOT_REGISTERED'
        ? 'Chrome cannot find the Clipper Plus Native Messaging Host. Check its registration.'
        : code === 'NATIVE_HOST_FAILED_TO_START'
         ? 'The Clipper Plus Native Messaging Host could not start. Check its executable path and permissions.'
         : 'Chrome could not communicate with the Clipper Plus Native Messaging Host.', retryable: true,
      } });
-    } else respond(response);
+    } else done(response);
    });
   });
+  const restart = async () => {
+   const { source_tab_id: tabId, ...payload } = forwarded.payload;
+   try {
+    if (!readVideoSource || !Number.isSafeInteger(tabId) || (await chrome.tabs.get(tabId)).url !== url) {
+     throw new Error('Source tab changed.');
+    }
+   } catch {
+    reject('VIDEO_REPROCESS_SOURCE_UNAVAILABLE', 'source_tab', 'Could not find the video in its original tab.');
+    return;
+   }
+   const accepted = await send({ ...forwarded, payload });
+   respond(accepted);
+   if (accepted?.status !== 'accepted' || typeof accepted.data?.task_id !== 'string') return;
+
+   const taskId = accepted.data.task_id;
+   const source = await readVideoSource(tabId).catch(() => null);
+   const safeSource = source?.url === url ? source : null;
+   const resolve = (videoSource: TranscriptionInput | null) => send({
+    protocol_version: PROTOCOL_VERSION, id: crypto.randomUUID(), type: 'RESOLVE_VIDEO_SOURCE',
+    payload: { task_id: taskId, source: videoSource },
+   });
+   const resolved = await resolve(safeSource);
+   if (resolved?.status !== 'ok' && resolved?.error?.code !== 'TASK_NOT_FOUND') await resolve(null);
+  };
+  const forward = async () => respond(await send(forwarded));
   // The popup can close while its previous text edit is still being saved.
-  if (writing || req.type === 'GET_CACHED_MARKDOWN' || req.type === 'REMOVE_CACHED_SPEAKERS') pendingEdits = pendingEdits.then(send, send);
-  else void send();
+  if (exceedsLimit) {
+   respond({ id: req.id, status: 'error', error: { code: 'MESSAGE_TOO_LARGE', message: 'This document is too large for Native Messaging.', retryable: false } });
+  } else if (req.type === 'START_TRANSCRIPTION' && req.payload.restart !== undefined) {
+   // Preserve pending edits without making status reads wait for caption extraction.
+   void pendingEdits.then(restart, restart);
+  } else if (writing || req.type === 'GET_CACHED_MARKDOWN' || req.type === 'REMOVE_CACHED_SPEAKERS') {
+   pendingEdits = pendingEdits.then(forward, forward);
+  } else void forward();
   return true;
  });
 }

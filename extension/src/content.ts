@@ -14,6 +14,7 @@ import { updateSidebarWidth, addResizeHandle, cleanupResizeHandlers } from './ut
 import { parseForClip } from './utils/clip-utils';
 import type { OriginalSubtitle } from './videomind/protocol';
 import { captureDefuddleCaptions } from './videomind/source-captions';
+import { defuddleTranscript, hasTranscriptText, readOriginalSubtitles, transcriptionInput } from './videomind/video-input';
 
 declare global {
 	interface Window {
@@ -201,7 +202,7 @@ declare global {
 			return true;
 		}
 
-		if (request.action === "getPageContent") {
+		if (request.action === "getPageContent" || request.action === "getVideoProcessingSource") {
 			// Flatten shadow DOM before extraction (async, needs main world)
 			const flattenTimeout = new Promise<void>(resolve => setTimeout(resolve, 3000));
 			Promise.race([flattenShadowDom(document), flattenTimeout]).then(async () => {
@@ -253,6 +254,17 @@ declare global {
 				if (captions && parsedAsync && document.URL === pageUrl) {
 					const sourceCaptions = captions.select(defuddled.content, extractedContent.transcript, defuddled.language);
 					if (!originalSubtitles.length) originalSubtitles = sourceCaptions ?? [];
+				}
+				if (request.action === "getVideoProcessingSource") {
+					const source = transcriptionInput({ url: pageUrl, metadata: { title: document.title, url: pageUrl } }, defuddled);
+					const transcriptHtml = defuddleTranscript(defuddled.content);
+					source.original_subtitles = readOriginalSubtitles({ originalSubtitles, extractedContent }, transcriptHtml);
+					if (source.original_subtitles?.length && hasTranscriptText(extractedContent.transcript)) {
+						source.metadata.original_transcript = (transcriptHtml && createMarkdownContent(transcriptHtml.outerHTML, pageUrl))
+							|| extractedContent.transcript;
+					}
+					sendResponse(document.URL === pageUrl ? source : null);
+					return;
 				}
 
 				// Create a new DOMParser

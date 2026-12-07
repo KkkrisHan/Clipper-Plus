@@ -1,6 +1,7 @@
 import json
 import logging
 import sys
+from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import Lock
@@ -11,7 +12,7 @@ from .config import load_config, save_whisper_model, save_diarization
 from .contracts import PROTOCOL_VERSION, COMMANDS, encode_message, required_text, validate_request
 from .diarization_setup import run_diarization_setup
 from .errors import AppError
-from .jobs import JobManager, TERMINAL
+from .jobs import JobManager, TERMINAL, WAITING_FOR_SUBTITLE_CHOICE, WAITING_FOR_SUBTITLE_DECISION, WAITING_FOR_VIDEO_SOURCE
 from .storage import save_markdown
 from .completed_store import CompletedMarkdownStore, MAX_MARKDOWN_BYTES, canonical_url
 from .runtime import atomic_json, runtime_paths
@@ -20,6 +21,12 @@ from .downloader import _validate_url
 from .whisper_models import MODELS, model_options, prepare_model
 
 _log = logging.getLogger("videomind.engine")
+
+
+def _video_metadata(value):
+    if not isinstance(value, dict) or len(encode_message(value)) > MAX_MARKDOWN_BYTES + 100_000:
+        raise AppError("INVALID_REQUEST", "Invalid page metadata.")
+    return value
 
 
 class Application:
@@ -88,11 +95,13 @@ class Application:
                 if task_id is not None and not isinstance(task_id, str):
                     raise AppError("INVALID_REQUEST", "Invalid task id.")
                 url = required_text(payload, "url", 8192) if "url" in payload else None
-                task = self.jobs.status(task_id, include_result=url is None, structured=structured)
-                data = {"task": task}
-                if url is not None:
-                    data["matches_source"] = bool(task and task["source_url"] and
-                                                  canonical_url(task["source_url"]) == canonical_url(url))
+                if url is None:
+                    data = {"task": self.jobs.status(task_id, structured=structured)}
+                else:
+                    task, matches_source = self.jobs.status_for_source(canonical_url(url))
+                    if task_id is not None and (not matches_source or task["task_id"] != task_id):
+                        raise AppError("TASK_NOT_FOUND", "This task is no longer available.")
+                    data = {"task": task, "matches_source": matches_source}
                 response = {"id": identifier, "status": "ok", "data": data}
                 encode_message(response)
                 return response
@@ -123,9 +132,7 @@ class Application:
             elif command in {"START_TRANSCRIPTION", "START_SUBTITLE_PROCESSING"}:
                 url = required_text(payload, "url", 8192)
                 _validate_url(url)
-                metadata = payload.get("metadata", {})
-                if not isinstance(metadata, dict) or len(encode_message(metadata)) > MAX_MARKDOWN_BYTES + 100_000:
-                    raise AppError("INVALID_REQUEST", "Invalid page metadata.")
+                metadata = _video_metadata(payload.get("metadata", {}))
                 options = {}
                 if command == "START_SUBTITLE_PROCESSING":
                     original_subtitles = payload.get("original_subtitles")
@@ -146,10 +153,30 @@ class Application:
                 elif {"original_subtitles", "original_markdown_has_subtitles", "original_markdown_subtitle_span"} & payload.keys():
                     raise AppError("INVALID_REQUEST", "Use the subtitle processing command for original subtitles.")
                 replace_version = required_text(payload, "replace_cache_version", 256) if "replace_cache_version" in payload else None
+                restart = payload.get("restart")
+                if "restart" in payload and (not isinstance(restart, dict) or options or replace_version is not None):
+                    raise AppError("INVALID_REQUEST", "Invalid video restart.")
                 replace_content_digest = None
                 with self._diarization_lock:
-                    config = self.config if self.config is not None else load_config()
+                    config = deepcopy(self.config) if self.config is not None else load_config()
                     is_diarization = config.get("IsDiarization", False)
+                    if restart is not None:
+                        current, matches_source = self.jobs.status_for_source(canonical_url(url))
+                        if current and current["state"] not in TERMINAL:
+                            raise AppError("TASK_BUSY", "Another task is active. Wait for it to finish or cancel it.", True)
+                        if "failed_task_id" in restart:
+                            failed_id = required_text(restart, "failed_task_id", 128)
+                            if not matches_source or current["task_id"] != failed_id or current["state"] != "FAILED":
+                                raise AppError("VIDEO_CACHE_CHANGED", "The video task changed. Reopen the popup.", True)
+                        else:
+                            version = required_text(restart, "cache_version", 256)
+                            previous_id = restart.get("previous_task_id")
+                            if previous_id is not None:
+                                required_text(restart, "previous_task_id", 128)
+                            entry = self.cache_store.get_markdown(url, structured=True)
+                            if (entry is None or entry["cache_version"] != version
+                                    or (matches_source and (current["state"] == "FAILED" or current["task_id"] != previous_id))):
+                                raise AppError("VIDEO_CACHE_CHANGED", "The cached clip changed. Reopen the popup.", True)
                     if replace_version is not None:
                         if not is_diarization:
                             raise AppError("DIARIZATION_SETTING_CHANGED", "Speaker diarization is now disabled. Reopen the popup.", True)
@@ -158,24 +185,50 @@ class Application:
                             raise AppError("VIDEO_CACHE_CHANGED", "The cached clip changed. Reopen the popup to load the latest text.", True)
                         replace_content_digest = _digest(entry["markdown"])
 
-                    def worker(progress, cancel):
-                        result = self.transcriber(url, metadata, config["whisper"], progress, cancel,
+                    def worker(progress, cancel, source=None):
+                        input_metadata, input_options = metadata, options
+                        if restart is not None:
+                            if source is None:
+                                raise AppError("VIDEO_REPROCESS_SOURCE_UNAVAILABLE", "The original clipping could not be read.", True)
+                            input_metadata, subtitles = source
+                            transcript = input_metadata.pop("original_transcript", None)
+                            if subtitles:
+                                use_whisper = yield WAITING_FOR_SUBTITLE_CHOICE
+                                if not use_whisper:
+                                    input_options = {"original_subtitles": subtitles}
+                                    if transcript:
+                                        input_metadata["original_transcript"] = transcript
+                        result = self.transcriber(url, input_metadata, config["whisper"], progress, cancel,
                                                   service_config=config.get("service", {}), is_diarization=is_diarization,
-                                                  **options)
+                                                  **input_options)
                         if isinstance(result, GeneratorType):
                             result = yield from result
                         return {"IsDiarization": False, **result, "replace_cache_version": replace_version,
                                 "replace_content_digest": replace_content_digest}
 
-                    task_id = self.jobs.start("transcription", worker, source_url=url)
+                    task_id = self.jobs.start("transcription", worker, source_url=url, wait_for_source=restart is not None)
                 status, data = "accepted", {"task_id": task_id}
             elif command == "CANCEL_TASK":
                 data = {"task": self.jobs.cancel(required_text(payload, "task_id", 128))}
-            elif command == "RESOLVE_SUBTITLE_ALIGNMENT":
+            elif command == "RESOLVE_VIDEO_SOURCE":
+                source = payload.get("source")
+                if source is not None:
+                    if not isinstance(source, dict):
+                        raise AppError("INVALID_REQUEST", "Invalid video source.")
+                    metadata = _video_metadata(source.get("metadata"))
+                    subtitles = source.get("original_subtitles")
+                    if subtitles is not None:
+                        validate_original_subtitles(subtitles)
+                    if not isinstance(metadata.get("original_transcript", ""), str):
+                        raise AppError("INVALID_REQUEST", "Original transcript Markdown must be text.")
+                    source = (metadata, subtitles)
+                data = {"task": self.jobs.resolve(required_text(payload, "task_id", 128), WAITING_FOR_VIDEO_SOURCE, source)}
+            elif command in {"RESOLVE_SUBTITLE_ALIGNMENT", "RESOLVE_SUBTITLE_CHOICE"}:
                 use_whisper = payload.get("use_whisper")
                 if type(use_whisper) is not bool:
                     raise AppError("INVALID_REQUEST", "Choose whether to transcribe the audio with Whisper.")
-                data = {"task": self.jobs.resolve_subtitle_alignment(required_text(payload, "task_id", 128), use_whisper)}
+                state = WAITING_FOR_SUBTITLE_CHOICE if command == "RESOLVE_SUBTITLE_CHOICE" else WAITING_FOR_SUBTITLE_DECISION
+                data = {"task": self.jobs.resolve(required_text(payload, "task_id", 128), state, use_whisper)}
             elif command == "SAVE_ORIGINAL":
                 markdown = required_text(payload, "markdown", MAX_MARKDOWN_BYTES)
                 title = required_text(payload, "title", 1000)
@@ -193,13 +246,22 @@ class Application:
                 language = payload.get("ui_language", "en")
                 if language not in {"en", "zh-CN", "ja"}:
                     language = "en"
-                entry = self.cache_store.get_markdown(url, structured=structured)
-                # The cache may already contain a completion newer than the Popup's last task status.
-                current = self.jobs.status(include_result=False)
-                active_task = current if (current and current["state"] not in TERMINAL and current["source_url"]
-                                          and canonical_url(current["source_url"]) == key) else None
+                current, matches_source = self.jobs.status_for_source(key)
+                while True:
+                    entry = self.cache_store.get_markdown(url, structured=structured)
+                    latest, latest_matches = self.jobs.status_for_source(key)
+                    # A completion between the reads can publish a newer cache entry.
+                    previous_id = current["task_id"] if current else None
+                    latest_id = latest["task_id"] if latest else None
+                    completed = latest and latest["state"] == "COMPLETED"
+                    already_completed = current and current["state"] == "COMPLETED"
+                    current, matches_source = latest, latest_matches
+                    if previous_id == latest_id and bool(already_completed) == bool(completed):
+                        break
+                active_task = current if matches_source and current["state"] not in TERMINAL else None
                 data = {"entry": entry, "language": language, "IsDiarization": config.get("IsDiarization", False),
-                        "active_task": active_task, "current_task_id": current["task_id"] if current else None}
+                        "active_task": active_task, "source_task": current if matches_source and not active_task else None,
+                        "current_task_id": current["task_id"] if current else None}
             elif command == "REMOVE_CACHED_SPEAKERS":
                 url = required_text(payload, "url", 8192)
                 cache_version = required_text(payload, "cache_version", 256)

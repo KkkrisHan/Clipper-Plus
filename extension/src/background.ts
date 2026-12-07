@@ -9,7 +9,7 @@ import { incrementStat } from './utils/storage-utils';
 import { hasStoredHighlights } from './utils/url-utils';
 import { installVideoMindBridge } from './videomind/background';
 
-installVideoMindBridge();
+installVideoMindBridge(tabId => sendMessageToContentScript(tabId, { action: 'getVideoProcessingSource' }));
 
 const YOUTUBE_EMBED_RULE_ID = 9001;
 const YOUTUBE_INNERTUBE_RULE_ID = 9002;
