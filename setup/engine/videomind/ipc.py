@@ -82,7 +82,7 @@ def call_engine(request, address=None, connect_timeout=3.0, *, response_timeout=
             handle.Close()
 
 
-def serve(application, address=None, ready=None, stop=None):
+def serve(application, address=None, ready=None, stop=None, identity=None):
     import pywintypes
     import win32file
     import win32pipe
@@ -91,12 +91,51 @@ def serve(application, address=None, ready=None, stop=None):
     stop = stop or threading.Event()
     capacity = threading.Semaphore(16)
     ready_announced = False
+    intake = threading.Lock()
+    active_requests = 0
+    stopping = False
+
+    def dispatch(request):
+        nonlocal active_requests, stopping
+        if identity is None or not isinstance(request, dict):
+            return application.handle(request)
+        command = request.get("type")
+        identifier = request.get("id")
+        forwarded = isinstance(command, str) and command.startswith("ENGINE_FORWARD:")
+        with intake:
+            if command == "STOP_IDLE_ENGINE":
+                if active_requests or application.has_active_operations():
+                    error = AppError("ACTIVE_TASK", "An Engine operation is active.", True)
+                    return {"id": identifier, "status": "error", "error": error.to_dict()}
+                stopping = True
+                return {"id": identifier, "status": "ok", "data": {"stopping": True}}
+            if stopping:
+                error = AppError("ENGINE_NOT_READY", "The Engine is stopping for Setup.", True)
+                return {"id": identifier, "status": "error", "error": error.to_dict()}
+            if forwarded:
+                if request.get("engine_identity") != identity:
+                    error = AppError("ENGINE_INSTALLATION_MISMATCH", "The running Engine belongs to another Clipper Plus build or installation.", True)
+                    return {"id": identifier, "status": "error", "error": error.to_dict()}
+                command = command.removeprefix("ENGINE_FORWARD:")
+                request = request | {"type": command}
+            active_requests += 1
+        try:
+            response = application.handle(request)
+            if not forwarded and command == "GET_CONFIGURATION" and response.get("status") == "ok":
+                response["data"]["engine_identity"] = identity
+            return response
+        finally:
+            with intake:
+                active_requests -= 1
 
     def connection(handle):
+        shutdown_ack = False
         try:
             try:
                 request = read_pipe(handle)
-                response = application.handle(request)
+                response = dispatch(request)
+                shutdown_ack = (identity is not None and isinstance(request, dict)
+                                and request.get("type") == "STOP_IDLE_ENGINE" and response["status"] == "ok")
             except AppError as exc:
                 response = {"id": None, "status": "error", "error": exc.to_dict()}
             win32file.WriteFile(handle, encode_message(response))
@@ -105,6 +144,8 @@ def serve(application, address=None, ready=None, stop=None):
         except (pywintypes.error, AppError):
             pass
         finally:
+            if shutdown_ack:
+                stop.set()
             try:
                 win32pipe.DisconnectNamedPipe(handle)
             except pywintypes.error:
@@ -130,4 +171,8 @@ def serve(application, address=None, ready=None, stop=None):
                 handle.Close()
                 capacity.release()
                 raise
+        if stop.is_set():
+            handle.Close()
+            capacity.release()
+            break
         threading.Thread(target=connection, args=(handle,), daemon=True).start()

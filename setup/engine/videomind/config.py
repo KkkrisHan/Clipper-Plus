@@ -144,5 +144,5 @@ def load_config(path=None):
         return validate_config(json.loads(target.read_text(encoding="utf-8-sig")))
     except AppError:
         raise
-    except (OSError, ValueError, TypeError):
+    except (OSError, ValueError, TypeError, RecursionError):
         raise AppError("SETUP_REQUIRED", "Configuration is missing or invalid. Run Clipper Plus Setup.") from None

@@ -1,5 +1,6 @@
 """English-only setup orchestrator; runtime, environment and Windows tasks are separate subsystems."""
 import argparse
+from copy import deepcopy
 import hashlib
 import importlib.util
 import json
@@ -12,23 +13,23 @@ import subprocess
 import sys
 import tempfile
 from urllib.request import Request, urlopen
+from uuid import uuid4
 import zipfile
 
 SETUP = Path(__file__).resolve().parent
 sys.path.insert(0, str(SETUP / "engine"))
 
-from videomind.config import (config_path, current_sid, legacy_config_path,
+from videomind.config import (current_sid, legacy_config_path,
                               load_config, write_config)
-from videomind.engine_lifecycle import ensure_engine_ready
+from videomind.engine_lifecycle import engine_maintenance, ensure_engine_ready
 from videomind.errors import AppError
-from videomind.ipc import call_engine
-from videomind.runtime import ensure_runtime, migrate_legacy_data, migration_lock, runtime_paths
+from videomind.runtime import copy_verified, ensure_runtime, migrate_legacy_data, migration_lock, runtime_paths
 from videomind.whisper_models import DEFAULT_MODEL, MODELS, model_options, prepare_model
 from environment import (YTDLP_VERSION, ensure_python_environment, inspect_python_dependencies,
-                         inspect_system, ensure_model_disk_space, ytdlp_version_key)
+                         inspect_system, ensure_model_disk_space, python_environment, ytdlp_version_key)
 from obsidian_migration import discover_vaults, stage_settings_migration
 from windows_integration import (configure_logon_task, query_logon_task,
-                                 register_native_host, stop_engine_process_tree, task_configuration, task_name)
+                                 register_native_host)
 
 
 def run(command):
@@ -325,8 +326,7 @@ def detect_installation(paths=None, dependency_health=None):
     paths = paths or runtime_paths()
     runtime_auth = paths.auth.is_file()
     legacy_auth = legacy_config_path().is_file()
-    _, python, _ = (SETUP / ".build" / "venv", SETUP / ".build" / "venv" / "Scripts" / "python.exe",
-                    SETUP / ".build" / "venv" / "Scripts" / "pythonw.exe")
+    _, python, _ = python_environment(SETUP)
     venv_present = python.is_file()
     if not runtime_auth and not legacy_auth and not venv_present and not paths.root.exists():
         return "Fresh Installation"
@@ -357,8 +357,7 @@ def check_environment():
     checks = inspect_system(paths.project_root)
     for label, ok in checks.items():
         print(f"[{'OK' if ok else 'MISSING'}] {label}")
-    environment, python, _ = (SETUP / ".build" / "venv", SETUP / ".build" / "venv" / "Scripts" / "python.exe",
-                              SETUP / ".build" / "venv" / "Scripts" / "pythonw.exe")
+    environment, python, _ = python_environment(SETUP)
     dependencies_ready = False
     dependencies = None
     if python.is_file():
@@ -378,33 +377,6 @@ def check_environment():
     print(f"[OK] Deno {deno[1]} ({deno[0]})" if deno else "[MISSING] Deno >= 2.3.0")
     print(f"Installation state: {detect_installation(paths, dependencies)}")
     return all(checks.values()) and dependencies_ready and deno is not None
-
-
-def _active_task_state():
-    try:
-        response = call_engine({"id": "setup-active-task-check", "type": "GET_TASK_STATUS",
-                                "payload": {}, "protocol_version": 2}, connect_timeout=0.2)
-        if response.get("status") != "ok":
-            return None
-        task = response.get("data", {}).get("task")
-        state = task.get("state") if isinstance(task, dict) else "IDLE"
-        if state not in {"IDLE", "COMPLETED", "FAILED", "CANCELLED"}:
-            return state
-        try:
-            response = call_engine({"id": "setup-model-switch-check", "type": "GET_CONFIGURATION",
-                                    "payload": {}, "protocol_version": 2}, connect_timeout=0.2)
-            data = response.get("data", {})
-            operation = data.get("diarization_task")
-            if isinstance(operation, dict) and operation.get("state") == "QUEUED":
-                return "DIARIZATION_OPERATION"
-            switch = data.get("whisper", {}).get("switch")
-            if isinstance(switch, dict) and switch.get("state") == "QUEUED":
-                return "WHISPER_SWITCH"
-        except AppError:
-            pass
-        return state
-    except AppError:
-        return None
 
 
 def _valid_deno(config):
@@ -488,8 +460,19 @@ def install(extension_id_override=None):
 
     config_source = paths.auth if paths.auth.is_file() else legacy_config_path()
     config = None
+    recover_config = False
     if config_source.is_file():
-        config = load_config(config_source)
+        try:
+            config = load_config(config_source)
+        except AppError as error:
+            if error.code != "SETUP_REQUIRED":
+                raise
+            print(f"[REPAIR] Configuration is invalid: {config_source}")
+            if ask("Back up this file and recover using Setup defaults? Type yes or no", "no").lower() != "yes":
+                print("Setup cancelled. The original configuration was kept.")
+                return 0
+            recover_config = True
+    original_config = config
     if config is None:
         extension_id = select_extension_id(supplied=extension_id_override)
         config = {"version": 2, "storage": {"original_dir": str(paths.originals)},
@@ -497,7 +480,7 @@ def install(extension_id_override=None):
                   "whisper": {"model": DEFAULT_MODEL, "device": "cpu", "compute_type": "int8", "language": "auto"},
                   "service": {"pipe_name": f"VideoMind-{current_sid()}", "extension_id": extension_id}}
     else:
-        config = dict(config)
+        config = deepcopy(config)
         config.setdefault("IsDiarization", False)
         config["version"] = 2
         config.pop("language", None)
@@ -516,59 +499,62 @@ def install(extension_id_override=None):
 
     selected_model = select_whisper_model(config["whisper"]["model"])
     ensure_model_disk_space(paths.project_root, selected_model)
-    python = SETUP / ".build" / "venv" / "Scripts" / "python.exe"
-    health = inspect_python_dependencies(python)
-    current_ytdlp = health.get("versions", {}).get("yt-dlp")
+    with engine_maintenance():
+        _, python, _ = python_environment(SETUP)
+        health = inspect_python_dependencies(python)
+        current_ytdlp = health.get("versions", {}).get("yt-dlp")
+        preserve_ytdlp = ytdlp_version_key(current_ytdlp) > ytdlp_version_key(YTDLP_VERSION)
+        paths = ensure_runtime(paths)
+        environment = ensure_python_environment(SETUP, run, preserve_ytdlp=preserve_ytdlp)
+        python, pythonw = environment["python"], environment["pythonw"]
+        if preserve_ytdlp:
+            version = inspect_python_dependencies(python).get("versions", {}).get("yt-dlp")
+            configure_ytdlp_version(python, SETUP, version)
+        deno = _valid_deno(config)
+        if not deno:
+            print("Deno 2.3.0 or later is missing. Setup will install it automatically.")
+            deno = install_deno()
+        config["service"]["js_runtime_path"] = deno[0]
 
-    login_task = query_logon_task()
-    old_pythonw = python.with_name("pythonw.exe")
-    active_state = _active_task_state()
-    if active_state not in {None, "IDLE", "COMPLETED", "FAILED", "CANCELLED"}:
-        raise AppError("ACTIVE_TASK", "A video, Whisper model or diarization operation is still running. Let it finish before Setup updates the background environment.")
-    if old_pythonw.is_file() and (active_state is not None or login_task["exists"]):
-        if login_task["exists"]:
-            subprocess.run(["schtasks", "/End", "/TN", task_name()], capture_output=True, check=False)
-        candidates = [task_configuration(login_task), config_source, paths.auth, legacy_config_path()]
-        seen = set()
-        for candidate in candidates:
-            if candidate and candidate.is_file() and str(candidate.resolve()).casefold() not in seen:
-                seen.add(str(candidate.resolve()).casefold())
-                stop_engine_process_tree(old_pythonw, candidate)
+        data_migration = migrate_legacy_data(paths, original_dir=legacy_original_dir)
+        print(f"[OK] Runtime data migration verified ({len(data_migration.get('copied', []))} item(s)); old sources were retained.")
 
-    preserve_ytdlp = configure_ytdlp_version(python, SETUP, current_ytdlp)
-    paths = ensure_runtime(paths)
-    environment = ensure_python_environment(SETUP, run, preserve_ytdlp=preserve_ytdlp)
-    python, pythonw = environment["python"], environment["pythonw"]
-    deno = _valid_deno(config)
-    if not deno:
-        print("Deno 2.3.0 or later is missing. Setup will install it automatically.")
-        deno = install_deno()
-    config["service"]["js_runtime_path"] = deno[0]
-
-    data_migration = migrate_legacy_data(paths, original_dir=legacy_original_dir)
-    print(f"[OK] Runtime data migration verified ({len(data_migration.get('copied', []))} item(s)); old sources were retained.")
-
-    versions = verify_ytdlp_install(python, deno[0])
-    print(f"[OK] Dependencies: yt-dlp {versions[0]}, yt-dlp-ejs {versions[1]}, Deno {deno[1]}.")
-    prepare_model(python, selected_model)
-    if _select_option("Install speaker diarization?", {"Yes": "Yes", "No": "No"}, "Yes") == "Yes":
-        config["IsDiarization"] = False
+        versions = verify_ytdlp_install(python, deno[0])
+        print(f"[OK] Dependencies: yt-dlp {versions[0]}, yt-dlp-ejs {versions[1]}, Deno {deno[1]}.")
+        prepare_model(python, selected_model)
+        if _select_option("Install speaker diarization?", {"Yes": "Yes", "No": "No"}, "Yes") == "Yes":
+            run([python, SETUP / "load_diarization.py", paths.root / "diarization"])
+            config["IsDiarization"] = True
+        else:
+            config["IsDiarization"] = False
+        config["whisper"]["model"] = selected_model
+        config["storage"]["original_dir"] = str(paths.originals)
         with migration_lock(paths):
+            if recover_config:
+                try:
+                    load_config(config_source)
+                except AppError:
+                    backup = config_source.with_name(f"{config_source.name}.corrupt-{uuid4().hex}.bak")
+                    try:
+                        backed_up = copy_verified(config_source, backup)
+                    except OSError:
+                        backed_up = False
+                    if not backed_up:
+                        raise AppError("CONFIG_BACKUP_FAILED", "Could not back up the damaged configuration. Setup left it unchanged.")
+                    print(f"[OK] Damaged configuration backed up to {backup}")
+                else:
+                    raise AppError("CONFIGURATION_CHANGED", "The configuration was repaired during Setup. Rerun Setup to keep the repaired settings.")
+            elif ((paths.auth.is_file() and config_source != paths.auth) or
+                  (original_config is not None and load_config(config_source) != original_config)):
+                raise AppError("CONFIGURATION_CHANGED", "The configuration changed during Setup. Rerun Setup to keep the latest settings.")
             write_config(paths.auth, config)
-        run([python, SETUP / "load_diarization.py", paths.root / "diarization"])
-        config["IsDiarization"] = True
-    else:
-        config["IsDiarization"] = False
-    config["whisper"]["model"] = selected_model
-    config["storage"]["original_dir"] = str(paths.originals)
-    with migration_lock(paths):
-        write_config(paths.auth, config)
+            load_config(paths.auth)
 
-    register_native_host(python, paths, paths.auth, config["service"]["extension_id"], build_native_host)
-    print("[OK] Native Messaging Host registered for the current Chrome Extension.")
-    ready = ensure_engine_ready(paths.auth)
-    print(f"[OK] Background Engine {ready['state']} independently of Setup.")
-    _set_login_startup(config, paths, pythonw)
+        register_native_host(python, paths, paths.auth, config["service"]["extension_id"], build_native_host)
+        print("[OK] Native Messaging Host registered for the current Chrome Extension.")
+        ready = ensure_engine_ready(paths.auth)
+        print(f"[OK] Background Engine {ready['state']} independently of Setup.")
+        _set_login_startup(config, paths, pythonw)
     try:
         _stage_obsidian_migration(paths)
     except AppError as error:

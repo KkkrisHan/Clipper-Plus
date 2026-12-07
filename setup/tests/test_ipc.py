@@ -42,7 +42,8 @@ def _engine_process(config, address, ready, cache_path):
             return super().handle(request)
 
     serve(TestApplication(config, transcriber=_delayed_transcriber,
-                          cache_store=CompletedMarkdownStore(cache_path)), address=address, ready=ready)
+                          cache_store=CompletedMarkdownStore(cache_path)), address=address, ready=ready,
+          identity={"build": "test", "installation": cache_path})
 
 
 @unittest.skipUnless(os.name == "nt", "Windows named pipes")
@@ -167,6 +168,20 @@ class NativeLifecycleTests(unittest.TestCase):
         self.start_engine()
         self.assertIsNone(self.call("GET_TASK_STATUS")["data"]["task"])
         self.assertEqual(self.call("GET_TASK_STATUS", {"task_id": identifier})["error"]["code"], "TASK_NOT_FOUND")
+
+    def test_switch_refuses_active_operations_and_drains_idle_engine(self):
+        wrong_installation = self.call("ENGINE_FORWARD:GET_TASK_STATUS")
+        self.assertEqual(wrong_installation["error"]["code"], "ENGINE_INSTALLATION_MISMATCH")
+        identifier = self.call("START_TRANSCRIPTION", {"url": "https://example.com/video"})["data"]["task_id"]
+        self.assertEqual(self.call("STOP_IDLE_ENGINE")["error"]["code"], "ACTIVE_TASK")
+        self.assertEqual(self.wait_terminal(identifier)["state"], "COMPLETED")
+        self.assertEqual(self.call("STOP_IDLE_ENGINE")["data"], {"stopping": True})
+        try:
+            self.call("GET_TASK_STATUS")
+        except AppError:
+            pass
+        self.engine.join(5)
+        self.assertEqual(self.engine.exitcode, 0)
 
     def test_native_malformed_frame_is_bounded_and_service_still_responds(self):
         for raw in (struct.pack("<I", MAX_MESSAGE_BYTES + 1), struct.pack("<I", 100) + b"{}"):

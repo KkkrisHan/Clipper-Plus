@@ -8,10 +8,10 @@ import sys
 import traceback
 
 from .api import Application
-from .config import current_sid, load_config
+from .config import load_config
 from .errors import AppError
 from .ipc import security_attributes, serve
-from .engine_lifecycle import prepare_runtime_configuration
+from .engine_lifecycle import engine_identity, engine_mutex_name, prepare_runtime_configuration
 from .runtime import ensure_runtime, runtime_paths
 from .workflow import process_video_steps
 
@@ -49,7 +49,7 @@ def main(argv=None):
     try:
         import win32api
         import win32event
-        mutex = win32event.CreateMutex(security_attributes(), False, f"Local\\VideoMind-Engine-{current_sid()}")
+        mutex = win32event.CreateMutex(security_attributes(), False, engine_mutex_name())
         if win32api.GetLastError() == 183:
             engine_log.info("duplicate_engine_instance_ignored")
             mutex.Close()
@@ -69,7 +69,8 @@ def main(argv=None):
         # Each new request sees reconfigured settings; active workers retain their
         # submission-time snapshot and are never interrupted by setup.
         engine_log.info("engine_initialization_complete")
-        serve(Application(transcriber=partial(process_video_steps, temp_root=temporary_root)))
+        serve(Application(transcriber=partial(process_video_steps, temp_root=temporary_root)),
+              identity=engine_identity(configured))
     except AppError as exc:
         engine_log.error("engine_start_failed error_code=%s", exc.code)
         parser.exit(1, f"{exc.code}: {exc.message}\n")

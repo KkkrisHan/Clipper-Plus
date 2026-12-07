@@ -39,6 +39,10 @@ class Application:
         self._diarization_lock = Lock()
         self.transcriber = transcriber or process_video_steps
 
+    def has_active_operations(self):
+        return any((task := jobs.status(include_result=False)) and task["state"] not in TERMINAL
+                   for jobs in (self.jobs, self.model_jobs, self.diarization_jobs))
+
     def _switch_model(self, model, previous):
         python = Path(sys.executable).with_name("python.exe")
         prepare_model(python, model, confirm_download=True)

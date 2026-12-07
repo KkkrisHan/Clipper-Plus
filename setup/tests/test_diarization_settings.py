@@ -159,8 +159,8 @@ class DiarizationSetupTests(unittest.TestCase):
                 _download_models(Path(root), MODEL_FILES[2:3], interactive=False)
             prompt.assert_not_called()
 
-    @unittest.skipUnless(os.name == "nt", "Windows PowerShell")
-    def test_real_powershell_passes_arguments_and_reports_specific_failure(self):
+    @unittest.skipUnless(os.name == "nt", "Windows console")
+    def test_install_uses_interactive_console_and_reports_specific_failure(self):
         with tempfile.TemporaryDirectory(prefix="Clipper Plus ") as root, \
                 patch.dict(os.environ, CLIPPER_PLUS_PROJECT_ROOT=root):
             setup = Path(root) / "setup"
@@ -168,7 +168,7 @@ class DiarizationSetupTests(unittest.TestCase):
             (setup / "load_diarization.py").write_text(
                 "import pathlib, sys\n"
                 "assert sys.argv[1].endswith('diarization')\n"
-                "assert '--non-interactive' in sys.argv\n"
+                "assert '--non-interactive' not in sys.argv\n"
                 "result = pathlib.Path(sys.argv[sys.argv.index('--result-file') + 1])\n"
                 "if '--uninstall' in sys.argv:\n"
                 "    result.write_text('Test: file in use.')\n"

@@ -1,4 +1,5 @@
 """Setup orchestration tests use isolated paths and never touch a real install."""
+from contextlib import nullcontext
 import importlib.util
 import hashlib
 import io
@@ -16,7 +17,7 @@ import zipfile
 from videomind.config import legacy_config_path
 from videomind.errors import AppError
 from environment import (BASE_INSTALL_SPACE, MIB, MODEL_SPACE, YTDLP_VERSION,
-                         ensure_model_disk_space, inspect_python_dependencies,
+                         ensure_model_disk_space, ensure_python_environment, inspect_python_dependencies,
                          install_requirements, ytdlp_version_key)
 
 SETUP_DIR = Path(__file__).resolve().parents[1]
@@ -125,22 +126,6 @@ class ExtensionIdSelectionTests(unittest.TestCase):
 
 
 class WhisperMenuTests(unittest.TestCase):
-    def test_setup_identifies_connected_idle_engine_for_upgrade(self):
-        with patch.object(setup, "call_engine", return_value={"status": "ok", "data": {"task": None}}):
-            self.assertEqual(setup._active_task_state(), "IDLE")
-
-    def test_setup_identifies_running_model_switch(self):
-        responses = [{"status": "ok", "data": {"task": None}},
-                     {"status": "ok", "data": {"whisper": {"switch": {"state": "QUEUED"}}}}]
-        with patch.object(setup, "call_engine", side_effect=responses):
-            self.assertEqual(setup._active_task_state(), "WHISPER_SWITCH")
-
-    def test_setup_identifies_running_diarization_operation(self):
-        responses = [{"status": "ok", "data": {"task": None}},
-                     {"status": "ok", "data": {"diarization_task": {"kind": "install", "state": "QUEUED"}}}]
-        with patch.object(setup, "call_engine", side_effect=responses):
-            self.assertEqual(setup._active_task_state(), "DIARIZATION_OPERATION")
-
     def test_fresh_default_and_arrow_navigation(self):
         keys = iter(("\xe0", "P", "\x00", "H", "\xe0", "H", "\r"))
         output = io.StringIO()
@@ -221,7 +206,7 @@ class LegacyExtensionMigrationTests(unittest.TestCase):
                     patch.object(setup, "detect_installation", return_value="Partial Installation"), \
                     patch.object(setup, "discover_chrome_extensions", return_value={"b" * 32: project / "dist"}), \
                     patch.object(setup, "ask", side_effect=answer), \
-                    patch.object(setup, "_active_task_state", return_value=None), \
+                    patch.object(setup, "engine_maintenance", return_value=nullcontext()), \
                     patch.object(setup, "query_logon_task", return_value={"exists": False}), \
                     patch.object(setup, "select_whisper_model", side_effect=select), \
                     patch.object(setup, "prepare_model", side_effect=prepare), \
@@ -357,6 +342,30 @@ class SchedulerTests(unittest.TestCase):
 
 
 class EnvironmentTests(unittest.TestCase):
+    def test_pip_repair_keeps_an_existing_venv_and_does_not_reinstall_healthy_dependencies(self):
+        health = {"environment": "present", "pip_check": False, "missing": ["pip"]}
+        healthy = {"environment": "present", "pip_check": True, "missing": []}
+        with patch("environment.inspect_python_dependencies", side_effect=[health, healthy]), \
+                patch("environment.venv.EnvBuilder") as builder:
+            run = MagicMock()
+            result = ensure_python_environment(Path("setup"), run)
+        run.assert_called_once_with([result["python"], "-m", "ensurepip", "--upgrade"])
+        builder.assert_not_called()
+        self.assertFalse(result["dependencies_installed"])
+
+    def test_broken_interpreter_rebuilds_only_the_project_venv(self):
+        broken = {"environment": "broken", "pip_check": False, "missing": ["Python virtual environment probe"]}
+        healthy = {"environment": "present", "pip_check": True, "missing": []}
+        with tempfile.TemporaryDirectory() as directory:
+            setup_dir = Path(directory) / "setup"
+            environment = setup_dir / ".build" / "venv"
+            environment.mkdir(parents=True)
+            with patch("environment.inspect_python_dependencies", side_effect=[broken, healthy]), \
+                    patch("environment.venv.EnvBuilder") as builder:
+                ensure_python_environment(setup_dir, MagicMock())
+            builder.assert_called_once_with(with_pip=True, clear=True)
+            builder.return_value.create.assert_called_once_with(environment)
+
     def test_ytdlp_version_check_accepts_releases_after_recommended_version(self):
         self.assertGreater(ytdlp_version_key("2026.12.01"), ytdlp_version_key(YTDLP_VERSION))
         with tempfile.TemporaryDirectory() as root:
@@ -366,7 +375,7 @@ class EnvironmentTests(unittest.TestCase):
                         "yt-dlp-ejs": "0.8.0", "av": "18.1.1", "pywin32": "311",
                         "pyinstaller": "6.22.3"}
             modules = {"faster_whisper": True, "yt_dlp": True, "yt_dlp_ejs": True,
-                       "av": True, "win32pipe": True, "PyInstaller": True}
+                       "av": True, "win32pipe": True, "PyInstaller": True, "videomind": True}
             probe = subprocess.CompletedProcess([], 0, json.dumps({"python": [3, 13, 0], "pip": True,
                                       "modules": modules, "versions": packages,
                                       "ctranslate2_runtime": True}), "")
@@ -384,7 +393,7 @@ class EnvironmentTests(unittest.TestCase):
                         "yt-dlp-ejs": "0.8.0", "av": "18.1.1", "pywin32": "311",
                         "pyinstaller": "6.22.3"}
             modules = {"faster_whisper": True, "yt_dlp": True, "yt_dlp_ejs": True,
-                       "av": True, "win32pipe": True, "PyInstaller": True}
+                       "av": True, "win32pipe": True, "PyInstaller": True, "videomind": True}
             probe = subprocess.CompletedProcess([], 0, json.dumps({"python": [3, 13, 0], "pip": True,
                                       "modules": modules, "versions": packages,
                                       "ctranslate2_runtime": True}), "")
@@ -401,7 +410,7 @@ class EnvironmentTests(unittest.TestCase):
                         "yt-dlp-ejs": "0.8.0", "av": "18.1.1", "pywin32": "311",
                         "pyinstaller": "6.22.3"}
             modules = {"faster_whisper": True, "yt_dlp": True, "yt_dlp_ejs": True,
-                       "av": True, "win32pipe": True, "PyInstaller": True}
+                       "av": True, "win32pipe": True, "PyInstaller": True, "videomind": True}
             probe = subprocess.CompletedProcess([], 0, json.dumps({"python": [3, 13, 0], "pip": True,
                                       "modules": modules, "versions": packages,
                                       "ctranslate2_runtime": False}), "")

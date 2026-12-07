@@ -1,15 +1,33 @@
 """One process coordinator shared by Setup, the login task and Native Host."""
 from contextlib import contextmanager
+import hashlib
 import os
 from pathlib import Path
 import subprocess
 import threading
 import time
 
-from .config import config_path, legacy_config_path, load_config
+from .config import config_path, current_sid, legacy_config_path, load_config
+from .contracts import PROTOCOL_VERSION
 from .errors import AppError
 from .ipc import call_engine
 from .runtime import ensure_runtime, runtime_paths
+
+# Bump when shipping a different Engine build, including builds using the same protocol.
+ENGINE_BUILD = "0.1.4-stabilization.1"
+ENGINE_UNAVAILABLE = {"ENGINE_NOT_READY", "IPC_CONNECTION_FAILED"}
+
+
+def engine_identity(config_file):
+    paths = runtime_paths()
+    installation = "\0".join(os.path.normcase(str(path.resolve()))
+                              for path in (paths.project_root, Path(config_file)))
+    return {"build": ENGINE_BUILD,
+            "installation": hashlib.sha256(installation.encode("utf-8")).hexdigest()}
+
+
+def engine_mutex_name():
+    return f"Local\\VideoMind-Engine-{current_sid()}"
 
 
 def prepare_runtime_configuration(config=None):
@@ -36,8 +54,6 @@ def _start_lock(timeout_ms=30000):
     except ImportError:
         raise AppError("ENGINE_START_COORDINATION_FAILED",
                        "Windows process coordination is unavailable. Run Clipper Plus Setup to repair the Python environment.", True) from None
-    from .config import current_sid
-
     mutex = win32event.CreateMutex(None, False, f"Local\\VideoMind-EngineStart-{current_sid()}")
     try:
         result = win32event.WaitForSingleObject(mutex, timeout_ms)
@@ -55,9 +71,8 @@ def _start_lock(timeout_ms=30000):
 def _health_check(config_file: Path):
     try:
         response = call_engine({"id": "engine-ready-check", "type": "GET_CONFIGURATION",
-                                "payload": {}, "protocol_version": 2}, connect_timeout=0.15)
-    except AppError:
-        raise
+                                "payload": {}, "protocol_version": PROTOCOL_VERSION},
+                               connect_timeout=0.15, response_timeout=5)
     except (ImportError, OSError):
         raise AppError("IPC_CONNECTION_FAILED",
                        "The Python IPC components could not connect to the background Engine.", True) from None
@@ -70,10 +85,55 @@ def _health_check(config_file: Path):
     data = response.get("data")
     if response.get("status") != "ok" or not isinstance(data, dict):
         raise AppError("ENGINE_HEALTH_INVALID", "The background Engine returned an invalid readiness response.")
-    if data.get("protocol_version") != 2:
+    if type(data.get("protocol_version")) is not int or data["protocol_version"] != PROTOCOL_VERSION:
         raise AppError("PROTOCOL_VERSION_MISMATCH",
                        "The background Engine uses a different Native Messaging protocol. Repair the installation with Setup.")
+    if data.get("engine_identity") != engine_identity(config_file):
+        raise AppError("ENGINE_INSTALLATION_MISMATCH",
+                       "Another Clipper Plus Engine build or installation is running. Run Clipper Plus Setup to switch to this installation.", True)
     return response
+
+
+@contextmanager
+def engine_maintenance():
+    """Stop an idle Engine and keep launchers out during Setup changes."""
+    import win32api
+    import win32event
+
+    def running():
+        mutex = win32event.CreateMutex(None, False, engine_mutex_name())
+        try:
+            return win32api.GetLastError() == 183
+        finally:
+            mutex.Close()
+
+    request = {"id": "setup-switch-engine", "type": "STOP_IDLE_ENGINE"}
+    legacy = ("The running Engine could not be safely stopped. Let any video or model operation finish, "
+              "close Chrome, disable the previous Clipper Plus login task if enabled, and sign out of Windows. "
+              "Sign back in and rerun Setup before opening Chrome.")
+    with _start_lock():
+        if running():
+            try:
+                response = call_engine(request, connect_timeout=1, response_timeout=5)
+            except AppError:
+                raise AppError("ENGINE_STOP_FAILED", legacy, True) from None
+            if response.get("status") != "ok" or response.get("data") != {"stopping": True}:
+                if response.get("error", {}).get("code") == "ACTIVE_TASK":
+                    raise AppError("ACTIVE_TASK", "Let the current Engine operation finish before rerunning Setup.", True)
+                raise AppError("ENGINE_STOP_FAILED", legacy, True)
+            deadline = time.monotonic() + 5
+            while running():
+                if time.monotonic() >= deadline:
+                    raise AppError("ENGINE_STOP_FAILED", legacy, True)
+                # Wake the listener if it blocked before the ACK was delivered.
+                # A probe cannot stop a replacement Engine that appeared meanwhile.
+                try:
+                    call_engine({"id": "setup-stop-probe", "type": "GET_TASK_STATUS"},
+                                connect_timeout=0.15, response_timeout=0.2)
+                except AppError:
+                    pass
+                time.sleep(0.05)
+        yield
 
 
 def _launch_engine(config_file: Path, paths, pythonw: Path | None = None):
@@ -128,7 +188,7 @@ def ensure_engine_ready(config=None, timeout=30, *, start=True, launcher=None,
         if _is_ready(response):
             return {"state": "READY", "started": False, "config": str(config_file)}
     except AppError as error:
-        if error.code not in {"ENGINE_NOT_READY", "IPC_CONNECTION_FAILED"}:
+        if error.code not in ENGINE_UNAVAILABLE:
             raise
     if not start:
         return {"state": "NOT_RUNNING", "started": False, "config": str(config_file)}
@@ -139,7 +199,7 @@ def ensure_engine_ready(config=None, timeout=30, *, start=True, launcher=None,
             if _is_ready(response):
                 return {"state": "READY", "started": False, "config": str(config_file)}
         except AppError as error:
-            if error.code not in {"ENGINE_NOT_READY", "IPC_CONNECTION_FAILED"}:
+            if error.code not in ENGINE_UNAVAILABLE:
                 raise
 
         try:
@@ -164,7 +224,7 @@ def ensure_engine_ready(config=None, timeout=30, *, start=True, launcher=None,
                     return {"state": "READY", "started": True, "config": str(config_file)}
                 last_error = "unexpected_health_response"
             except AppError as error:
-                if error.code not in {"ENGINE_NOT_READY", "IPC_CONNECTION_FAILED"}:
+                if error.code not in ENGINE_UNAVAILABLE:
                     raise
                 last_error = error.code
             threading.Event().wait(interval)

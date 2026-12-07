@@ -50,29 +50,6 @@ def task_xml(pythonw, configuration, setup_directory):
     return ET.tostring(root, encoding="utf-16", xml_declaration=True)
 
 
-def stop_engine_process_tree(pythonw, configuration):
-    """Stop only this installation's launcher and its interpreter child."""
-    def literal(value):
-        return "'" + str(Path(value).resolve()).replace("'", "''") + "'"
-
-    script = ("$p=" + literal(pythonw) + "; $c=" + literal(configuration) + "; "
-              "$m=@(Get-CimInstance Win32_Process | Where-Object { $_.Name -ieq 'pythonw.exe' -and $_.CommandLine -and "
-              "$_.CommandLine.IndexOf($p,[StringComparison]::OrdinalIgnoreCase) -ge 0 -and "
-              "$_.CommandLine.IndexOf('-m videomind.server',[StringComparison]::OrdinalIgnoreCase) -ge 0 -and "
-              "$_.CommandLine.IndexOf($c,[StringComparison]::OrdinalIgnoreCase) -ge 0 }); "
-              "$ids=@($m | ForEach-Object { $_.ProcessId }); "
-              "$m | Where-Object { $ids -notcontains $_.ParentProcessId } | ForEach-Object { $_.ProcessId }")
-    inspected = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
-                               capture_output=True, text=True, check=False)
-    if inspected.returncode:
-        raise AppError("ENGINE_STOP_FAILED", "Could not safely identify the existing Clipper Plus engine process.")
-    ids = [line.strip() for line in inspected.stdout.splitlines() if line.strip().isdecimal() and int(line) > 0]
-    for process_id in ids:
-        stopped = subprocess.run(["taskkill", "/T", "/F", "/PID", process_id], capture_output=True, check=False)
-        if stopped.returncode:
-            raise AppError("ENGINE_STOP_FAILED", "The existing background engine did not stop cleanly. Retry Setup after the current task finishes.")
-
-
 def _native_host_fingerprint(project_root):
     root = Path(project_root)
     inputs = [root / "setup" / "native_entry.py", root / "setup" / "requirements.txt",
@@ -186,14 +163,6 @@ def query_logon_task(name=None):
                 "legacy_engine_task": trigger and identity_matches and legacy_entry}
     except ET.ParseError:
         raise AppError("SCHEDULED_TASK_INVALID", "The existing Clipper Plus startup task XML is malformed; Setup left it unchanged.") from None
-
-
-def task_configuration(task):
-    if not task or not task.get("exists"):
-        return None
-    match = re.search(r"(?i)(?:^|\s)--config\s+(?:\"([^\"]+)\"|(\S+))", task.get("arguments", ""))
-    value = (match.group(1) or match.group(2)) if match else None
-    return Path(value) if value else None
 
 
 def configure_logon_task(enabled, pythonw, configuration, setup_directory, name=None):

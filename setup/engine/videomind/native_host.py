@@ -6,8 +6,8 @@ import struct
 import sys
 
 from .config import load_config
-from .contracts import MAX_MESSAGE_BYTES, decode_message, encode_message
-from .engine_lifecycle import ensure_engine_ready, prepare_runtime_configuration
+from .contracts import MAX_MESSAGE_BYTES, decode_message, encode_message, validate_request
+from .engine_lifecycle import ENGINE_UNAVAILABLE, engine_identity, ensure_engine_ready, prepare_runtime_configuration
 from .errors import AppError
 from .ipc import call_engine
 
@@ -99,12 +99,18 @@ def main(argv=None):
         extension_id = config.get("service", {}).get("extension_id", "")
         if not extension_id or args.origin != f"chrome-extension://{extension_id}/":
             raise AppError("NATIVE_ORIGIN_DENIED", "This extension is not registered with Clipper Plus Setup.")
-        if isinstance(request, dict) and request.get("type") == "GET_TASK_STATUS":
+        command, _ = validate_request(request)
+        request = request | {"type": f"ENGINE_FORWARD:{command}", "engine_identity": engine_identity(config_file)}
+        if command == "GET_TASK_STATUS":
             try:
-                return call_engine(request, connect_timeout=0.15, response_timeout=5.0)
+                response = call_engine(request, connect_timeout=0.15, response_timeout=5.0)
             except AppError as error:
-                if error.code != "ENGINE_NOT_READY":
+                if error.code not in ENGINE_UNAVAILABLE:
                     raise
+            else:
+                # Older Engines reject the bound command. Identify the installation before retrying.
+                if response.get("error", {}).get("code") != "INVALID_REQUEST":
+                    return response
             ensure_engine_ready(config_file)
             return call_engine(request, response_timeout=5.0)
         ensure_engine_ready(config_file)

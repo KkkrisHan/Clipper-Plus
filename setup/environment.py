@@ -68,8 +68,8 @@ def inspect_python_dependencies(python):
     if not python.is_file():
         return {"environment": "missing", "pip_check": False, "missing": ["virtual environment"]}
     code = ("import importlib.util,json,sys; from importlib.metadata import PackageNotFoundError,version; "
-            "mods=['faster_whisper','yt_dlp','yt_dlp_ejs','av','win32pipe','PyInstaller']; "
-            "packages=['faster-whisper','yt-dlp','yt-dlp-ejs','av','pywin32','pyinstaller']; "
+            "mods=['faster_whisper','yt_dlp','yt_dlp_ejs','av','win32pipe','PyInstaller','videomind']; "
+            "packages=['faster-whisper','yt-dlp','yt-dlp-ejs','av','pywin32','pyinstaller','videomind-engine']; "
             "data={'python':list(sys.version_info[:3]),'pip':importlib.util.find_spec('pip') is not None,"
             "'modules':{m:importlib.util.find_spec(m) is not None for m in mods},'versions':{}}; "
             "\nfor p in packages:\n try: data['versions'][p]=version(p)\n except PackageNotFoundError: data['versions'][p]=None\n"
@@ -83,14 +83,20 @@ def inspect_python_dependencies(python):
         return {"environment": "broken", "pip_check": False,
                 "missing": ["Python virtual environment probe"]}
     if probe.returncode:
-        return {"environment": "present", "pip_check": False, "missing": ["Python dependency probe"]}
+        try:
+            executable = subprocess.run([str(python), "-I", "-c", "pass"], capture_output=True,
+                                        timeout=10, check=False).returncode == 0
+        except (OSError, subprocess.TimeoutExpired):
+            executable = False
+        return {"environment": "present" if executable else "broken", "pip_check": False,
+                "missing": ["Python dependency probe" if executable else "Python virtual environment probe"]}
     import json
     try:
         data = json.loads(probe.stdout)
     except ValueError:
         return {"environment": "present", "pip_check": False, "missing": ["Python dependency probe"]}
     module_packages = {"faster_whisper": "faster-whisper", "yt_dlp": "yt-dlp", "yt_dlp_ejs": "yt-dlp-ejs",
-                       "av": "av", "win32pipe": "pywin32", "PyInstaller": "pyinstaller"}
+                       "av": "av", "win32pipe": "pywin32", "PyInstaller": "pyinstaller", "videomind": "videomind-engine"}
     missing = [package for module, package in module_packages.items() if not data["modules"].get(module)]
     if not data.get("ctranslate2_runtime"):
         missing.append("CTranslate2 native runtime import failed")
@@ -115,6 +121,14 @@ def inspect_python_dependencies(python):
                                    timeout=30, check=False).returncode == 0
     except (OSError, subprocess.TimeoutExpired):
         pip_check = False
+    if not pip_check and "pip" not in missing:
+        try:
+            pip_available = subprocess.run([str(python), "-m", "pip", "--version"], capture_output=True,
+                                           timeout=10, check=False).returncode == 0
+        except (OSError, subprocess.TimeoutExpired):
+            pip_available = False
+        if not pip_available:
+            missing.append("pip")
     return {"environment": "present", "pip_check": pip_check, "missing": sorted(set(missing)),
             "versions": versions}
 
@@ -149,10 +163,33 @@ def install_requirements(python, setup_dir, run_command, *, preserve_ytdlp=False
 
 def ensure_python_environment(setup_dir, run_command, *, preserve_ytdlp=False):
     environment, python, pythonw = python_environment(setup_dir)
-    if not python.exists():
-        venv.EnvBuilder(with_pip=True).create(environment)
     health = inspect_python_dependencies(python)
-    if health["missing"] or not health["pip_check"]:
-        install_requirements(python, setup_dir, run_command, preserve_ytdlp=preserve_ytdlp)
+
+    def rebuild():
+        if environment.resolve() != Path(setup_dir).resolve() / ".build" / "venv":
+            raise AppError("INVALID_PYTHON_ENVIRONMENT", "The Python environment points outside its expected project location.")
+        # Bootstrap starts Setup with the base interpreter it verified.
+        try:
+            venv.EnvBuilder(with_pip=True, clear=environment.exists()).create(environment)
+        except (OSError, subprocess.SubprocessError):
+            raise AppError("PYTHON_ENVIRONMENT_REPAIR_FAILED", "Could not rebuild Setup's Python environment. Retry Setup after checking for files locked by another process.", True) from None
+        return inspect_python_dependencies(python)
+
+    if health["environment"] in {"missing", "broken"}:
+        health = rebuild()
+    if "pip" in health["missing"]:
+        try:
+            run_command([python, "-m", "ensurepip", "--upgrade"])
+        except AppError:
+            pass
+        health = inspect_python_dependencies(python)
+        if "pip" in health["missing"]:
+            health = rebuild()
+    if health["environment"] != "present" or "pip" in health["missing"]:
+        raise AppError("DEPENDENCY_VERIFICATION_FAILED", "The project Python interpreter or pip is still unavailable after repair.")
+    install = bool(health["missing"] or not health["pip_check"])
+    if install:
+        install_requirements(python, setup_dir, run_command,
+                             preserve_ytdlp=preserve_ytdlp and "yt-dlp" not in health["missing"])
     return {"environment": environment, "python": python, "pythonw": pythonw,
-            "dependencies_installed": bool(health["missing"] or not health["pip_check"])}
+            "dependencies_installed": install}

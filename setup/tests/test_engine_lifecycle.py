@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from videomind.engine_lifecycle import _health_check, ensure_engine_ready, prepare_runtime_configuration
+from videomind.engine_lifecycle import _health_check, engine_identity, ensure_engine_ready, prepare_runtime_configuration
 from videomind.errors import AppError
 
 
@@ -21,9 +21,19 @@ def write_config(path):
 
 class LifecycleTests(unittest.TestCase):
     def test_health_check_requires_matching_protocol_ready_response(self):
+        config = Path("auth.json")
         with patch("videomind.engine_lifecycle.call_engine", return_value={
-                "id": "engine-ready-check", "status": "ok", "data": {"protocol_version": 2}}):
-            self.assertEqual(_health_check(Path("auth.json"))["status"], "ok")
+                "id": "engine-ready-check", "status": "ok",
+                "data": {"protocol_version": 2, "engine_identity": engine_identity(config)}}):
+            self.assertEqual(_health_check(config)["status"], "ok")
+            with self.assertRaisesRegex(AppError, "Another Clipper Plus"):
+                _health_check(Path("other/auth.json"))
+        for identity in (None, engine_identity(config) | {"build": "previous"}):
+            with patch("videomind.engine_lifecycle.call_engine", return_value={
+                    "id": "engine-ready-check", "status": "ok",
+                    "data": {"protocol_version": 2, "engine_identity": identity}}):
+                with self.assertRaisesRegex(AppError, "Another Clipper Plus"):
+                    _health_check(config)
         with patch("videomind.engine_lifecycle.call_engine", return_value={
                 "id": "engine-ready-check", "status": "ok", "data": {"protocol_version": 1}}):
             with self.assertRaises(AppError) as raised:
