@@ -113,7 +113,8 @@ export function installVideoMindBridge(readVideoSource?: (tabId: number) => Prom
 
    const taskId = accepted.data.task_id;
    const source = await readVideoSource(tabId).catch(() => null);
-   const safeSource = source?.url === url ? source : null;
+   const currentUrl = await chrome.tabs.get(tabId).then(tab => tab.url, () => undefined);
+   const safeSource = source?.url === url && currentUrl === url ? source : null;
    const resolve = (videoSource: TranscriptionInput | null) => send({
     protocol_version: PROTOCOL_VERSION, id: crypto.randomUUID(), type: 'RESOLVE_VIDEO_SOURCE',
     payload: { task_id: taskId, source: videoSource },

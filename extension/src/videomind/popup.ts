@@ -49,6 +49,7 @@ let resultReady = false;
 let sourcePreview = false;
 let sourceUrl = '';
 let sourceTabId: number | undefined;
+let reloadPopup = () => window.location.reload();
 
 export function isVideoTaskFailed(): boolean {
 	return task?.state === 'FAILED';
@@ -170,8 +171,7 @@ function updateControls(loading = false): void {
 	const cleaningUp = cancelling || task?.state === 'CANCELLING';
 	const subtitleChoice = task?.state === awaitingSubtitleChoice && !cleaningUp;
 	const locked = active || applyingDiarizationChange || startingTranscription || settlingResult;
-	const savedResultFailed = resultReady && task?.state === 'FAILED';
-	const editable = !locked && (resultMode ? resultReady && task?.state !== 'FAILED' : sourcePreview);
+	const editable = !locked && (resultMode ? resultReady : sourcePreview);
 	const progressSection = element('transcription-progress');
 	const confirmation = element('confirmation');
 	if (subtitleDecision || subtitleChoice) confirmation.hidden = false;
@@ -192,7 +192,7 @@ function updateControls(loading = false): void {
 	const cancelled = element('cancelled-status');
 	cancelled.hidden = task?.state !== 'CANCELLED';
 	if (!cancelled.hidden) cancelled.textContent = text.cancelled;
-	markdownField().hidden = active || savedResultFailed || (resultReady && startingTranscription) ||
+	markdownField().hidden = active || (resultReady && startingTranscription) ||
 		(settlingResult && task?.state === 'COMPLETED');
 	markdownField().readOnly = !editable;
 	titleField().readOnly = !editable;
@@ -201,13 +201,11 @@ function updateControls(loading = false): void {
 		field.disabled = resultMode === 'structured' ? !editable : locked;
 	});
 	element('action-buttons').classList.toggle('transcribing', locked);
-	element('action-buttons').classList.toggle('video-result-failed', savedResultFailed);
 	element('cancel').hidden = !active;
 	element<HTMLButtonElement>('cancel').disabled = cleaningUp;
 	element('process-video').hidden = task?.state !== 'FAILED';
 	element('reprocess').hidden = !resultReady || locked || task?.state === 'FAILED' || !cacheVersion;
 	element<HTMLButtonElement>('clip-btn').disabled = loading || locked ||
-		savedResultFailed ||
 		(!originalPopupSucceeded && markdownField().dataset.clipperPlusMarkdown !== 'true');
 	element('diarization-confirmation').hidden = !diarizationChange || locked || task?.state === 'FAILED';
 	if (diarizationChange) {
@@ -330,9 +328,13 @@ export async function flushEditedMarkdown(): Promise<void> {
 export async function readLatestVideoResult(): Promise<EditorEntry | null> {
 	if (!resultReady || settlingResult) return null;
 	const url = sourceUrl;
+	const epoch = generation;
+	const version = cacheVersion;
 	await flushEditedMarkdown();
+	if (!await currentTabStillMatches(url, epoch)) return null;
 	const cached = await request<CachedResponse>('GET_CACHED_MARKDOWN', { url, structured: true });
-	if (!cached.entry || cached.active_task || cached.source_task?.state === 'FAILED' || cached.entry.cache_version !== cacheVersion) {
+	if (!await currentTabStillMatches(url, epoch)) return null;
+	if (!cached.entry || cached.active_task || cached.entry.cache_version !== version || version !== cacheVersion) {
 		throw new NativeError('VIDEO_CACHE_CHANGED', text.errors.VIDEO_CACHE_CHANGED, true);
 	}
 	if (cached.edit_error) throw new NativeError(cached.edit_error.error.code, cached.edit_error.error.message, cached.edit_error.error.retryable);
@@ -368,9 +370,13 @@ function stopFailedTask(current: Task): void {
 	diarizationChange = null;
 	pending = null;
 	element('confirmation').hidden = true;
+	displayFailedTask(current);
+}
+
+function displayFailedTask(current: Task): void {
 	displayTask(current);
 	const error = current.error;
-	setError(error && new NativeError(error.code, error.message), false);
+	setError(error && new NativeError(error.code, error.message, error.retryable), false);
 }
 
 function advanceGeneration(): number {
@@ -392,9 +398,11 @@ function nextGeneration(): number {
 	diarizationChange = null;
 	applyingDiarizationChange = false;
 	loadReprocessInput = undefined;
+	cacheVersion = undefined;
 	cachedTaskId = undefined;
 	openingReprocess = false;
 	sourceTabId = undefined;
+	sourceUrl = '';
 	resultMode = null;
 	resultReady = false;
 	sourcePreview = false;
@@ -402,9 +410,15 @@ function nextGeneration(): number {
 }
 
 async function currentTabStillMatches(url: string, epoch: number): Promise<boolean> {
-	if (epoch !== generation) return false;
+	if (epoch !== generation || url !== sourceUrl) return false;
 	const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-	return epoch === generation && tab?.id === sourceTabId && tab?.url === url;
+	if (epoch !== generation) return false;
+	if (tab?.id === sourceTabId && tab?.url === url) return true;
+	nextGeneration();
+	element('confirmation').hidden = true;
+	document.querySelector('.clipper')?.setAttribute('inert', '');
+	reloadPopup();
+	return false;
 }
 
 async function detectVideoPage(tab: chrome.tabs.Tab | undefined): Promise<TranscriptionInput | null> {
@@ -493,6 +507,7 @@ function selectedOriginalTranscript(body: string): string | undefined {
 async function runTranscription(input: TranscriptionInput, epoch: number, replaceVersion?: string,
 	retry?: { tabId: number; taskId: string }): Promise<void> {
 	const { url, original_subtitles } = input;
+	if (!await currentTabStillMatches(url, epoch)) return;
 	setStatus(text.queued);
 	const command = original_subtitles ? 'START_SUBTITLE_PROCESSING' : 'START_TRANSCRIPTION';
 	const accepted = await request<{ task_id: string }>(command, {
@@ -618,7 +633,7 @@ function resumeTask(current: Task, url: string, epoch: number): void {
 async function readCached(url: string, stillObserving: () => Promise<boolean>): Promise<CachedResponse | undefined> {
 	const read = () => request<CachedResponse>('GET_CACHED_MARKDOWN', { url, structured: true });
 	let cached = await read();
-	if (cached.entry && !cached.active_task && cached.source_task?.state !== 'FAILED' && !originalPopupReadySignalled) {
+	if (cached.entry && !cached.active_task && !originalPopupReadySignalled) {
 		await originalPopupReady;
 		if (!await stillObserving()) return;
 		// The upstream editor may take seconds to initialize. Recheck before painting saved text.
@@ -641,10 +656,6 @@ async function poll(epoch: number, url: string, taskId: string, retrying = false
 			schedulePoll(epoch, url, taskId, retrying);
 			return;
 		}
-		if (latest?.state === 'FAILED') {
-			stopFailedTask(latest);
-			return;
-		}
 		if (retrying || latest?.state === 'COMPLETED') clearError();
 		if (latest && !terminal(latest)) {
 			displayTask(latest);
@@ -661,13 +672,14 @@ async function poll(epoch: number, url: string, taskId: string, retrying = false
 			return;
 		}
 		if (cached.source_task?.state === 'FAILED') {
+			if (cached.entry) displayCached(cached.entry, cached.IsDiarization, url, cached.edit_error, cached.entry.task_id ?? undefined);
 			stopFailedTask(cached.source_task);
 			return;
 		}
 		if (!cached.entry && (latest?.state === 'COMPLETED' || resultReady)) {
 			throw new NativeError('VIDEO_CACHE_CHANGED', text.errors.VIDEO_CACHE_CHANGED);
 		}
-		if (cached.source_task && cached.source_task.task_id !== latest?.task_id) displayTask(cached.source_task);
+		if (cached.source_task?.task_id !== latest?.task_id) displayTask(cached.source_task ?? null);
 		settlingResult = false;
 		if (cached.entry) displayCached(cached.entry, cached.IsDiarization, url, cached.edit_error, cached.source_task?.task_id);
 		else {
@@ -676,6 +688,10 @@ async function poll(epoch: number, url: string, taskId: string, retrying = false
 		}
 	} catch (error) {
 		if (!await stillObserving()) return;
+		if (task?.state === 'FAILED') {
+			stopFailedTask(task);
+			return;
+		}
 		if (task?.state === 'CANCELLED') {
 			settlingResult = false;
 			updateControls();
@@ -724,6 +740,7 @@ function attachVideoControls(): void {
 		setStatus(text.cancelling);
 		updateControls();
 		try {
+			if (!await currentTabStillMatches(url, epoch)) return;
 			const snapshot = await request<TaskStatus>('CANCEL_TASK', { task_id: active.task_id });
 			await poll(epoch, url, active.task_id, false, snapshot);
 		} catch (error) {
@@ -755,8 +772,10 @@ async function applyConfiguredLanguage(): Promise<void> {
 
 /** The upstream popup owns extraction and rendering; only video pages use the engine cache. */
 export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined,
-	getOriginalContent: () => Promise<ContentResponse | null>, onVideoReady: () => void = () => {}): Promise<void> {
+	getOriginalContent: () => Promise<ContentResponse | null>, onVideoReady: () => void = () => {},
+	reload: () => void = () => window.location.reload()): Promise<void> {
 	const epoch = nextGeneration();
+	reloadPopup = reload;
 	popupOpenedAt = performance.now();
 	clearError();
 	measure('T0_popup_initialization', popupOpenedAt);
@@ -770,6 +789,8 @@ export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined
 	measure('page_type_detection', detectionStarted);
 	if (!candidate || !tab.id || candidate.url !== pageUrl || epoch !== generation) return;
 	const tabId = sourceTabId = tab.id;
+	sourceUrl = pageUrl;
+	if (!await currentTabStillMatches(pageUrl, epoch)) return;
 	void useLanguage(interfaceLanguage()).then(async () => {
 		await originalPopupReady;
 		if (await currentTabStillMatches(pageUrl, epoch)) await applyConfiguredLanguage();
@@ -792,7 +813,7 @@ export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined
 		const ready = await originalPopupReady;
 		measure('original_extraction', detectionStarted);
 		measure('T2_original_extraction_completed', popupOpenedAt);
-		if (!ready || !extracted || !await currentTabStillMatches(pageUrl, operation)) return false;
+		if (!await currentTabStillMatches(pageUrl, operation) || !ready || !extracted) return false;
 		const readyStarted = performance.now();
 		const input = transcriptionInput(candidate, extracted);
 		const transcriptHtml = defuddleTranscript(extracted.content);
@@ -815,12 +836,21 @@ export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined
 	const loadVideo = async (operation: number, current: Task | null, matchesSource: boolean) => {
 		clearError();
 		let settled = matchesSource && current?.state === 'CANCELLED' ? current : null;
+		const failed = matchesSource && current?.state === 'FAILED' ? current : null;
+		if (failed) {
+			displayFailedTask(failed);
+			onVideoReady();
+		}
 		try {
 			const cacheStarted = performance.now();
 			let cached: CachedResponse | undefined;
 			try {
 				cached = await readCached(pageUrl, () => currentTabStillMatches(pageUrl, operation));
 			} catch (error) {
+				if (failed && await currentTabStillMatches(pageUrl, operation)) {
+					stopFailedTask(failed);
+					return;
+				}
 				if (!settled) throw error;
 				if (!await currentTabStillMatches(pageUrl, operation)) return;
 				setError(error, false);
@@ -833,10 +863,12 @@ export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined
 				return;
 			}
 			if (cached?.source_task?.state === 'FAILED') {
+				if (cached.entry) displayCached(cached.entry, cached.IsDiarization, pageUrl, cached.edit_error, cached.entry.task_id ?? undefined);
 				stopFailedTask(cached.source_task);
 				onVideoReady();
 				return;
 			}
+			if (failed) displayTask(null);
 			if (cached?.source_task) settled = cached.source_task.state === 'CANCELLED' ? cached.source_task : null;
 			if (cached?.entry) {
 				element('confirmation').hidden = true;
@@ -887,7 +919,6 @@ export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined
 				if (snapshot?.matches_source && snapshot.task?.task_id !== failed.task_id) {
 					startingTranscription = false;
 					if (snapshot.task && !terminal(snapshot.task)) resume(snapshot.task, operation);
-					else if (snapshot.task?.state === 'FAILED') stopFailedTask(snapshot.task);
 					else await loadVideo(operation, snapshot.task, true);
 					return;
 				}
@@ -949,11 +980,6 @@ export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined
 		if (!await currentTabStillMatches(pageUrl, epoch)) return;
 		const current = snapshot.task;
 		const matchesSource = snapshot.matches_source ?? (current?.source_url === pageUrl);
-		if (matchesSource && current?.state === 'FAILED') {
-			stopFailedTask(current);
-			onVideoReady();
-			return;
-		}
 		if (current && !terminal(current) && matchesSource) {
 			resume(current, epoch);
 			return;

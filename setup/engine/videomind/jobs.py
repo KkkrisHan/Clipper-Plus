@@ -14,6 +14,7 @@ TERMINAL = {"COMPLETED", "FAILED", "CANCELLED"}
 WAITING_FOR_SUBTITLE_DECISION = "WAITING_FOR_SUBTITLE_DECISION"
 WAITING_FOR_SUBTITLE_CHOICE = "WAITING_FOR_SUBTITLE_CHOICE"
 WAITING_FOR_VIDEO_SOURCE = "WAITING_FOR_VIDEO_SOURCE"
+VIDEO_SOURCE_TIMEOUT_SECONDS = 45
 WAITING = {WAITING_FOR_SUBTITLE_DECISION, WAITING_FOR_SUBTITLE_CHOICE, WAITING_FOR_VIDEO_SOURCE}
 STAGES = {"DOWNLOADING": "download", "TRANSCRIBING": "transcribe", "DIARIZING": "diarization"}
 
@@ -25,6 +26,7 @@ class JobManager:
         self._task = None
         self._cancel = None
         self._waiting = None
+        self._source_timer = None
         self._finished = {}
         self._on_completed = on_completed
 
@@ -45,9 +47,26 @@ class JobManager:
             identifier, cancel = self._task["task_id"], self._cancel
             if wait_for_source:
                 self._waiting = worker
+                self._source_deadline = time.monotonic() + VIDEO_SOURCE_TIMEOUT_SECONDS
+                self._source_timer = threading.Timer(VIDEO_SOURCE_TIMEOUT_SECONDS, self._expire_video_source,
+                                                     args=(identifier,))
+                self._source_timer.daemon = True
+                self._source_timer.start()
             else:
                 self._start_worker(identifier, worker, cancel)
             return identifier
+
+    def _clear_source_timer(self):
+        if self._source_timer is not None:
+            self._source_timer.cancel()
+            self._source_timer = None
+
+    def _expire_video_source(self, identifier):
+        with self._lock:
+            if self._task["task_id"] == identifier and self._task["state"] == WAITING_FOR_VIDEO_SOURCE:
+                self._clear_source_timer()
+                self._waiting = None
+                self._fail(AppError("VIDEO_SOURCE_TIMEOUT", "Timed out waiting for the browser to read the video source. Retry with the video tab open.", True), self._cancel)
 
     def _start_worker(self, identifier, worker, cancel, decision=None):
         threading.Thread(target=self._run, args=(identifier, worker, cancel, decision), daemon=True,
@@ -166,10 +185,16 @@ class JobManager:
     def resolve(self, identifier, expected_state, decision):
         with self._lock:
             self.status(identifier, include_result=False)
+            if expected_state == WAITING_FOR_VIDEO_SOURCE:
+                if self._task["state"] == expected_state and time.monotonic() >= self._source_deadline:
+                    self._expire_video_source(identifier)
+                if self._task["state"] != expected_state:
+                    raise AppError("TASK_NOT_FOUND", "This task is no longer waiting for a video source.")
             if self._task["state"] == expected_state and self._waiting is not None:
                 waiting = self._waiting
                 if expected_state == WAITING_FOR_VIDEO_SOURCE:
                     self._start_worker(identifier, lambda progress, cancel: waiting(progress, cancel, decision), self._cancel)
+                    self._clear_source_timer()
                 else:
                     self._start_worker(identifier, waiting, self._cancel, decision)
                 self._waiting = None
@@ -183,6 +208,7 @@ class JobManager:
                 self._cancel.set()
                 self._task.update(state="CANCELLING", stages=[], message="Cancelling; waiting for worker cleanup.")
             if self._waiting is not None:
+                self._clear_source_timer()
                 steps, self._waiting = self._waiting, None
                 try:
                     if isinstance(steps, GeneratorType):

@@ -1,13 +1,9 @@
 .clipper:has(#note-content-field[data-clipper-plus-markdown='true']):not(:has(#popup-properties[data-video-result='true'])),
-.clipper:has(#action-buttons.transcribing, #action-buttons.video-result-failed) {
+.clipper:has(#action-buttons.transcribing) {
 	> .metadata-properties-header,
 	> .metadata-properties {
 		display: none;
 	}
-}
-
-.clipper:has(#action-buttons.video-result-failed) > #note-name-field {
-	display: none;
 }
 
 .clipper:has(#popup-properties[data-video-result='true']) #note-content-container {

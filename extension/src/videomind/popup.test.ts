@@ -39,6 +39,7 @@ let originalContent: string;
 let originalSubtitles: OriginalSubtitle[] | undefined;
 let originalExtractionCalls: number;
 const openWindow = vi.fn();
+const reloadPopup = vi.fn();
 
 beforeEach(async () => {
 	vi.resetModules();
@@ -52,6 +53,7 @@ beforeEach(async () => {
 	originalTranscript = ''; originalExtractionCalls = 0;
 	originalContent = ''; originalSubtitles = undefined;
 	openWindow.mockReset();
+	reloadPopup.mockReset();
 	vi.stubGlobal('chrome', {
 		tabs: { query: async (query: { url?: string }) => query.url ? [] : [{ id: 7, url: activeUrl, title: 'A video' }] },
 		windows: { create: openWindow },
@@ -223,7 +225,7 @@ async function open(clipping?: string): Promise<void> {
 		originalExtractionCalls += 1;
 		return { title: 'A video', author: 'Channel', description: 'Description', published: '2026-07-03',
 			content: originalContent, originalSubtitles, extractedContent: { transcript: originalTranscript } } as any;
-	});
+	}, undefined, reloadPopup);
 }
 
 describe('Video integration in the upstream popup', () => {
@@ -328,7 +330,7 @@ describe('Video integration in the upstream popup', () => {
 		expect(entry.result.properties.description).toBe('My full draft\nRetry');
 	});
 
-	it('locks the Properties toggle and structured fields during processing and failure', async () => {
+	it('unlocks the saved result when a running reprocess fails', async () => {
 		seedResult();
 		isDiarization = true;
 		processingOnStart = true;
@@ -342,7 +344,7 @@ describe('Video integration in the upstream popup', () => {
 		expect(titleField().readOnly && editor().readOnly && propertyField('title').disabled).toBe(true);
 		current = { ...current!, state: 'FAILED', error: botError };
 		await vi.waitFor(() => expect(errorAlert().hidden).toBe(false), { timeout: 2000 });
-		expect(titleField().readOnly && editor().readOnly && propertyField('title').disabled && propertiesToggle().disabled).toBe(true);
+		expect(titleField().readOnly || editor().readOnly || propertyField('title').disabled || propertiesToggle().disabled).toBe(false);
 	});
 
 	it('keeps the editor inert while an existing task is being resolved', async () => {
@@ -489,7 +491,7 @@ describe('Video integration in the upstream popup', () => {
 		if (state === 'FAILED') expect(errorAlert().textContent).toBe('Could not identify speakers. Check the diarization installation and try again.');
 		expect((document.getElementById('cancelled-status') as HTMLElement).hidden).toBe(state !== 'CANCELLED');
 		if (state === 'FAILED') {
-			expect(calls).toEqual(['GET_TASK_STATUS']);
+			expect(calls).toEqual(['GET_TASK_STATUS', 'GET_CACHED_MARKDOWN']);
 			expect(originalExtractionCalls).toBe(0);
 			expect(document.getElementById('confirmation')?.hidden).toBe(true);
 			click('process-video');
@@ -562,13 +564,13 @@ describe('Video integration in the upstream popup', () => {
 		expect(startCalls).toBe(0);
 	});
 
-	it.each([false, true])('stops at a failed task before looking up cache (live: %s)', async live => {
+	it.each([false, true])('keeps the task error if the cache lookup fails (live: %s)', async live => {
 		current = { task_id: 'known-failure', kind: 'transcription', source_url: activeUrl,
 			state: 'FAILED', stages: [], message: '', error: botError, result: null,
 			failed_at_ms: performance.timeOrigin + (live ? performance.now() : -1) };
 		cacheLookupFails = true;
 		await open();
-		expect(calls).toEqual(['GET_TASK_STATUS']);
+		expect(calls).toEqual(['GET_TASK_STATUS', 'GET_CACHED_MARKDOWN']);
 		expect(document.getElementById('confirmation')?.hidden).toBe(true);
 		expect(errorAlert().hidden).toBe(false);
 		expect(errorAlert().textContent).toBe('The video platform requires human verification. The video is temporarily unavailable.');
@@ -586,7 +588,12 @@ describe('Video integration in the upstream popup', () => {
 			state: 'FAILED', stages: [], message: '', error: botError, result: null,
 			failed_at_ms: performance.timeOrigin + performance.now() };
 		await open();
-		expect(calls).toEqual(['GET_TASK_STATUS']);
+		expect(calls).toEqual(['GET_TASK_STATUS', 'GET_CACHED_MARKDOWN']);
+		expect(editor().hidden).toBe(false);
+		expect(editor().value).toContain('Edited notes.');
+		expect((document.getElementById('clip-btn') as HTMLButtonElement).disabled).toBe(false);
+		const { readLatestVideoResult } = await import('./popup');
+		expect(await readLatestVideoResult()).toMatchObject({ cache_version: 'cached-task:0' });
 		expect(errorAlert().textContent).toBe('The video platform requires human verification. The video is temporarily unavailable.');
 		expect(errorAlert().hidden).toBe(false);
 		processingOnStart = true;
@@ -595,6 +602,17 @@ describe('Video integration in the upstream popup', () => {
 		expect(cachedEntry?.markdown).toContain('Saved heading');
 		click('cancel');
 		await vi.waitFor(() => expect(editor().value).toContain('Saved heading'));
+	});
+
+	it('clears the old confirmation and reloads if the video changes before submission', async () => {
+		originalTranscript = '**0:01** · Original captions';
+		await open();
+		expect(document.getElementById('confirmation')?.hidden).toBe(false);
+		activeUrl = 'https://youtube.com/watch?v=next';
+		click('yes');
+		await vi.waitFor(() => expect(reloadPopup).toHaveBeenCalledOnce());
+		expect(document.getElementById('confirmation')?.hidden).toBe(true);
+		expect(startCalls).toBe(0);
 	});
 
 	it('clears the current failure before retry returns and can recover from an immediate start failure', async () => {
@@ -1085,7 +1103,7 @@ describe('Video integration in the upstream popup', () => {
 		click('no');
 		expect(propertyFormIsHidden()).toBe(true);
 		expect(editor().readOnly).toBe(true);
-		expect(calls).toContain('START_SUBTITLE_PROCESSING');
+		await vi.waitFor(() => expect(calls).toContain('START_SUBTITLE_PROCESSING'));
 		finishStart();
 		await vi.waitFor(() => expect(document.getElementById('error')?.textContent).toBe('Enter a valid HTTP or HTTPS video URL.'));
 		expect(propertyFormIsHidden()).toBe(false);
@@ -1208,7 +1226,7 @@ describe('Video integration in the upstream popup', () => {
 		current = { task_id: 'old-failure', kind: 'transcription', source_url: activeUrl, state: 'FAILED', stages: [],
 			message: '', error: { code: 'TRANSCRIPTION_FAILED', message: 'Old error', retryable: false }, result: null };
 		await open();
-		expect(calls).toEqual(['GET_TASK_STATUS']);
+		expect(calls).toEqual(['GET_TASK_STATUS', 'GET_CACHED_MARKDOWN']);
 		expect(errorAlert().hidden).toBe(false);
 		expect(document.getElementById('process-video')?.textContent).toBe('Retry');
 		click('process-video');

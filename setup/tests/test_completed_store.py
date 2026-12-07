@@ -572,9 +572,29 @@ class CompletedMarkdownStoreTests(unittest.TestCase):
         task = call("START_TRANSCRIPTION", **restart)["data"]["task_id"]
         self.assertEqual(call("CANCEL_TASK", task_id=task)["data"]["task"]["state"], "CANCELLED")
         late = call("RESOLVE_VIDEO_SOURCE", task_id=task, source={"metadata": {}})
-        self.assertEqual(late["data"]["task"]["state"], "CANCELLED")
+        self.assertEqual(late["error"]["code"], "TASK_NOT_FOUND")
         self.assertEqual(call("START_TRANSCRIPTION", **restart)["error"]["code"], "VIDEO_CACHE_CHANGED")
         self.assertEqual(self.path.read_bytes(), before)
+
+    def test_video_source_timeout_releases_slot_and_rejects_late_source(self):
+        jobs = JobManager()
+        worker = lambda _progress, _cancel, _source: self.fail("Expired source started a worker")
+        with patch("videomind.jobs.VIDEO_SOURCE_TIMEOUT_SECONDS", .01):
+            identifier = jobs.start("transcription", worker, self.url, wait_for_source=True)
+            deadline = time.monotonic() + 1
+            while jobs.status(identifier)["state"] != "FAILED" and time.monotonic() < deadline:
+                time.sleep(.005)
+        error = jobs.status(identifier)["error"]
+        self.assertEqual(error["code"], "VIDEO_SOURCE_TIMEOUT")
+        self.assertTrue(error["retryable"])
+        with self.assertRaises(AppError) as late:
+            jobs.resolve(identifier, "WAITING_FOR_VIDEO_SOURCE", {})
+        self.assertEqual(late.exception.code, "TASK_NOT_FOUND")
+        replacement = jobs.start("other", lambda *_: None)
+        with self.assertRaises(AppError) as late:
+            jobs.resolve(identifier, "WAITING_FOR_VIDEO_SOURCE", {})
+        self.assertEqual(late.exception.code, "TASK_NOT_FOUND")
+        self.assertEqual(jobs.status()["task_id"], replacement)
 
 
 class CompletionOrderingTests(unittest.TestCase):
