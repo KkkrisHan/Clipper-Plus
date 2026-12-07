@@ -54,16 +54,15 @@ Clipper Plus 基于 [Obsidian Web Clipper](https://github.com/obsidianmd/obsidia
 
 - Windows 10 或 11，以及 Google Chrome。
 - 至少 3 GiB 可用磁盘空间，供 Setup 检查和安装。
-- Python 3.11–3.13，以及 Python Launcher（`py`）。
-- `PATH` 中可找到 FFmpeg 和 FFprobe。
+- Windows 自带的 PowerShell 5.1。
 
 ### 从 Release 安装
 
 1. 从[最新 Release](https://github.com/callmepingping/Clipper-Plus/releases/latest) 下载 **dist.zip**，解压到一个固定目录。
 2. 打开 `chrome://extensions`，启用**开发者模式**，点击**加载已解压的扩展程序**，选择解压后的 `dist` 文件夹。复制 Chrome 显示的 32 位扩展 ID。
-3. 从同一 Release 页面下载 **Source code (zip)**，解压到一个固定目录。运行该源码目录中的 `setup/run-setup.bat`，根据指引设置
+3. 从同一 Release 页面下载 **Source code (zip)**，解压到一个固定目录。运行该源码目录中的 `setup/start_engine.bat`，根据指引设置。脚本会自动准备缺失的 Python、FFmpeg、FFprobe 和 pywin32。
 
-如果移动扩展导致 Chrome 分配了新的扩展 ID，重新运行 Setup 并输入新 ID。修复时也可在解压后的源码目录运行 `py -3 setup/main.py --install --extension-id 当前扩展ID`。
+如果移动扩展导致 Chrome 分配了新的扩展 ID，重新运行 `setup/start_engine.bat --extension-id 当前扩展ID`。
 
 ## 工作原理
 

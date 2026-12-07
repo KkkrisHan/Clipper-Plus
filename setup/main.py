@@ -1,6 +1,5 @@
 """English-only setup orchestrator; runtime, environment and Windows tasks are separate subsystems."""
 import argparse
-import base64
 import hashlib
 import importlib.util
 import json
@@ -26,7 +25,7 @@ from videomind.ipc import call_engine
 from videomind.runtime import ensure_runtime, migrate_legacy_data, migration_lock, runtime_paths
 from videomind.whisper_models import DEFAULT_MODEL, MODELS, model_options, prepare_model
 from environment import (YTDLP_VERSION, ensure_python_environment, inspect_python_dependencies,
-                         inspect_system, ytdlp_version_key)
+                         inspect_system, ensure_model_disk_space, ytdlp_version_key)
 from obsidian_migration import discover_vaults, stage_settings_migration
 from windows_integration import (configure_logon_task, query_logon_task,
                                  register_native_host, stop_engine_process_tree, task_configuration, task_name)
@@ -214,21 +213,6 @@ def find_deno():
     return None
 
 
-def find_winget():
-    local = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
-    for candidate in (shutil.which("winget"), str(local / "Microsoft" / "WindowsApps" / "winget.exe")):
-        if not candidate or not Path(candidate).is_file():
-            continue
-        try:
-            result = subprocess.run([candidate, "--version"], capture_output=True, timeout=15, check=False,
-                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-            if result.returncode == 0:
-                return str(Path(candidate).resolve())
-        except (OSError, subprocess.TimeoutExpired):
-            pass
-    return None
-
-
 def _download_file(url, destination, limit):
     request = Request(url, headers={"User-Agent": "Clipper-Plus-Setup"})
     with urlopen(request, timeout=45) as response, Path(destination).open("wb") as output:
@@ -242,41 +226,6 @@ def _download_file(url, destination, limit):
             output.write(block)
         if size == 0:
             raise ValueError("The download was empty.")
-
-
-def _run_powershell(script, timeout=180):
-    encoded = base64.b64encode(script.encode("utf-16le")).decode("ascii")
-    try:
-        result = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
-                                capture_output=True, timeout=timeout, check=False)
-        return result.returncode == 0
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-
-
-def bootstrap_winget():
-    """Try Microsoft's per-user App Installer registration, then its signed bundle."""
-    existing = find_winget()
-    if existing:
-        return existing
-    print("WinGet is missing. Checking the Windows App Installer registration.")
-    _run_powershell("$ErrorActionPreference='Stop'; Add-AppxPackage -RegisterByFamilyName "
-                    "-MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe")
-    winget = find_winget()
-    if winget:
-        return winget
-    paths = ensure_runtime(runtime_paths())
-    print("Downloading the signed Microsoft App Installer package for WinGet.")
-    try:
-        with tempfile.TemporaryDirectory(prefix="winget-", dir=paths.temp) as directory:
-            bundle = Path(directory) / "Microsoft.DesktopAppInstaller.msixbundle"
-            _download_file("https://aka.ms/getwinget", bundle, 512 * 1024 * 1024)
-            quoted = "'" + str(bundle).replace("'", "''") + "'"
-            _run_powershell("$ErrorActionPreference='Stop'; Add-AppxPackage -Path " + quoted,
-                            timeout=600)
-    except (OSError, ValueError):
-        pass
-    return find_winget()
 
 
 def install_deno_direct():
@@ -325,21 +274,6 @@ def install_deno_direct():
 
 
 def install_deno():
-    winget = find_winget() or bootstrap_winget()
-    if winget:
-        print("Installing Deno with WinGet for the current Windows user.")
-        try:
-            result = subprocess.run([winget, "install", "--id", "DenoLand.Deno", "--exact", "--scope", "user",
-                                     "--source", "winget", "--silent", "--disable-interactivity",
-                                     "--accept-package-agreements", "--accept-source-agreements"],
-                                    timeout=600, check=False)
-            if result.returncode == 0:
-                runtime = find_deno()
-                if runtime:
-                    return runtime
-        except (OSError, subprocess.TimeoutExpired):
-            pass
-        print("WinGet could not install a verified Deno runtime; using the official Deno download.")
     return install_deno_direct()
 
 
@@ -581,6 +515,7 @@ def install(extension_id_override=None):
         return 0
 
     selected_model = select_whisper_model(config["whisper"]["model"])
+    ensure_model_disk_space(paths.project_root, selected_model)
     python = SETUP / ".build" / "venv" / "Scripts" / "python.exe"
     health = inspect_python_dependencies(python)
     current_ytdlp = health.get("versions", {}).get("yt-dlp")

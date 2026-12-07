@@ -2,7 +2,7 @@
 	"manifest_version": 3,
 	"default_locale": "en",
 	"name": "Clipper Plus",
-	"version": "0.1.0",
+	"version": "0.1.4",
 	"description": "An enhanced web clipper with video transcription. Save web pages and videos as Markdown, with local transcription for videos without subtitles.",
 	"permissions": [
 		"nativeMessaging",

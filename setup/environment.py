@@ -10,6 +10,9 @@ import venv
 from videomind.errors import AppError
 
 YTDLP_VERSION = "2026.11.23"
+BASE_INSTALL_SPACE = 3 * 1024**3
+MODEL_SPACE = {"tiny": 80, "base": 160, "small": 512, "medium": 1600, "large-v3": 3200}
+MIB = 1024**2
 
 
 def ytdlp_version_key(version):
@@ -36,8 +39,28 @@ def inspect_system(project_root):
         "Project folder writable": root.is_dir() and os.access(root, os.W_OK),
     }
     free_space = shutil.disk_usage(root).free if root.exists() else 0
-    checks["At least 3 GiB free"] = free_space >= 3 * 1024**3
+    checks["At least 3 GiB free"] = free_space >= BASE_INSTALL_SPACE
     return checks
+
+
+def ensure_model_disk_space(project_root, model):
+    model_mib = MODEL_SPACE.get(model, MODEL_SPACE["small"])
+    if model in MODEL_SPACE:
+        snapshots = Path(project_root) / "runtime" / "models" / "hub" / f"models--Systran--faster-whisper-{model}" / "snapshots"
+        required_files = ["config.json", "model.bin", "tokenizer.json"]
+        if model == "large-v3":
+            required_files.append("preprocessor_config.json")
+        try:
+            if any(snapshot.is_dir() and all((snapshot / name).is_file() for name in required_files)
+                   and any(file.is_file() for file in snapshot.glob("vocabulary.*")) for snapshot in snapshots.iterdir()):
+                model_mib = 0
+        except OSError:
+            pass
+    # shortcut: rounded-up budgets assume the default dependency footprint; refresh them if that footprint changes.
+    required = BASE_INSTALL_SPACE + max(0, model_mib - MODEL_SPACE["small"]) * MIB
+    if shutil.disk_usage(project_root).free < required:
+        raise AppError("INSUFFICIENT_DISK_SPACE",
+                       f"The selected Whisper model requires at least {required / 1024**3:.1f} GiB free in the project folder's drive.")
 
 
 def inspect_python_dependencies(python):
@@ -50,6 +73,8 @@ def inspect_python_dependencies(python):
             "data={'python':list(sys.version_info[:3]),'pip':importlib.util.find_spec('pip') is not None,"
             "'modules':{m:importlib.util.find_spec(m) is not None for m in mods},'versions':{}}; "
             "\nfor p in packages:\n try: data['versions'][p]=version(p)\n except PackageNotFoundError: data['versions'][p]=None\n"
+            "try:\n import ctranslate2\n data['ctranslate2_runtime']=True\n"
+            "except Exception:\n data['ctranslate2_runtime']=False\n"
             "print(json.dumps(data))")
     try:
         probe = subprocess.run([str(python), "-c", code], capture_output=True, text=True,
@@ -67,6 +92,8 @@ def inspect_python_dependencies(python):
     module_packages = {"faster_whisper": "faster-whisper", "yt_dlp": "yt-dlp", "yt_dlp_ejs": "yt-dlp-ejs",
                        "av": "av", "win32pipe": "pywin32", "PyInstaller": "pyinstaller"}
     missing = [package for module, package in module_packages.items() if not data["modules"].get(module)]
+    if not data.get("ctranslate2_runtime"):
+        missing.append("CTranslate2 native runtime import failed")
     python_version = tuple(data.get("python", (0, 0)))[:2]
     if not (3, 11) <= python_version < (3, 14):
         missing.append("Python 3.11-3.13 virtual environment")

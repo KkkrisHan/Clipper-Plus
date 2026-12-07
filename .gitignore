@@ -5,6 +5,7 @@ __pycache__/
 # 构建中间产物统一收在 setup/.build/ 下（venv + PyInstaller 的 work 与 dist），
 # 这样跑完安装向导仓库根目录也不会多出文件夹。
 setup/.build/
+setup/.tools/
 
 *.spec
 !setup/videomind-host.spec

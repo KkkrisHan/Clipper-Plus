@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "videomind-engine"
-version = "0.1.0"
+version = "0.1.4"
 description = "Clipper Plus per-user Windows background engine"
 requires-python = ">=3.11,<3.14"
 

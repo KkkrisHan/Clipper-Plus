@@ -54,20 +54,15 @@ From video to editable Markdown: transcribe video audio into timestamped Markdow
 
 - Windows 10 or 11 and Google Chrome.
 - At least 3 GiB of free disk space for Setup.
-- Python 3.11–3.13 and the Python Launcher (`py`).
-- FFmpeg and FFprobe available on `PATH`.
+- Windows PowerShell 5.1 (included with Windows).
 
 ### Install from a Release
 
 1. Download **dist.zip** from the [latest Release](https://github.com/callmepingping/Clipper-Plus/releases/latest) and extract it to a folder you will keep.
 2. Open `chrome://extensions`, turn on **Developer mode**, and choose **Load unpacked**. Select the extracted `dist` folder. Copy the 32-character extension ID shown by Chrome.
-3. download **Source code (zip)** from the same Release page and extract it to a folder you will keep. Run `setup/run-setup.bat` from that source folder, and follow the instructions to set up.
+3. download **Source code (zip)** from the same Release page and extract it to a folder you will keep. Run `setup/start_engine.bat` from that source folder, and follow the instructions to set up. It installs missing Python, FFmpeg, FFprobe and pywin32 prerequisites automatically.
    
-If moving the extension causes Chrome to assign a new extension ID, rerun Setup with the new ID. You can also repair the installation from the extracted source directory using:
-
-```powershell
-py -3 setup/main.py --install --extension-id YOUR_EXTENSION_ID
-```
+If moving the extension causes Chrome to assign a new extension ID, rerun `setup/start_engine.bat --extension-id YOUR_EXTENSION_ID`.
    
 ## How it works
 

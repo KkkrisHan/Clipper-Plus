@@ -107,7 +107,7 @@ function setError(error: unknown, updateStatus = true): void {
 	const target = element('error');
 	const native = error instanceof NativeError ? error : null;
 	const message = native ? ((text.errors as Record<string, string>)[native.code] || text.failed) : text.failed;
-	target.textContent = native ? `${message} (${native.code})` : message;
+	target.textContent = message;
 	target.hidden = false;
 	if (updateStatus) setStatus(text.failed);
 }

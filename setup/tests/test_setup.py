@@ -15,8 +15,9 @@ import zipfile
 
 from videomind.config import legacy_config_path
 from videomind.errors import AppError
-from environment import (YTDLP_VERSION, inspect_python_dependencies, install_requirements,
-                         ytdlp_version_key)
+from environment import (BASE_INSTALL_SPACE, MIB, MODEL_SPACE, YTDLP_VERSION,
+                         ensure_model_disk_space, inspect_python_dependencies,
+                         install_requirements, ytdlp_version_key)
 
 SETUP_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SETUP_DIR))
@@ -367,7 +368,8 @@ class EnvironmentTests(unittest.TestCase):
             modules = {"faster_whisper": True, "yt_dlp": True, "yt_dlp_ejs": True,
                        "av": True, "win32pipe": True, "PyInstaller": True}
             probe = subprocess.CompletedProcess([], 0, json.dumps({"python": [3, 13, 0], "pip": True,
-                                      "modules": modules, "versions": packages}), "")
+                                      "modules": modules, "versions": packages,
+                                      "ctranslate2_runtime": True}), "")
             pip_check = subprocess.CompletedProcess([], 0, "No broken requirements found.", "")
             with patch("environment.subprocess.run", side_effect=[probe, pip_check]):
                 result = inspect_python_dependencies(python)
@@ -384,11 +386,49 @@ class EnvironmentTests(unittest.TestCase):
             modules = {"faster_whisper": True, "yt_dlp": True, "yt_dlp_ejs": True,
                        "av": True, "win32pipe": True, "PyInstaller": True}
             probe = subprocess.CompletedProcess([], 0, json.dumps({"python": [3, 13, 0], "pip": True,
-                                      "modules": modules, "versions": packages}), "")
+                                      "modules": modules, "versions": packages,
+                                      "ctranslate2_runtime": True}), "")
             pip_check = subprocess.CompletedProcess([], 0, "No broken requirements found.", "")
             with patch("environment.subprocess.run", side_effect=[probe, pip_check]):
                 result = inspect_python_dependencies(python)
         self.assertIn(f"yt-dlp=={YTDLP_VERSION}", result["missing"])
+
+    def test_ctranslate2_native_import_failure_is_reported(self):
+        with tempfile.TemporaryDirectory() as root:
+            python = Path(root) / "python.exe"
+            python.touch()
+            packages = {"faster-whisper": "1.2.1", "yt-dlp": YTDLP_VERSION,
+                        "yt-dlp-ejs": "0.8.0", "av": "18.1.1", "pywin32": "311",
+                        "pyinstaller": "6.22.3"}
+            modules = {"faster_whisper": True, "yt_dlp": True, "yt_dlp_ejs": True,
+                       "av": True, "win32pipe": True, "PyInstaller": True}
+            probe = subprocess.CompletedProcess([], 0, json.dumps({"python": [3, 13, 0], "pip": True,
+                                      "modules": modules, "versions": packages,
+                                      "ctranslate2_runtime": False}), "")
+            pip_check = subprocess.CompletedProcess([], 0, "No broken requirements found.", "")
+            with patch("environment.subprocess.run", side_effect=[probe, pip_check]):
+                result = inspect_python_dependencies(python)
+        self.assertIn("CTranslate2 native runtime import failed", result["missing"])
+
+    def test_disk_reserve_grows_for_larger_whisper_models(self):
+        with patch("environment.shutil.disk_usage", return_value=types.SimpleNamespace(free=BASE_INSTALL_SPACE)):
+            ensure_model_disk_space("project", "small")
+            with self.assertRaisesRegex(AppError, "requires at least"):
+                ensure_model_disk_space("project", "medium")
+
+        large_required = BASE_INSTALL_SPACE + (MODEL_SPACE["large-v3"] - MODEL_SPACE["small"]) * MIB
+        with patch("environment.shutil.disk_usage", return_value=types.SimpleNamespace(free=large_required)):
+            ensure_model_disk_space("project", "large-v3")
+
+    def test_cached_large_model_does_not_reserve_its_download_space_again(self):
+        with tempfile.TemporaryDirectory() as root:
+            snapshot = (Path(root) / "runtime" / "models" / "hub" /
+                        "models--Systran--faster-whisper-large-v3" / "snapshots" / "cached")
+            snapshot.mkdir(parents=True)
+            for name in ("config.json", "model.bin", "tokenizer.json", "preprocessor_config.json", "vocabulary.txt"):
+                (snapshot / name).touch()
+            with patch("environment.shutil.disk_usage", return_value=types.SimpleNamespace(free=BASE_INSTALL_SPACE)):
+                ensure_model_disk_space(root, "large-v3")
 
     def test_higher_ytdlp_user_choices_preserve_or_install_recommended_version(self):
         python = Path("python.exe")
@@ -459,36 +499,12 @@ class EnvironmentTests(unittest.TestCase):
             self.assertIn(f"yt-dlp[default]=={YTDLP_VERSION}", (setup_dir / "requirements.txt").read_text())
 
 
-class DenoBootstrapTests(unittest.TestCase):
-    def test_missing_winget_uses_direct_deno_fallback(self):
+class DenoInstallTests(unittest.TestCase):
+    def test_install_uses_direct_verified_deno_download(self):
         runtime = ("C:/Clipper/runtime/tools/deno/deno.exe", "2.9.8")
-        with patch.object(setup, "find_winget", return_value=None), \
-                patch.object(setup, "bootstrap_winget", return_value=None), \
-                patch.object(setup, "install_deno_direct", return_value=runtime) as direct:
+        with patch.object(setup, "install_deno_direct", return_value=runtime) as direct:
             self.assertEqual(setup.install_deno(), runtime)
         direct.assert_called_once_with()
-
-    def test_existing_app_installer_registration_avoids_bundle_download(self):
-        with patch.object(setup, "find_winget", side_effect=[None, "C:/WindowsApps/winget.exe"]), \
-                patch.object(setup, "_run_powershell", return_value=True), \
-                patch.object(setup, "_download_file") as download:
-            self.assertEqual(setup.bootstrap_winget(), "C:/WindowsApps/winget.exe")
-        download.assert_not_called()
-
-    def test_missing_app_installer_downloads_microsoft_bundle(self):
-        with tempfile.TemporaryDirectory() as root:
-            paths = setup.runtime_paths(root)
-
-            def download(_url, destination, _limit):
-                Path(destination).write_bytes(b"signed bundle placeholder")
-
-            with patch.object(setup, "runtime_paths", return_value=paths), \
-                    patch.object(setup, "find_winget", side_effect=[None, None, "C:/WindowsApps/winget.exe"]), \
-                    patch.object(setup, "_run_powershell", return_value=True) as powershell, \
-                    patch.object(setup, "_download_file", side_effect=download) as fetch:
-                self.assertEqual(setup.bootstrap_winget(), "C:/WindowsApps/winget.exe")
-            self.assertEqual(fetch.call_args.args[0], "https://aka.ms/getwinget")
-            self.assertEqual(powershell.call_count, 2)
 
     def test_direct_install_verifies_checksum_before_publishing_executable(self):
         with tempfile.TemporaryDirectory() as root:

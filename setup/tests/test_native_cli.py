@@ -19,12 +19,15 @@ class NativeEntryTests(unittest.TestCase):
             host.mkdir(parents=True)
             executable = host / "videomind-host" / "videomind-host.exe"
             configuration = project / "runtime" / "auth.json"
+            ffmpeg_bin = project / "setup" / ".tools" / "ffmpeg-9.1" / "bin"
+            ffmpeg_bin.mkdir(parents=True)
             (host / "config-location.txt").write_text(str(configuration), encoding="utf-8")
             from unittest.mock import patch
-            with patch.dict(os.environ, {}, clear=True):
+            with patch.dict(os.environ, {"PATH": "existing-path"}, clear=True):
                 configure_frozen_installation(executable)
                 self.assertEqual(os.environ["CLIPPER_PLUS_PROJECT_ROOT"], str(project.resolve()))
                 self.assertEqual(os.environ["VIDEOMIND_CONFIG"], str(configuration))
+                self.assertEqual(os.environ["PATH"], str(ffmpeg_bin) + os.pathsep + "existing-path")
 
     def invoke(self, configuration, origin):
         with tempfile.TemporaryDirectory() as root:

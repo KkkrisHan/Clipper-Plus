@@ -2,7 +2,7 @@ import { request, type CachedResultEntry, type HistoryItem, type MarkdownEntry }
 import { renderMarkdown } from './render';
 import { getUrlParameters } from '../utils/routing';
 
-const PAGE_SIZE = 50;
+const PAGE_SIZE = 10;
 const element = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
 
 let generation = 0;
@@ -101,7 +101,10 @@ function addRecord(item: HistoryItem): HTMLElement {
 async function loadHistory(reset = false): Promise<void> {
 	if (reset) offset = 0;
 	const currentGeneration = ++generation;
+	element<HTMLButtonElement>('history-previous').disabled = true;
+	element<HTMLButtonElement>('history-next').disabled = true;
 	setStatus('Loading history…');
+
 	const list = element('history-list');
 	list.replaceChildren();
 	try {
@@ -110,13 +113,26 @@ async function loadHistory(reset = false): Promise<void> {
 		});
 		if (currentGeneration !== generation) return;
 		total = response.total;
+		if (offset > 0 && offset >= total) {
+			offset = Math.max(
+				0,
+				(Math.ceil(total / PAGE_SIZE) - 1) * PAGE_SIZE
+			);
+			await loadHistory();
+			return;
+		}
+
 		response.items.forEach(item => list.appendChild(addRecord(item)));
 		setStatus(total ? `${total} history record${total === 1 ? '' : 's'}` : 'No history records.');
-		element('history-page').textContent = total ? `${offset + 1}–${Math.min(offset + response.items.length, total)} of ${total}` : '';
+		const currentPage = Math.floor(offset / PAGE_SIZE) + 1;
+		const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+
+		element('history-page').textContent = `${currentPage} / ${totalPages}`;		
 		(element('history-previous') as HTMLButtonElement).disabled = offset <= 0;
 		(element('history-next') as HTMLButtonElement).disabled = offset + response.items.length >= total;
 	} catch (error) {
 		if (currentGeneration !== generation) return;
+   		element('history-page').textContent = '';
 		setStatus(error instanceof Error ? error.message : 'Could not load history.');
 	}
 }

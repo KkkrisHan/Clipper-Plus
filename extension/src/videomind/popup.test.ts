@@ -471,7 +471,7 @@ describe('Video integration in the upstream popup', () => {
 		current = { task_id: 'active', kind: 'transcription', source_url: activeUrl,
 			state: 'DIARIZING', stages: [completedStage('download'), runningStage('diarization', 90)], message: '', error: null, result: null };
 		await open();
-		await vi.waitFor(() => expect(document.getElementById('error')?.textContent).toContain('IPC_RESPONSE_TIMEOUT'), { timeout: 1500 });
+		await vi.waitFor(() => expect(document.getElementById('error')?.textContent).toBe('The local engine did not respond in time.'), { timeout: 1500 });
 		current.stages = [completedStage('download'), runningStage('diarization', 92)];
 		await vi.waitFor(() => expect(progressValue()).toBe('92'), { timeout: 1500 });
 		expect((document.getElementById('error') as HTMLElement).hidden).toBe(true);
@@ -486,7 +486,7 @@ describe('Video integration in the upstream popup', () => {
 		expect(editor().hidden).toBe(false);
 		expect((document.getElementById('clip-btn') as HTMLButtonElement).disabled).toBe(false);
 		expect(errorAlert().hidden).toBe(state !== 'FAILED');
-		if (state === 'FAILED') expect(errorAlert().textContent).toContain('DIARIZATION_FAILED');
+		if (state === 'FAILED') expect(errorAlert().textContent).toBe('Could not identify speakers. Check the diarization installation and try again.');
 		expect((document.getElementById('cancelled-status') as HTMLElement).hidden).toBe(state !== 'CANCELLED');
 		if (state === 'FAILED') {
 			expect(calls).toEqual(['GET_TASK_STATUS']);
@@ -505,12 +505,12 @@ describe('Video integration in the upstream popup', () => {
 		startError = botError;
 		await open();
 		expect(errorAlert().hidden).toBe(false);
-		expect(errorAlert().textContent).toContain(botError.code);
+		expect(errorAlert().textContent).toBe('The video platform requires human verification. The video is temporarily unavailable.');
 		close();
 
 		await open();
 		expect(errorAlert().hidden).toBe(false);
-		expect(errorAlert().textContent).toContain(botError.code);
+		expect(errorAlert().textContent).toBe('The video platform requires human verification. The video is temporarily unavailable.');
 		expect(document.getElementById('status')?.textContent).toBe('Task failed');
 		expect(document.getElementById('confirmation')?.hidden).toBe(true);
 		expect(startCalls).toBe(1);
@@ -529,7 +529,7 @@ describe('Video integration in the upstream popup', () => {
 		originalTranscript = '**0:01** · Original subtitles';
 		const extractions = originalExtractionCalls;
 		current = { ...current!, state: 'FAILED', error: botError };
-		await vi.waitFor(() => expect(errorAlert().textContent).toContain(botError.code), { timeout: 1500 });
+		await vi.waitFor(() => expect(errorAlert().textContent).toBe('The video platform requires human verification. The video is temporarily unavailable.'), { timeout: 1500 });
 		expect(errorAlert().hidden).toBe(false);
 		expect(document.getElementById('confirmation')?.hidden).toBe(true);
 		expect(document.getElementById('diarization-confirmation')?.hidden).toBe(true);
@@ -558,7 +558,7 @@ describe('Video integration in the upstream popup', () => {
 			failed_at_ms: performance.timeOrigin + performance.now() };
 		await open();
 		expect(errorAlert().hidden).toBe(false);
-		expect(errorAlert().textContent).toContain(botError.code);
+		expect(errorAlert().textContent).toBe('The video platform requires human verification. The video is temporarily unavailable.');
 		expect(startCalls).toBe(0);
 	});
 
@@ -571,7 +571,7 @@ describe('Video integration in the upstream popup', () => {
 		expect(calls).toEqual(['GET_TASK_STATUS']);
 		expect(document.getElementById('confirmation')?.hidden).toBe(true);
 		expect(errorAlert().hidden).toBe(false);
-		expect(errorAlert().textContent).toContain(botError.code);
+		expect(errorAlert().textContent).toBe('The video platform requires human verification. The video is temporarily unavailable.');
 		expect(startCalls).toBe(0);
 
 		cacheLookupFails = false;
@@ -587,7 +587,7 @@ describe('Video integration in the upstream popup', () => {
 			failed_at_ms: performance.timeOrigin + performance.now() };
 		await open();
 		expect(calls).toEqual(['GET_TASK_STATUS']);
-		expect(errorAlert().textContent).toContain(botError.code);
+		expect(errorAlert().textContent).toBe('The video platform requires human verification. The video is temporarily unavailable.');
 		expect(errorAlert().hidden).toBe(false);
 		processingOnStart = true;
 		click('process-video');
@@ -600,7 +600,7 @@ describe('Video integration in the upstream popup', () => {
 	it('clears the current failure before retry returns and can recover from an immediate start failure', async () => {
 		startError = botError;
 		await open();
-		expect(errorAlert().textContent).toContain(botError.code);
+		expect(errorAlert().textContent).toBe('The video platform requires human verification. The video is temporarily unavailable.');
 
 		let finishStart!: () => void;
 		beforeStartReply = () => new Promise<void>(resolve => { finishStart = resolve; });
@@ -611,7 +611,7 @@ describe('Video integration in the upstream popup', () => {
 		expect(errorAlert().textContent).toBe('');
 		expect(document.getElementById('status')?.textContent).toBe('Queued');
 		finishStart();
-		await vi.waitFor(() => expect(errorAlert().textContent).toBe('Enter a valid HTTP or HTTPS video URL. (INVALID_URL)'));
+		await vi.waitFor(() => expect(errorAlert().textContent).toBe('Enter a valid HTTP or HTTPS video URL.'));
 		expect(errorAlert().hidden).toBe(false);
 		expect(document.getElementById('confirmation')?.hidden).toBe(true);
 
@@ -755,8 +755,19 @@ describe('Video integration in the upstream popup', () => {
 		backendUiLanguage = language;
 		startError = { code, message: 'Raw backend message with sensitive data', retryable: false };
 		await open();
-		await vi.waitFor(() => expect(errorAlert().textContent).toBe(`${message} (${code})`));
+		await vi.waitFor(() => expect(errorAlert().textContent).toBe(message));
 		expect(errorAlert().hidden).toBe(false);
+		expect(errorAlert().textContent).not.toContain(code);
+		expect(errorAlert().textContent).not.toContain(',');
+	});
+
+	it('falls back to the English message when the selected language has no translation', async () => {
+		backendUiLanguage = 'ja';
+		startError = { code: 'INVALID_URL', message: 'Raw backend message', retryable: false };
+		await open();
+		expect(errorAlert().textContent).toBe('有効な HTTP または HTTPS の動画 URL を入力してください。');
+		expect(errorAlert().textContent).not.toContain('INVALID_URL');
+		expect(errorAlert().textContent).not.toContain(',');
 	});
 
 	it('does not mistake caption track metadata for extracted subtitle text', async () => {
@@ -1011,7 +1022,7 @@ describe('Video integration in the upstream popup', () => {
 		await open();
 		const content = editor().value;
 		click('no');
-		await vi.waitFor(() => expect(document.getElementById('error')?.textContent).toContain('INVALID_REQUEST'));
+		await vi.waitFor(() => expect(document.getElementById('error')?.textContent).toBe('Task failed'));
 		expect(calls).toContain('START_SUBTITLE_PROCESSING');
 		expect(calls).not.toContain('START_TRANSCRIPTION');
 		expect(editor().value).toBe(content);
@@ -1076,7 +1087,7 @@ describe('Video integration in the upstream popup', () => {
 		expect(editor().readOnly).toBe(true);
 		expect(calls).toContain('START_SUBTITLE_PROCESSING');
 		finishStart();
-		await vi.waitFor(() => expect(document.getElementById('error')?.textContent).toContain('INVALID_URL'));
+		await vi.waitFor(() => expect(document.getElementById('error')?.textContent).toBe('Enter a valid HTTP or HTTPS video URL.'));
 		expect(propertyFormIsHidden()).toBe(false);
 		expect(editor().readOnly).toBe(false);
 	});
@@ -1232,7 +1243,7 @@ describe('Video integration in the upstream popup', () => {
 				stages: [], message: '', error: botError, result: null };
 		};
 		await open();
-		expect(errorAlert().textContent).toContain(botError.code);
+		expect(errorAlert().textContent).toBe('The video platform requires human verification. The video is temporarily unavailable.');
 		expect(document.getElementById('process-video')?.hidden).toBe(false);
 		expect(document.getElementById('reprocess')?.hidden).toBe(true);
 		expect(startCalls).toBe(0);
@@ -1304,7 +1315,7 @@ describe('Video integration in the upstream popup', () => {
 			installPropertyFormFixture();
 			startError = { code: 'INVALID_URL', message: 'Invalid URL', retryable: false };
 			await open();
-			await vi.waitFor(() => expect(errorAlert().textContent).toContain('INVALID_URL'));
+			await vi.waitFor(() => expect(errorAlert().textContent).toBe('Enter a valid HTTP or HTTPS video URL.'));
 			expect(prompt().hidden).toBe(false);
 			expect(document.getElementById('confirmation-title')?.textContent).toBe('Run transcription again?');
 			expect(document.getElementById('note-content-container')?.classList.contains('subtitle-decision')).toBe(false);

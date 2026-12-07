@@ -68,7 +68,11 @@ def bridge(input_stream, output_stream, handler=call_engine):
 def configure_frozen_installation(executable):
     executable = Path(executable).resolve()
     host_dir = executable.parents[1]
-    os.environ["CLIPPER_PLUS_PROJECT_ROOT"] = str(host_dir.parents[1])
+    project = host_dir.parents[1]
+    os.environ["CLIPPER_PLUS_PROJECT_ROOT"] = str(project)
+    ffmpeg_bin = project / "setup" / ".tools" / "ffmpeg-9.1" / "bin"
+    if ffmpeg_bin.is_dir():
+        os.environ["PATH"] = str(ffmpeg_bin) + os.pathsep + os.environ.get("PATH", "")
     location = host_dir / "config-location.txt"
     if location.is_file():
         os.environ["VIDEOMIND_CONFIG"] = location.read_text(encoding="utf-8").strip()

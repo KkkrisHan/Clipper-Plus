@@ -1,6 +1,6 @@
 {
 	"name": "clipper-plus-extension",
-	"version": "0.1.0",
+	"version": "0.1.4",
 	"description": "Clipper Plus: an enhanced web clipper with video transcription, based on Obsidian Web Clipper.",
 	"bin": {
 		"obsidian-clipper": "./dist/cli.cjs"
