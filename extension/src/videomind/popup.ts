@@ -107,7 +107,9 @@ function setStatus(value: string): void {
 function setError(error: unknown, updateStatus = true): void {
 	const target = element('error');
 	const native = error instanceof NativeError ? error : null;
-	const message = native ? ((text.errors as Record<string, string>)[native.code] || text.failed) : text.failed;
+	const localized = native && Object.prototype.hasOwnProperty.call(text.errors, native.code)
+		? (text.errors as Record<string, string>)[native.code].trim() : '';
+	const message = localized || native?.message.trim() || text.failed;
 	target.textContent = message;
 	target.hidden = false;
 	if (updateStatus) setStatus(text.failed);

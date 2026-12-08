@@ -10,6 +10,7 @@ let viewerGeneration = 0;
 let offset = 0;
 let total = 0;
 let query = '';
+let requestedQuery = '';
 let searchTimer: ReturnType<typeof setTimeout> | undefined;
 let initialized = false;
 
@@ -98,41 +99,45 @@ function addRecord(item: HistoryItem): HTMLElement {
 	return row;
 }
 
-async function loadHistory(reset = false): Promise<void> {
-	if (reset) offset = 0;
+function updatePagination(): void {
+	element<HTMLButtonElement>('history-previous').disabled = offset <= 0;
+	element<HTMLButtonElement>('history-next').disabled = offset + element('history-list').children.length >= total;
+}
+
+async function loadHistory(nextQuery = requestedQuery, nextOffset = nextQuery === query ? offset : 0): Promise<void> {
+	if (searchTimer) clearTimeout(searchTimer);
 	const currentGeneration = ++generation;
 	element<HTMLButtonElement>('history-previous').disabled = true;
 	element<HTMLButtonElement>('history-next').disabled = true;
 	setStatus('Loading history…');
 
 	const list = element('history-list');
-	list.replaceChildren();
 	try {
 		const response = await request<{ items: HistoryItem[]; total: number; limit: number; offset: number }>('GET_HISTORY', {
-			query, limit: PAGE_SIZE, offset,
+			query: nextQuery, limit: PAGE_SIZE, offset: nextOffset,
 		});
 		if (currentGeneration !== generation) return;
-		total = response.total;
-		if (offset > 0 && offset >= total) {
-			offset = Math.max(
+		if (nextOffset > 0 && nextOffset >= response.total) {
+			await loadHistory(nextQuery, Math.max(
 				0,
-				(Math.ceil(total / PAGE_SIZE) - 1) * PAGE_SIZE
-			);
-			await loadHistory();
+				(Math.ceil(response.total / PAGE_SIZE) - 1) * PAGE_SIZE
+			));
 			return;
 		}
 
-		response.items.forEach(item => list.appendChild(addRecord(item)));
+		query = nextQuery;
+		offset = nextOffset;
+		total = response.total;
+		list.replaceChildren(...response.items.map(addRecord));
 		setStatus(total ? `${total} history record${total === 1 ? '' : 's'}` : 'No history records.');
 		const currentPage = Math.floor(offset / PAGE_SIZE) + 1;
 		const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
 		element('history-page').textContent = `${currentPage} / ${totalPages}`;		
-		(element('history-previous') as HTMLButtonElement).disabled = offset <= 0;
-		(element('history-next') as HTMLButtonElement).disabled = offset + response.items.length >= total;
+		updatePagination();
 	} catch (error) {
 		if (currentGeneration !== generation) return;
-   		element('history-page').textContent = '';
+		updatePagination();
 		setStatus(error instanceof Error ? error.message : 'Could not load history.');
 	}
 }
@@ -181,8 +186,7 @@ async function clearHistory(): Promise<void> {
 	const deleteCache = window.confirm('Delete all cached Markdown too? Choose Cancel to keep cached Markdown.');
 	try {
 		await request('CLEAR_HISTORY', { delete_cache: deleteCache });
-		offset = 0;
-		await loadHistory();
+		await loadHistory(requestedQuery, 0);
 	} catch (error) {
 		setStatus(error instanceof Error ? error.message : 'Could not clear history.');
 	}
@@ -197,22 +201,30 @@ export function initializeVideoHistory(): void {
 	if (initialized || !document.getElementById('history-section')) return;
 	initialized = true;
 	element<HTMLInputElement>('history-search').addEventListener('input', event => {
-		query = (event.currentTarget as HTMLInputElement).value.trim();
+		const nextQuery = (event.currentTarget as HTMLInputElement).value.trim();
 		if (searchTimer) clearTimeout(searchTimer);
-		searchTimer = setTimeout(() => { void loadHistory(true); }, 300);
+		++generation;
+		if ([...nextQuery].length > 256) {
+			requestedQuery = query;
+			updatePagination();
+			setStatus('History search text must be 256 characters or fewer.');
+			return;
+		}
+		requestedQuery = nextQuery;
+		element<HTMLButtonElement>('history-previous').disabled = true;
+		element<HTMLButtonElement>('history-next').disabled = true;
+		searchTimer = setTimeout(() => { void loadHistory(nextQuery, 0); }, 300);
 	});
 	element('history-refresh').addEventListener('click', () => { void loadHistory(); });
 	element('history-clear').addEventListener('click', () => { void clearHistory(); });
 	element('history-previous').addEventListener('click', () => {
-		offset = Math.max(0, offset - PAGE_SIZE);
-		void loadHistory();
+		void loadHistory(query, Math.max(0, offset - PAGE_SIZE));
 	});
 	element('history-next').addEventListener('click', () => {
-		offset += PAGE_SIZE;
-		void loadHistory();
+		void loadHistory(query, offset + PAGE_SIZE);
 	});
 	element('history-viewer-open-video').addEventListener('click', openVideoFromViewer);
-	void loadHistory(true);
+	void loadHistory();
 	const { historyUrl } = getUrlParameters();
 	if (historyUrl) void loadViewer(historyUrl, ++viewerGeneration);
 }

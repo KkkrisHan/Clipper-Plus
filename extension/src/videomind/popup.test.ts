@@ -1034,13 +1034,19 @@ describe('Video integration in the upstream popup', () => {
 		expect(payload?.original_subtitles).toEqual([{ start: 1, text: 'Original caption.' }]);
 	});
 
+	it.each(['The result exceeds the local cache limit.', '   '])('uses the safe unmapped Engine message or generic fallback (%s)', async message => {
+		startError = { code: 'MARKDOWN_STORE_FULL', message, retryable: true };
+		await open();
+		await vi.waitFor(() => expect(errorAlert().textContent).toBe(message.trim() || 'Task failed'));
+	});
+
 	it('keeps the original editor when a legacy hub rejects subtitle processing', async () => {
 		originalTranscript = '**0:01** · Original caption.';
 		startError = { code: 'INVALID_REQUEST', message: 'Unknown command or invalid payload.', retryable: false };
 		await open();
 		const content = editor().value;
 		click('no');
-		await vi.waitFor(() => expect(document.getElementById('error')?.textContent).toBe('Task failed'));
+		await vi.waitFor(() => expect(document.getElementById('error')?.textContent).toBe('Unknown command or invalid payload.'));
 		expect(calls).toContain('START_SUBTITLE_PROCESSING');
 		expect(calls).not.toContain('START_TRANSCRIPTION');
 		expect(editor().value).toBe(content);
