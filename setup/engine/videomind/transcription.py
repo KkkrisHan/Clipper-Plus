@@ -15,8 +15,7 @@ def _whisper_worker(audio, config, connection):
         _log_exception("whisper_model_load", exc)
         raise _safe_error(exc, "model") from None
     try:
-        # Word times let the local formatter give each sentence its real first-word
-        # timestamp, including when Whisper returns multiple sentences in one segment.
+        # Word times preserve each sentence's first-word timestamp when Whisper groups multiple sentences.
         segments, info = pipeline.transcribe(audio, language=None, task="transcribe", multilingual=True,
                                              batch_size=8, beam_size=5, vad_filter=True, word_timestamps=True)
         output = []

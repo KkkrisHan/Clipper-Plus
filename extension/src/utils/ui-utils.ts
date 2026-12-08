@@ -17,7 +17,6 @@ export function initializeToggles(container?: HTMLElement | string): void {
 	const checkboxContainers = searchRoot.querySelectorAll('.checkbox-container');
 	
 	checkboxContainers.forEach(container => {
-		// Skip if already initialized
 		if (container.hasAttribute('data-toggle-initialized')) {
 			return;
 		}
@@ -25,14 +24,11 @@ export function initializeToggles(container?: HTMLElement | string): void {
 		const checkbox = container.querySelector('input[type="checkbox"]') as HTMLInputElement;
 		
 		if (checkbox) {
-			// Update toggle state based on checkbox
 			updateToggleState(container as HTMLElement, checkbox);
 
-			// Listen for direct checkbox changes
 			checkbox.addEventListener('change', () => {
 				updateToggleState(container as HTMLElement, checkbox);
 				
-				// Dispatch a custom event for settings changes
 				const event = new CustomEvent('settings-changed', {
 					bubbles: true,
 					detail: { 
@@ -43,20 +39,17 @@ export function initializeToggles(container?: HTMLElement | string): void {
 				checkbox.dispatchEvent(event);
 			});
 			
-			// Handle container clicks
 			container.addEventListener('click', (event) => {
 				// Prevent default only if clicking the container itself
 				if (event.target === container || !checkbox.contains(event.target as Node)) {
 					event.preventDefault();
 					checkbox.checked = !checkbox.checked;
 					
-					// Manually trigger the change event
 					const changeEvent = new Event('change', { bubbles: true });
 					checkbox.dispatchEvent(changeEvent);
 				}
 			});
 
-			// Mark as initialized
 			container.setAttribute('data-toggle-initialized', 'true');
 		}
 	});
@@ -84,20 +77,16 @@ export function initializeSettingToggle(
 	const toggle = document.getElementById(toggleId) as HTMLInputElement;
 	if (!toggle) return;
 
-	// Set initial state
 	toggle.checked = initialValue;
 	
-	// Initialize the toggle state
 	const container = toggle.closest('.checkbox-container');
 	if (container) {
 		updateToggleState(container as HTMLElement, toggle);
 	}
 
-	// Add change listener
 	toggle.addEventListener('change', () => {
 		onChangeCallback(toggle.checked);
 		
-		// Update toggle state
 		const container = toggle.closest('.checkbox-container');
 		if (container) {
 			updateToggleState(container as HTMLElement, toggle);
@@ -113,10 +102,8 @@ export function initializeSettingDropdown<T extends string>(
     const dropdown = document.getElementById(elementId) as HTMLSelectElement;
     if (!dropdown) return;
 
-    // Set initial value
     dropdown.value = initialValue;
 
-    // Add change listener
     dropdown.addEventListener('change', () => {
         onChange(dropdown.value as T);
     });

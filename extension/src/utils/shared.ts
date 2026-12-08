@@ -7,9 +7,6 @@ import { sanitizeFileName, getDomain, escapeDoubleQuotes } from './string-utils'
 import { Property } from '../types/types';
 import dayjs from 'dayjs';
 
-// ---------------------------------------------------------------------------
-// Variable building
-// ---------------------------------------------------------------------------
 
 export interface BuildVariablesParams {
 	title: string;
@@ -65,14 +62,12 @@ export function buildVariables(params: BuildVariablesParams): Record<string, str
 		'{{words}}': (params.wordCount ?? 0).toString(),
 	};
 
-	// Add extracted content (e.g. defuddle variables like transcript)
 	if (params.extractedContent) {
 		for (const [key, value] of Object.entries(params.extractedContent)) {
 			variables[`{{${key}}}`] = value;
 		}
 	}
 
-	// Add meta tags
 	if (params.metaTags) {
 		for (const meta of params.metaTags) {
 			if (meta.name && meta.content) {
@@ -84,7 +79,6 @@ export function buildVariables(params: BuildVariablesParams): Record<string, str
 		}
 	}
 
-	// Add schema.org data
 	if (params.schemaOrgData) {
 		addSchemaOrgDataToVariables(params.schemaOrgData, variables);
 	}
@@ -92,9 +86,6 @@ export function buildVariables(params: BuildVariablesParams): Record<string, str
 	return variables;
 }
 
-// ---------------------------------------------------------------------------
-// Schema.org data processing
-// ---------------------------------------------------------------------------
 
 export function addSchemaOrgDataToVariables(schemaData: any, variables: Record<string, string>, prefix: string = ''): void {
 	if (Array.isArray(schemaData)) {
@@ -134,9 +125,6 @@ export function addSchemaOrgDataToVariables(schemaData: any, variables: Record<s
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Frontmatter generation
-// ---------------------------------------------------------------------------
 
 function quoteYamlString(value: string): string {
 	// Also escape characters YAML may reject or treat as line breaks.
@@ -222,9 +210,6 @@ export function generateFrontmatter(
 	return frontmatter;
 }
 
-// ---------------------------------------------------------------------------
-// Property type formatting
-// ---------------------------------------------------------------------------
 
 /**
  * Apply type-aware formatting to a compiled property value.
@@ -257,9 +242,6 @@ export function formatPropertyValue(value: string, type: string, templateValue: 
 	}
 }
 
-// ---------------------------------------------------------------------------
-// CSS selector content extraction
-// ---------------------------------------------------------------------------
 
 /**
  * Extract content from a document using a CSS selector.

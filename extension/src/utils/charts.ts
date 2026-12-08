@@ -38,7 +38,6 @@ interface ChartPoint {
 }
 
 export async function createUsageChart(container: HTMLElement, data: WeeklyUsage[], metric: UsageMetric = 'saved'): Promise<void> {
-	// Calculate total clips for the period
 	const totalClips = data[0].totalCount !== undefined ? data[0].totalCount :
 		data.reduce((sum, d) => sum + d.count, 0);
 	const totalRead = data[0].totalReaderCount !== undefined ? data[0].totalReaderCount :
@@ -62,7 +61,6 @@ export async function createUsageChart(container: HTMLElement, data: WeeklyUsage
 		description.textContent = `${total} ${message}`;
 	}
 
-	// Clear existing chart content
 	container.textContent = '';
 	container.classList.add('usage-chart');
 
@@ -71,11 +69,9 @@ export async function createUsageChart(container: HTMLElement, data: WeeklyUsage
 	const chartHeight = 80;
 	const barGap = 4;
 
-	// Create chart container
 	const lineContainer = document.createElement('div');
 	lineContainer.className = 'chart-line';
 
-	// Create SVG for line chart
 	const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
 	svg.setAttribute('width', '100%');
 	svg.setAttribute('height', '100%');
@@ -85,7 +81,6 @@ export async function createUsageChart(container: HTMLElement, data: WeeklyUsage
 	svg.style.marginLeft = `${barGap/2}px`;
 	svg.style.marginRight = `${barGap/2}px`;
 
-	// Create vertical line for cursor tracking
 	const verticalLine = document.createElementNS('http://www.w3.org/2000/svg', 'line');
 	verticalLine.classList.add('chart-vertical-line');
 	verticalLine.setAttribute('y1', '0');
@@ -93,11 +88,9 @@ export async function createUsageChart(container: HTMLElement, data: WeeklyUsage
 	verticalLine.style.display = 'none';
 	svg.appendChild(verticalLine);
 
-	// Create path for the chart line
 	const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
 	path.classList.add('chart-line-path');
 
-	// Generate smooth curve path
 	const points: ChartPoint[] = data.map((d, i) => ({
 		x: (i / (data.length - 1)) * viewBoxWidth,
 		y: chartHeight - ((getCount(d) / maxCount) * chartHeight || 0),
@@ -124,7 +117,6 @@ export async function createUsageChart(container: HTMLElement, data: WeeklyUsage
 	svg.appendChild(path);
 	lineContainer.appendChild(svg);
 
-	// Date labels
 	const labelsContainer = document.createElement('div');
 	labelsContainer.className = 'chart-labels';
 
@@ -140,7 +132,6 @@ export async function createUsageChart(container: HTMLElement, data: WeeklyUsage
 
 	lineContainer.appendChild(labelsContainer);
 
-	// Tooltip
 	const tooltip = document.createElement('div');
 	tooltip.className = 'chart-tooltip';
 	tooltip.style.display = 'none';
@@ -150,13 +141,11 @@ export async function createUsageChart(container: HTMLElement, data: WeeklyUsage
 	const overlay = document.createElement('div');
 	overlay.className = 'chart-overlay';
 
-	// Handle mouse movement
 	overlay.addEventListener('mousemove', (e) => {
 		const rect = overlay.getBoundingClientRect();
 		const x = e.clientX - rect.left;
 		const relativeX = (x / rect.width) * viewBoxWidth;
 
-		// Find closest point
 		const closestPoint = points.reduce((prev, curr) => {
 			const prevDist = Math.abs(prev.x - relativeX);
 			const currDist = Math.abs(curr.x - relativeX);
@@ -186,7 +175,6 @@ export async function createUsageChart(container: HTMLElement, data: WeeklyUsage
 		tooltip.style.left = `${x}px`;
 		tooltip.style.top = `${e.clientY - rect.top - 30}px`;
 
-		// Update vertical line position
 		verticalLine.setAttribute('x1', relativeX.toString());
 		verticalLine.setAttribute('x2', relativeX.toString());
 		verticalLine.style.display = 'block';
@@ -205,7 +193,6 @@ export function aggregateUsageData(history: HistoryEntry[], options: ChartOption
 	const periodsData = new Map<string, { saves: number; reader: number }>();
 	const today = dayjs();
 
-	// Sort history by datetime in ascending order
 	const sortedHistory = [...history].sort((a, b) =>
 		dayjs(a.datetime).valueOf() - dayjs(b.datetime).valueOf()
 	);
@@ -230,13 +217,11 @@ export function aggregateUsageData(history: HistoryEntry[], options: ChartOption
 		displayStartDate = earliest.startOf(options.aggregation);
 		displayPeriods = today.diff(displayStartDate, options.aggregation) + 1;
 	} else {
-		// Only 30d option remains
 		displayStartDate = today.subtract(29, 'day').startOf('day');
 		displayPeriods = options.aggregation === 'day' ? 30 :
 			options.aggregation === 'week' ? 5 : 2;
 	}
 
-	// Initialize display periods with 0 counts
 	for (let i = 0; i < displayPeriods; i++) {
 		let periodStart = displayStartDate.add(i, options.aggregation);
 		if (options.aggregation !== 'day') {
@@ -246,7 +231,6 @@ export function aggregateUsageData(history: HistoryEntry[], options: ChartOption
 		periodsData.set(formattedDate, { saves: 0, reader: 0 });
 	}
 
-	// Count all entries
 	sortedHistory.forEach(entry => {
 		const entryDate = dayjs(entry.datetime);
 		if (options.timeRange !== 'all' &&

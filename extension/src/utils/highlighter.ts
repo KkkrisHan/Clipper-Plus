@@ -33,14 +33,12 @@ function createSVG(config: {
 	if (config.viewBox) svg.setAttribute('viewBox', config.viewBox);
 	if (config.className) svg.setAttribute('class', config.className);
 	
-	// Default attributes for all SVGs
 	svg.setAttribute('fill', 'none');
 	svg.setAttribute('stroke', 'currentColor');
 	svg.setAttribute('stroke-width', '2');
 	svg.setAttribute('stroke-linecap', 'round');
 	svg.setAttribute('stroke-linejoin', 'round');
 	
-	// Add paths
 	if (config.paths) {
 		config.paths.forEach(pathData => {
 			const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
@@ -49,7 +47,6 @@ function createSVG(config: {
 		});
 	}
 	
-	// Add lines
 	if (config.lines) {
 		config.lines.forEach(lineData => {
 			const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
@@ -358,10 +355,8 @@ async function handleClipButtonClick(e: Event) {
 }
 
 export function createHighlighterMenu() {
-	// Check if the menu already exists
 	let menu = document.querySelector('.obsidian-highlighter-menu');
 	
-	// If the menu doesn't exist, create it
 	if (!menu) {
 		menu = document.createElement('div');
 		menu.className = 'obsidian-highlighter-menu';
@@ -373,7 +368,6 @@ export function createHighlighterMenu() {
 
 	menu.textContent = '';
 	
-	// Add clip button or no highlights message
 	if (highlightCount > 0) {
 		const clipButton = document.createElement('button');
 		clipButton.id = 'obsidian-clip-button';
@@ -381,12 +375,10 @@ export function createHighlighterMenu() {
 		clipButton.textContent = 'Clip highlights';
 		menu.appendChild(clipButton);
 		
-		// Add clear highlights button
 		const clearButton = document.createElement('button');
 		clearButton.id = 'obsidian-clear-highlights';
 		clearButton.textContent = highlightText + ' ';
 		
-		// Add trash icon
 		const trashSvg = createSVG({
 			width: '16',
 			height: '16',
@@ -411,7 +403,6 @@ export function createHighlighterMenu() {
 		menu.appendChild(noHighlights);
 	}
 	
-	// Add undo button
 	const undoButton = document.createElement('button');
 	undoButton.id = 'obsidian-undo-highlights';
 	const undoSvg = createSVG({
@@ -427,7 +418,6 @@ export function createHighlighterMenu() {
 	undoButton.appendChild(undoSvg);
 	menu.appendChild(undoButton);
 	
-	// Add redo button
 	const redoButton = document.createElement('button');
 	redoButton.id = 'obsidian-redo-highlights';
 	const redoSvg = createSVG({
@@ -443,7 +433,6 @@ export function createHighlighterMenu() {
 	redoButton.appendChild(redoSvg);
 	menu.appendChild(redoButton);
 	
-	// Add exit button
 	const exitButton = document.createElement('button');
 	exitButton.id = 'obsidian-exit-highlighter';
 	const exitSvg = createSVG({
@@ -459,9 +448,7 @@ export function createHighlighterMenu() {
 	exitButton.appendChild(exitSvg);
 	menu.appendChild(exitButton);
 
-	// Add event listeners to the buttons we just created
 	if (highlightCount > 0) {
-		// Use the clearButton and clipButton we already created
 		const clearButtonEl = menu.querySelector('#obsidian-clear-highlights') as HTMLButtonElement;
 		const clipButtonEl = menu.querySelector('#obsidian-clip-button') as HTMLButtonElement;
 
@@ -482,7 +469,6 @@ export function createHighlighterMenu() {
 		}
 	}
 
-	// Use the buttons we already created
 	const exitButtonEl = menu.querySelector('#obsidian-exit-highlighter') as HTMLButtonElement;
 	const undoButtonEl = menu.querySelector('#obsidian-undo-highlights') as HTMLButtonElement;
 	const redoButtonEl = menu.querySelector('#obsidian-redo-highlights') as HTMLButtonElement;
@@ -560,7 +546,6 @@ export function highlightElement(element: Element, notes?: string[]) {
 	markHighlightJustCreated();
 }
 
-// Handle text selection for highlighting
 export function handleTextSelection(selection: Selection, notes?: string[]) {
 	if (selection.isCollapsed) return;
 	const range = selection.getRangeAt(0);
@@ -793,23 +778,19 @@ function rangeFullyContainsElement(range: Range, element: Element): boolean {
 	}
 }
 
-// Sanitize HTML content while preserving formatting
 function sanitizeAndPreserveFormatting(html: string): string {
 	// Use DOMParser for safer HTML parsing
 	const parser = new DOMParser();
 	const doc = parser.parseFromString(html, 'text/html');
 
-	// Remove any script tags
 	doc.querySelectorAll('script').forEach(el => el.remove());
 
 	// Strip inline style attributes — highlights should store semantic HTML, not presentation
 	doc.querySelectorAll('[style]').forEach(el => el.removeAttribute('style'));
 
-	// Get the body content and serialize it back
 	const serializer = new XMLSerializer();
 	let result = '';
 
-	// Serialize all child nodes of the body
 	Array.from(doc.body.childNodes).forEach(node => {
 		if (node.nodeType === Node.ELEMENT_NODE) {
 			result += serializer.serializeToString(node);
@@ -818,7 +799,6 @@ function sanitizeAndPreserveFormatting(html: string): string {
 		}
 	});
 
-	// Close any unclosed tags
 	return balanceTags(result);
 }
 
@@ -830,19 +810,15 @@ function balanceTags(html: string): string {
 
 	while ((match = regex.exec(html)) !== null) {
 		if (match[0].startsWith('</')) {
-			// Closing tag
 			const lastOpenTag = openingTags.pop();
 			if (lastOpenTag !== match[1].toLowerCase()) {
-				// Mismatched tag, add it back
 				if (lastOpenTag) openingTags.push(lastOpenTag);
 			}
 		} else {
-			// Opening tag
 			openingTags.push(match[1].toLowerCase());
 		}
 	}
 
-	// Close any remaining open tags
 	let balancedHtml = html;
 	while (openingTags.length > 0) {
 		const tag = openingTags.pop();
@@ -852,7 +828,6 @@ function balanceTags(html: string): string {
 	return balancedHtml;
 }
 
-// Calculate the text offset within a container element
 function getTextOffset(container: Element, targetNode: Node, targetOffset: number): number {
 	// TreeWalker.currentNode initially points at the root element (the filter
 	// only affects traversal, not the starting position). Advance past it so
@@ -937,7 +912,6 @@ function doHighlightsOverlap(highlight1: AnyHighlightData, highlight2: AnyHighli
 
 	if (!element1 || !element2) return false;
 
-	// Check if one element contains the other
 	return element1.contains(element2) || element2.contains(element1);
 }
 
@@ -1232,7 +1206,6 @@ export async function loadHighlights() {
 	// Check normalized key first, then fall back to raw URL for old entries
 	let storedData = allHighlights[url];
 	if (!storedData && rawUrl !== url && allHighlights[rawUrl]) {
-		// Migrate old entry to normalized key
 		storedData = allHighlights[rawUrl];
 		storedData.url = url;
 		allHighlights[url] = storedData;
@@ -1356,7 +1329,6 @@ function addToHistory(type: 'add' | 'remove', oldHighlights: AnyHighlightData[],
 	if (highlightHistory.length > MAX_HISTORY_LENGTH) {
 		highlightHistory.shift();
 	}
-	// Clear redo history when a new action is performed
 	redoHistory = [];
 	updateUndoRedoButtons();
 }

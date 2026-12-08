@@ -27,26 +27,21 @@ export interface ResolverContext {
 export function resolveVariable(name: string, variables: { [key: string]: any }): any {
 	const trimmed = name.trim();
 
-	// String literal (single or double quotes)
 	if ((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
 		(trimmed.startsWith("'") && trimmed.endsWith("'"))) {
 		return trimmed.slice(1, -1).replace(/\\(.)/g, '$1');
 	}
 
-	// Number literal
 	if (/^-?\d+(\.\d+)?$/.test(trimmed)) {
 		return parseFloat(trimmed);
 	}
 
-	// Boolean literals
 	if (trimmed === 'true') return true;
 	if (trimmed === 'false') return false;
 
-	// Null/undefined literals
 	if (trimmed === 'null') return null;
 	if (trimmed === 'undefined') return undefined;
 
-	// Schema variable: schema:key
 	if (trimmed.startsWith('schema:')) {
 		return resolveSchemaVariable(trimmed, variables);
 	}
@@ -63,7 +58,6 @@ export function resolveVariable(name: string, variables: { [key: string]: any })
 		}
 	}
 
-	// Nested path - try resolving from variables object
 	return getNestedValue(variables, trimmed);
 }
 
@@ -74,12 +68,10 @@ export function resolveVariable(name: string, variables: { [key: string]: any })
 export async function resolveVariableAsync(name: string, context: ResolverContext): Promise<any> {
 	const trimmed = name.trim();
 
-	// Selector variable: selector:CSS or selectorHtml:CSS
 	if (trimmed.startsWith('selector:') || trimmed.startsWith('selectorHtml:')) {
 		return resolveSelectorVariable(trimmed, context.tabId);
 	}
 
-	// For non-selector variables, use sync resolution
 	return resolveVariable(name, context.variables);
 }
 
@@ -188,7 +180,6 @@ export function getNestedValue(obj: any, path: string): any {
 	return keys.reduce((value, key) => {
 		if (value === undefined || value === null) return undefined;
 
-		// Handle bracket notation for array access: items[0]
 		if (key.includes('[') && key.includes(']')) {
 			const match = key.match(/^([^\[]*)\[([^\]]+)\]/);
 			if (match) {
@@ -198,7 +189,6 @@ export function getNestedValue(obj: any, path: string): any {
 					const index = parseInt(indexStr, 10);
 					return baseValue[index];
 				}
-				// Also handle object bracket notation: obj["key"]
 				if (baseValue && typeof baseValue === 'object') {
 					return baseValue[indexStr.replace(/^["']|["']$/g, '')];
 				}

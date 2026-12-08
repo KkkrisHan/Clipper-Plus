@@ -56,7 +56,6 @@ async function openViaObsidianCli(
 		return stdout.trim();
 	}
 
-	// create or overwrite
 	const args = [
 		'create',
 		`path=${filePath}`,

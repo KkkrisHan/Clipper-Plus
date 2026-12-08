@@ -32,7 +32,7 @@ export function initializeAutoSave(): void {
 				console.error('Auto-save failed:', error);
 			}
 		}
-	}, 1000); // Increased debounce time to 1 second
+	}, 1000);
 
 	templateForm.addEventListener('input', () => {
 		if (editingTemplateIndex !== -1) {
@@ -66,6 +66,5 @@ export function initializeAutoSave(): void {
 }
 
 function showWarnings(warnings: string[]) {
-	// Add a toast notification for this
 	console.warn(warnings.join('\n'));
 }

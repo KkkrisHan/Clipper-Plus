@@ -2,7 +2,6 @@
 	--comment-border-width: 1.5px;
 	font-size: 0.925em;
 
-	// Spacing between top-level comment groups
 	> blockquote + blockquote {
 		padding-top: 1.5em;
 		margin-top: 1.5em;
@@ -49,7 +48,6 @@
 		padding-top: 3em;
 	}
 
-	// Arm connector
 	blockquote > blockquote > blockquote {
 		&::before {
 			content: '';
@@ -71,7 +69,6 @@
 		}
 	}
 
-	// Last child mask
 	blockquote > blockquote > blockquote > blockquote:last-child::after {
 		content: '';
 		position: absolute;

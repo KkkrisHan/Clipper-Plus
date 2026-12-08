@@ -14,7 +14,6 @@ import { getMessage } from './i18n';
 
 const SCHEMA_VERSION = '0.1.0';
 
-// Add these type definitions at the top
 interface StorageData {
 	[key: string]: any;
 	template_list?: string[];
@@ -51,7 +50,6 @@ export async function exportTemplate(): Promise<void> {
 		orderedTemplate.path = template.path;
 	}
 
-	// Include context only if it has a value
 	if (template.context) {
 		orderedTemplate.context = template.context;
 	}
@@ -90,7 +88,6 @@ export function importTemplate(input?: HTMLInputElement): void {
 				if (importedTemplate.properties) {
 					importedTemplate.properties = await Promise.all(importedTemplate.properties.map(async (prop: any) => {
 						console.log('Processing property:', prop);
-						// Add or update the property type
 						await addPropertyType(prop.name, prop.type || 'text', prop.value || '');
 						
 						// Use the type from generalSettings, which will be either the existing type or the newly added one
@@ -107,7 +104,6 @@ export function importTemplate(input?: HTMLInputElement): void {
 
 				console.log('Processed template properties:', importedTemplate.properties);
 
-				// Keep the context if it exists in the imported template
 				if (importedTemplate.context) {
 					importedTemplate.context = importedTemplate.context;
 				}
@@ -164,7 +160,6 @@ function validateImportedTemplate(template: Partial<Template>): boolean {
 	// Check for noteNameFormat and path only if it's not a daily note template
 	const hasValidNoteNameAndPath = isDailyNote || (template.hasOwnProperty('noteNameFormat') && template.hasOwnProperty('path'));
 
-	// Add optional check for context
 	const hasValidContext = !template.context || typeof template.context === 'string';
 
 	return hasRequiredFields && hasValidProperties && hasValidNoteNameAndPath && hasValidContext;
@@ -197,7 +192,6 @@ async function processImportedTemplate(importedTemplate: Partial<Template>): Pro
 
 	importedTemplate.id = Date.now().toString() + Math.random().toString(36).slice(2, 9);
 	
-	// Process property types
 	if (importedTemplate.properties) {
 		console.log('Processing properties:', importedTemplate.properties);
 		for (const prop of importedTemplate.properties) {
@@ -211,7 +205,6 @@ async function processImportedTemplate(importedTemplate: Partial<Template>): Pro
 			}
 		}
 		
-		// Reassign properties with existing or new types
 		importedTemplate.properties = importedTemplate.properties.map(prop => {
 			const existingPropertyType = generalSettings.propertyTypes.find(pt => pt.name === prop.name);
 			return {
@@ -225,7 +218,6 @@ async function processImportedTemplate(importedTemplate: Partial<Template>): Pro
 
 	console.log('Processed template properties:', importedTemplate.properties);
 
-	// Ensure unique name
 	let newName = importedTemplate.name as string;
 	let counter = 1;
 	while (templates.some(t => t.name === newName)) {
@@ -305,7 +297,6 @@ export function copyTemplateToClipboard(template: Template): void {
 		orderedTemplate.path = template.path;
 	}
 
-	// Include context only if it has a value
 	if (template.context) {
 		orderedTemplate.context = template.context;
 	}
@@ -330,16 +321,13 @@ export async function exportAllSettings(): Promise<void> {
 		const allData = await browser.storage.sync.get(null) as StorageData;
 		console.log('All data fetched:', allData);
 
-		// Create a copy of the data to modify
 		const exportData: StorageData = { ...allData };
 
-		// Decompress all templates
 		const templateIds = exportData.template_list || [];
 		for (const id of templateIds) {
 			const key = `template_${id}`;
 			if (exportData[key] && Array.isArray(exportData[key])) {
 				try {
-					// Join chunks and decompress
 					const compressedData = (exportData[key] as string[]).join('');
 					const decompressedData = decompressFromUTF16(compressedData);
 					exportData[key] = JSON.parse(decompressedData);
@@ -384,25 +372,20 @@ async function importAllSettingsFromJson(jsonContent: string): Promise<void> {
 		const settings = JSON.parse(jsonContent) as StorageData;
 		
 		if (confirm(getMessage('confirmReplaceSettings'))) {
-			// Create a copy of the settings to modify
 			const importData: StorageData = { ...settings };
 			
-			// Compress all templates
 			const templateIds = importData.template_list || [];
 			for (const id of templateIds) {
 				const key = `template_${id}`;
 				if (importData[key]) {
 					try {
-						// Check if the data is already compressed (will be an array of strings)
 						const isAlreadyCompressed = Array.isArray(importData[key]) && 
 							importData[key].every((chunk: any) => typeof chunk === 'string');
 
 						if (!isAlreadyCompressed) {
-							// Compress the template data
 							const templateStr = JSON.stringify(importData[key]);
 							const compressedData = compressToUTF16(templateStr);
 							
-							// Split into chunks
 							const chunks: string[] = [];
 							const CHUNK_SIZE = 8000;
 							for (let i = 0; i < compressedData.length; i += CHUNK_SIZE) {

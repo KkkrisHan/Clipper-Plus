@@ -116,7 +116,6 @@ const CURRENT_MIGRATION_VERSION = 1;
 export async function loadSettings(): Promise<Settings> {
 	const data = await browser.storage.sync.get(null) as StorageData;
 	
-	// Load default settings first
 	const defaultSettings: Settings = {
 		vaults: [],
 		showMoreActionsButton: false,
@@ -163,7 +162,6 @@ export async function loadSettings(): Promise<Settings> {
 		ratings: [],
 	};
 
-	// Update migration version if needed
 	if (!data.migrationVersion || data.migrationVersion < CURRENT_MIGRATION_VERSION) {
 		await browser.storage.sync.set({ migrationVersion: CURRENT_MIGRATION_VERSION });
 		debugLog('Settings', `Updated migration version to ${CURRENT_MIGRATION_VERSION}`);
@@ -178,7 +176,6 @@ export async function loadSettings(): Promise<Settings> {
 		? data.interpreter_settings.providers.filter(p => p && typeof p === 'object' && typeof p.id === 'string') 
 		: [];
 
-	// Load user settings
 	const loadedSettings: Settings = {
 		vaults: sanitizedVaults.length > 0 ? sanitizedVaults : defaultSettings.vaults,
 		showMoreActionsButton: data.general_settings?.showMoreActionsButton ?? defaultSettings.showMoreActionsButton,
@@ -291,7 +288,6 @@ export async function incrementStat(
 	settings.stats[action]++;
 	await saveSettings(settings);
 
-	// Add history entry if URL is provided
 	if (url) {
 		await addHistoryEntry(action, url, title, vault, path);
 	}
@@ -313,17 +309,13 @@ export async function addHistoryEntry(
 		path
 	};
 
-	// Get existing history from local storage
 	const result = await browser.storage.local.get('history');
 	const history: HistoryEntry[] = (result.history || []) as HistoryEntry[];
 
-	// Add new entry at the beginning
 	history.unshift(entry);
 
-	// Keep only the last 1000 entries
 	const trimmedHistory = history.slice(0, 1000);
 
-	// Save back to local storage
 	await browser.storage.local.set({ history: trimmedHistory });
 }
 

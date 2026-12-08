@@ -736,7 +736,6 @@ describe('Video integration in the upstream popup', () => {
 			originalExtractionCalls += 1;
 			return null;
 		});
-		// No native request is needed for a non-video page.
 		expect(performance.now() - started).toBeLessThan(100);
 		await result;
 		expect(calls).toEqual([]);

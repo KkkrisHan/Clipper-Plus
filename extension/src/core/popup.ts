@@ -73,7 +73,6 @@ function getPropertiesFromDOM(): Property[] {
 	}) as Property[];
 }
 
-// Helper function to get tab info from background script
 async function getTabInfo(tabId: number): Promise<{ id: number; url: string }> {
 	const response = await browser.runtime.sendMessage({ action: "getTabInfo", tabId }) as { success?: boolean; tab?: { id: number; url: string }; error?: string };
 	if (!response || !response.success || !response.tab) {
@@ -91,7 +90,6 @@ async function getTabInfo(tabId: number): Promise<{ id: number; url: string }> {
 	return response.tab;
 }
 
-// Helper function to get current tab URL and title for stats
 async function getCurrentTabInfo(): Promise<{ url: string; title?: string }> {
 	if (!currentTabId) {
 		return { url: '' };
@@ -99,7 +97,6 @@ async function getCurrentTabInfo(): Promise<{ url: string; title?: string }> {
 	
 	try {
 		const tab = await getTabInfo(currentTabId);
-		// Try to get the title from the extracted content if available
 		const extractedData = await memoizedExtractPageContent(currentTabId, !isVideoTaskFailed());
 		return { 
 			url: tab.url, 
@@ -133,21 +130,16 @@ function setPopupDimensions() {
 	// Get the actual height of the popup after the browser has determined its maximum
 	const actualHeight = document.documentElement.offsetHeight;
 	
-	// Calculate the viewport height and width
 	const viewportHeight = window.innerHeight;
 	const viewportWidth = window.innerWidth;
 	
-	// Use the smaller of the two heights
 	const finalHeight = Math.min(actualHeight, viewportHeight);
 	
-	// Set the --popup-height CSS variable to the final height
 	document.documentElement.style.setProperty('--chromium-popup-height', `${finalHeight}px`);
 
-	// Check if the width has changed
 	if (viewportWidth !== previousWidth) {
 		previousWidth = viewportWidth;
 		
-		// Adjust the note name field height
 		const noteNameField = document.getElementById('note-name-field') as HTMLTextAreaElement;
 		if (noteNameField) {
 			adjustNoteNameHeight(noteNameField);
@@ -155,14 +147,12 @@ function setPopupDimensions() {
 	}
 }
 
-const debouncedSetPopupDimensions = debounce(setPopupDimensions, 100); // 100ms delay
+const debouncedSetPopupDimensions = debounce(setPopupDimensions, 100);
 
 async function initializeExtension(tabId: number) {
 	try {
-		// Initialize translations
 		await translatePage();
 		
-		// Setup language and RTL support
 		await setupLanguageAndDirection();
 		
 		// First, add the browser class to allow browser-specific styles to apply
@@ -193,7 +183,6 @@ async function initializeExtension(tabId: number) {
 		currentTemplate = templates[0];
 		debugLog('Templates', 'Current template set to:', currentTemplate);
 
-		// Load last selected vault
 		lastSelectedVault = await getLocalStorage('lastSelectedVault');
 		if (!lastSelectedVault && loadedSettings.vaults.length > 0) {
 			lastSelectedVault = loadedSettings.vaults[0];
@@ -214,7 +203,6 @@ async function initializeExtension(tabId: number) {
 			return;
 		}
 
-		// Setup message listeners
 		setupMessageListeners();
 		setupStorageListeners();
 
@@ -313,7 +301,7 @@ document.addEventListener('DOMContentLoaded', async function() {
 				const response = await browser.runtime.sendMessage({ action: "getActiveTabAndToggleIframe" }) as { success?: boolean; error?: string };
 				if (response && response.success) {
 					window.close();
-					return; // Exit script after closing the window
+					return;
 				} else if (response && response.error) {
 					console.error('Error toggling iframe:', response.error);
 					// If there's an error, we'll fall through and open the normal popup.
@@ -324,7 +312,6 @@ document.addEventListener('DOMContentLoaded', async function() {
 			}
 		}
 
-		// Check if we should open in reader mode
 		if (isValidUrl(tab.url) && !isBlankPage(tab.url) && openBehavior === 'reader' && !isIframe && !isSidePanel) {
 			try {
 				const response = await browser.runtime.sendMessage({
@@ -379,7 +366,6 @@ document.addEventListener('DOMContentLoaded', async function() {
 			})
 			: Promise.resolve();
 
-		// Setup event listeners for popup buttons
 		const refreshButton = document.getElementById('refresh-pane');
 		if (refreshButton) {
 			if (isIframe) {
@@ -392,7 +378,6 @@ document.addEventListener('DOMContentLoaded', async function() {
 				});
 			}
 		}
-		// Initialize the rest of the popup
 		if (currentTabId) {
 			const initialized = await initializeExtension(currentTabId);
 			if (!initialized) {
@@ -418,7 +403,6 @@ document.addEventListener('DOMContentLoaded', async function() {
 					});
 				}
 
-				// Initial content load
 			const extracted = await refreshFields(currentTabId, {}, () => isVideoTaskFailed()
 				? memoizedExtractPageContent(tab.id, false) : getFirstExtraction());
 				if (extracted) console.info('[Clipper Plus] video_init_timing', {
@@ -494,7 +478,6 @@ function setupEventListeners(tabId: number) {
 			moreDropdown.classList.toggle('show');
 		});
 
-		// Close dropdown when clicking outside
 		document.addEventListener('click', (e) => {
 			if (!moreButton.contains(e.target as Node)) {
 				moreDropdown.classList.remove('show');
@@ -612,7 +595,6 @@ async function initializeUI() {
 	if (showMoreActionsButton) {
 		showMoreActionsButton.addEventListener('click', async (e) => {
 			e.preventDefault();
-			// Initialize the variables panel with the latest data
 			initializeVariablesPanel(variablesPanel, currentTemplate, currentVariables);
 			await showVariables();
 		});
@@ -752,7 +734,6 @@ async function refreshFields(tabId: number, { checkTemplateTriggers = true, rebu
 					extractedData.schemaOrgData
 				);
 
-				// Update variables panel if it's open
 				updateVariablesPanel(currentTemplate, currentVariables);
 			} else {
 				throw new Error('Unable to initialize page content.');
@@ -779,7 +760,6 @@ function updateTemplateDropdown() {
 function populateTemplateDropdown() {
 	const templateDropdown = document.getElementById('template-select') as HTMLSelectElement;
 	if (templateDropdown && currentTemplate) {
-		// Clear existing options
 		templateDropdown.textContent = '';
 		templates.forEach((template: Template) => {
 			const option = document.createElement('option');
@@ -794,7 +774,6 @@ function populateTemplateDropdown() {
 function buildTemplateFieldsSkeleton(template: Template | null) {
 	if (!template) return;
 
-	// Handle vault selection
 	const vaultDropdown = document.getElementById('vault-select') as HTMLSelectElement;
 	if (vaultDropdown) {
 		if (template.vault) {
@@ -818,7 +797,6 @@ function buildTemplateFieldsSkeleton(template: Template | null) {
 		initializeIcons(properties);
 	}
 
-	// Set up note name and path fields with template values
 	const noteNameField = document.getElementById('note-name-field') as HTMLTextAreaElement;
 	if (noteNameField) {
 		noteNameField.setAttribute('data-template-value', template.noteNameFormat);
@@ -841,7 +819,6 @@ function buildTemplateFieldsSkeleton(template: Template | null) {
 		noteContentField.setAttribute('data-template-value', template.noteContentFormat || '');
 	}
 
-	// Show/hide interpreter section based on template prompt variables
 	const interpreterContainer = document.getElementById('interpreter');
 	const interpretBtn = document.getElementById('interpret-btn');
 	const hasPromptVars = properties?.dataset.videoResult !== 'true' && generalSettings.interpreterEnabled && collectPromptVariables(template).length > 0;
@@ -991,7 +968,6 @@ function updateVaultDropdown(vaults: string[]) {
 
 	if (!vaultDropdown || !vaultContainer) return;
 
-	// Clear existing options
 	vaultDropdown.textContent = '';
 	
 	vaults.forEach(vault => {
@@ -1013,7 +989,6 @@ function updateVaultDropdown(vaults: string[]) {
 		vaultContainer.style.display = 'none';
 	}
 
-	// Add event listener to update lastSelectedVault when changed
 	vaultDropdown.addEventListener('change', () => {
 		lastSelectedVault = vaultDropdown.value;
 		setLocalStorage('lastSelectedVault', lastSelectedVault);
@@ -1075,7 +1050,6 @@ async function checkHighlighterModeState(tabId: number) {
 		updateHighlighterModeUI(isHighlighterMode);
 	} catch (error) {
 		console.error('Error checking highlighter mode state:', error);
-		// If there's an error, assume highlighter mode is off
 		updateHighlighterModeUI(false);
 	}
 }
@@ -1161,13 +1135,11 @@ export async function copyToClipboard(content: string) {
 		const tabInfo = await getCurrentTabInfo();
 		await incrementStat('copyToClipboard', vault, path, tabInfo.url, tabInfo.title);
 
-		// Change the main button text temporarily
 		const clipButton = document.getElementById('clip-btn');
 		if (clipButton) {
 			const originalText = clipButton.textContent || getMessage('addToObsidian');
 			clipButton.textContent = getMessage('copied');
 			
-			// Reset the text after 1.5 seconds
 			setTimeout(() => {
 				clipButton.textContent = originalText;
 			}, 1500);
@@ -1215,29 +1187,24 @@ function determineMainAction() {
 	const secondaryActions = moreDropdown?.querySelector('.secondary-actions');
 	if (!mainButton || !secondaryActions) return;
 
-	// Clear existing secondary actions
 	secondaryActions.textContent = '';
 
-	// Set up actions based on saved behavior
 	switch (loadedSettings.saveBehavior) {
 		case 'copyToClipboard':
 			mainButton.textContent = getMessage('copyToClipboard');
 			mainButton.onclick = () => copyContent();
-			// Add direct actions to secondary
 			addSecondaryAction(secondaryActions, 'addToObsidian', () => handleClipObsidian());
 			addSecondaryAction(secondaryActions, 'saveFile', handleSaveToDownloads);
 			break;
 		case 'saveFile':
 			mainButton.textContent = getMessage('saveFile');
 			mainButton.onclick = () => handleSaveToDownloads();
-			// Add direct actions to secondary
 			addSecondaryAction(secondaryActions, 'addToObsidian', () => handleClipObsidian());
 			addSecondaryAction(secondaryActions, 'copyToClipboard', copyContent);
 			break;
 		default: // 'addToObsidian'
 			mainButton.textContent = getMessage('addToObsidian');
 			mainButton.onclick = () => handleClipObsidian();
-			// Add direct actions to secondary
 			addSecondaryAction(secondaryActions, 'copyToClipboard', copyContent);
 			addSecondaryAction(secondaryActions, 'saveFile', handleSaveToDownloads);
 	}
@@ -1257,7 +1224,6 @@ async function handleClipObsidian(): Promise<void> {
 	}
 
 	try {
-		// Handle interpreter if needed
 		if (noteContentField.dataset.clipperPlusMarkdown !== 'true' && generalSettings.interpreterEnabled && interpretBtn && collectPromptVariables(currentTemplate).length > 0) {
 			if (interpretBtn.classList.contains('processing')) {
 				await waitForInterpreter(interpretBtn);
@@ -1269,7 +1235,6 @@ async function handleClipObsidian(): Promise<void> {
 
 		const { title, markdown } = await currentNote();
 
-		// Save to Obsidian
 		const selectedVault = vaultDropdown.value || currentTemplate.vault || '';
 		const isDailyNote = currentTemplate.behavior === 'append-daily' || currentTemplate.behavior === 'prepend-daily';
 		const noteName = isDailyNote ? '' : title;
@@ -1296,7 +1261,6 @@ function addSecondaryAction(container: Element, actionType: string, handler: () 
 	const menuItem = document.createElement('div');
 	menuItem.className = 'menu-item';
 	
-	// Create menu item icon container
 	const menuItemIcon = document.createElement('div');
 	menuItemIcon.className = 'menu-item-icon';
 	
@@ -1304,13 +1268,11 @@ function addSecondaryAction(container: Element, actionType: string, handler: () 
 	iconElement.setAttribute('data-lucide', getActionIcon(actionType));
 	menuItemIcon.appendChild(iconElement);
 	
-	// Create menu item title
 	const menuItemTitle = document.createElement('div');
 	menuItemTitle.className = 'menu-item-title';
 	menuItemTitle.setAttribute('data-i18n', actionType);
 	menuItemTitle.textContent = getMessage(actionType);
 	
-	// Assemble menu item
 	menuItem.appendChild(menuItemIcon);
 	menuItem.appendChild(menuItemTitle);
 	
@@ -1351,5 +1313,4 @@ async function copyContent() {
 	}
 }
 
-// Update the resize event listener to use the debounced version
 window.addEventListener('resize', debouncedSetPopupDimensions);

@@ -1,6 +1,3 @@
-// Template compiler for the Web Clipper template engine
-// This module provides the main entry point for template compilation,
-// integrating the AST-based renderer with the variable processors.
 
 import { createEngine } from 'knap';
 import { clipperFilters, type ClipperTemplateContext } from './filters';
@@ -212,7 +209,6 @@ export async function compileTemplate(
 	customAsyncResolver?: AsyncResolver,
 	customSelectorProcessor?: SelectorProcessor
 ): Promise<string> {
-	// Strip text fragment from URL
 	currentUrl = currentUrl.replace(/#:~:text=[^&]+(&|$)/, '');
 	const deferred = protectDeferredTemplates(text, variables);
 

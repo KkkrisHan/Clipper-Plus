@@ -8,7 +8,7 @@ import { debugLog } from './debug';
 import { getMessage } from './i18n';
 import { updateTokenCount } from './token-counter';
 
-const RATE_LIMIT_RESET_TIME = 60000; // 1 minute in milliseconds
+const RATE_LIMIT_RESET_TIME = 60000;
 let lastRequestTime = 0;
 
 // Store event listeners for cleanup
@@ -17,13 +17,11 @@ const eventListeners = new WeakMap<HTMLElement, { [key: string]: EventListener }
 export async function sendToLLM(promptContext: string, content: string, promptVariables: PromptVariable[], model: ModelConfig): Promise<{ promptResponses: any[] }> {
 	debugLog('Interpreter', 'Sending request to LLM...');
 	
-	// Find the provider for this model
 	const provider = generalSettings.providers.find(p => p.id === model.providerId);
 	if (!provider) {
 		throw new Error(`Provider not found for model ${model.name}`);
 	}
 
-	// Only check for API key if the provider requires it
 	if (provider.apiKeyRequired && !provider.apiKey) {
 		throw new Error(`API key is not set for provider ${provider.name}`);
 	}
@@ -52,7 +50,6 @@ export async function sendToLLM(promptContext: string, content: string, promptVa
 		};
 
 		if (provider.name.toLowerCase().includes('hugging')) {
-			// Replace {model-id} in baseUrl with the actual model ID
 			requestUrl = provider.baseUrl.replace('{model-id}', model.providerModelId);
 			requestBody = {
 				model: model.providerModelId,
@@ -179,7 +176,6 @@ export async function sendToLLM(promptContext: string, content: string, promptVa
 				stream: false
 			};
 		} else {
-			// Default request format
 			requestUrl = provider.baseUrl;
 			requestBody = {
 				model: model.providerModelId,
@@ -210,7 +206,6 @@ export async function sendToLLM(promptContext: string, content: string, promptVa
 			const errorText = await response.text();
 			console.error(`${provider.name} error response:`, errorText);
 			
-			// Add specific message for Ollama 403 errors
 			if (provider.name.toLowerCase().includes('ollama') && response.status === 403) {
 				throw new Error(
 					`Ollama cannot process requests originating from a browser extension without setting OLLAMA_ORIGINS. ` +
@@ -251,11 +246,9 @@ export async function sendToLLM(promptContext: string, content: string, promptVa
 			const textContent = data.content?.find((block: any) => block.type === 'text')?.text;
 			if (textContent) {
 				try {
-					// Try to parse the inner content first
 					const parsed = JSON.parse(textContent);
 					llmResponseContent = JSON.stringify(parsed);
 				} catch {
-					// If parsing fails, use the raw text
 					llmResponseContent = textContent;
 				}
 			} else {
@@ -307,51 +300,38 @@ function parseLLMResponse(responseContent: string, promptVariables: PromptVariab
 	try {
 		let parsedResponse: LLMResponse;
 		
-		// If responseContent is already an object, convert to string
 		if (typeof responseContent === 'object') {
 			responseContent = JSON.stringify(responseContent);
 		}
 
-		// Helper function to sanitize JSON string
 		const sanitizeJsonString = (str: string) => {
-			// First, normalize all newlines to \n
 			let result = str.replace(/\r\n/g, '\n');
 			
-			// Escape newlines properly
 			result = result.replace(/\n/g, '\\n');
 			
-			// Escape quotes that are part of the content
 			result = result.replace(/(?<!\\)"/g, '\\"');
 			
-			// Then unescape the quotes that are JSON structural elements
 			result = result.replace(/(?<=[{[,:]\s*)\\"/g, '"')
 				.replace(/\\"(?=\s*[}\],:}])/g, '"');
 			
 			return result
-				// Replace curly quotes
 				.replace(/[""]/g, '\\"')
-				// Remove any bad control characters
 				.replace(/[\u0000-\u0008\u000B-\u001F\u007F-\u009F]/g, '')
-				// Remove any whitespace between quotes and colons
 				.replace(/"\s*:/g, '":')
 				.replace(/:\s*"/g, ':"')
-				// Fix any triple or more backslashes
 				.replace(/\\{3,}/g, '\\\\');
 		};
 
-		// First try to parse the content directly
 		try {
 			const sanitizedContent = sanitizeJsonString(responseContent);
 			debugLog('Interpreter', 'Sanitized content:', sanitizedContent);
 			parsedResponse = JSON.parse(sanitizedContent);
 		} catch (e) {
-			// If direct parsing fails, try to extract and parse the JSON content
 			const jsonMatch = responseContent.match(/\{[\s\S]*\}/);
 			if (!jsonMatch) {
 				throw new Error('No JSON object found in response');
 			}
 
-			// Try parsing with minimal sanitization first
 			try {
 				const minimalSanitized = jsonMatch[0]
 					.replace(/[""]/g, '"')
@@ -359,7 +339,6 @@ function parseLLMResponse(responseContent: string, promptVariables: PromptVariab
 					.replace(/\n/g, '\\n');
 				parsedResponse = JSON.parse(minimalSanitized);
 			} catch (minimalError) {
-				// If minimal sanitization fails, try full sanitization
 				const sanitizedMatch = sanitizeJsonString(jsonMatch[0]);
 				debugLog('Interpreter', 'Fully sanitized match:', sanitizedMatch);
 				
@@ -369,7 +348,6 @@ function parseLLMResponse(responseContent: string, promptVariables: PromptVariab
 					// Last resort: try to manually rebuild the JSON structure
 					const prompts_responses: { [key: string]: string } = {};
 					
-					// Extract each prompt response separately
 					promptVariables.forEach((variable, index) => {
 						const promptKey = `prompt_${index + 1}`;
 						const promptRegex = new RegExp(`"${promptKey}"\\s*:\\s*"([^]*?)(?:"\\s*,|"\\s*})`, 'g');
@@ -390,13 +368,11 @@ function parseLLMResponse(responseContent: string, promptVariables: PromptVariab
 			}
 		}
 
-		// Validate the response structure
 		if (!parsedResponse?.prompts_responses) {
 			debugLog('Interpreter', 'No prompts_responses found in parsed response', parsedResponse);
 			throw new Error('The model response did not contain any prompt responses.');
 		}
 
-		// Convert escaped newlines to actual newlines in the responses
 		Object.keys(parsedResponse.prompts_responses).forEach(key => {
 			if (typeof parsedResponse.prompts_responses[key] === 'string') {
 				parsedResponse.prompts_responses[key] = parsedResponse.prompts_responses[key]
@@ -405,7 +381,6 @@ function parseLLMResponse(responseContent: string, promptVariables: PromptVariab
 			}
 		});
 
-		// Map the responses to their prompts
 		const promptResponses = promptVariables.map(variable => ({
 			key: variable.key,
 			prompt: variable.prompt,
@@ -491,7 +466,6 @@ export async function initializeInterpreter(template: Template, variables: { [ke
 
 	const promptVariables = collectPromptVariables(template);
 
-	// Hide interpreter if it's disabled or there are no prompt variables
 	if (!generalSettings.interpreterEnabled || promptVariables.length === 0) {
 		if (interpreterContainer) interpreterContainer.style.display = 'none';
 		if (interpretBtn) interpretBtn.style.display = 'none';
@@ -520,14 +494,12 @@ export async function initializeInterpreter(template: Template, variables: { [ke
 		promptToDisplay = await compileTemplate(tabId, promptToDisplay, variables, currentUrl);
 		promptContextTextarea.value = promptToDisplay;
 		
-		// Initial token count
 		if (tokenCounter) {
 			updateTokenCount(promptContextTextarea.value, tokenCounter);
 		}
 	}
 
 	if (template) {
-		// Only add click listener if auto-run is disabled
 		if (interpretBtn && !generalSettings.interpreterAutoRun) {
 			const clickListener = async () => {
 				const selectedModelId = modelSelect.value;
@@ -562,7 +534,6 @@ export async function initializeInterpreter(template: Template, variables: { [ke
 				modelSelect.value = generalSettings.interpreterModel || (enabledModels[0]?.id ?? '');
 			}
 
-			// Validate that the selected model is still enabled
 			const enabledModels = generalSettings.models.filter(model => model.enabled);
 			const lastSelectedModel = enabledModels.find(model => model.id === generalSettings.interpreterModel);
 
@@ -591,20 +562,16 @@ export async function handleInterpreterUI(
 	const promptContextTextarea = document.getElementById('prompt-context') as HTMLTextAreaElement;
 
 	try {
-		// Hide any previous error message
 		interpreterErrorMessage.style.display = 'none';
 		interpreterErrorMessage.textContent = '';
 
-		// Remove any previous done or error classes
 		interpreterContainer?.classList.remove('done', 'error');
 
-		// Find the provider for this model
 		const provider = generalSettings.providers.find(p => p.id === modelConfig.providerId);
 		if (!provider) {
 			throw new Error(`Provider not found for model ${modelConfig.name}`);
 		}
 
-		// Only check for API key if the provider requires it
 		if (provider.apiKeyRequired && !provider.apiKey) {
 			throw new Error(`API key is not set for provider ${provider.name}`);
 		}
@@ -618,23 +585,18 @@ export async function handleInterpreterUI(
 		const contextToUse = promptContextTextarea.value;
 		const contentToProcess = variables.content || '';
 
-		// Start the timer
 		const startTime = performance.now();
 		let timerInterval: number;
 
-		// Change button text and add class
 		interpretBtn.textContent = getMessage('thinking');
 		interpretBtn.classList.add('processing');
 
-		// Disable the clip button
 		clipButton.disabled = true;
 		moreButton.disabled = true;
 
-		// Show and update the timer
 		responseTimer.style.display = 'inline';
 		responseTimer.textContent = '0ms';
 
-		// Update the timer text with elapsed time
 		timerInterval = window.setInterval(() => {
 			const elapsedTime = performance.now() - startTime;
 			responseTimer.textContent = formatDuration(elapsedTime);
@@ -643,32 +605,25 @@ export async function handleInterpreterUI(
 		const { promptResponses } = await sendToLLM(contextToUse, contentToProcess, promptVariables, modelConfig);
 		debugLog('Interpreter', 'LLM response:', { promptResponses });
 
-		// Stop the timer and update UI
 		clearInterval(timerInterval);
 		const endTime = performance.now();
 		const totalTime = endTime - startTime;
 		responseTimer.textContent = formatDuration(totalTime);
 
-		// Update button state
 		interpretBtn.textContent = getMessage('done').toLowerCase();
 		interpretBtn.classList.remove('processing');
 		interpretBtn.classList.add('done');
 		interpretBtn.disabled = true;
 
-		// Add done class to container
 		interpreterContainer?.classList.add('done');
 		
-		// Update fields with responses
 		replacePromptVariables(promptVariables, promptResponses);
 
-		// Update fields with details of the model that was used
 		replaceModelVariables(modelConfig, provider);
 
-		// Re-enable clip button
 		clipButton.disabled = false;
 		moreButton.disabled = false;
 
-		// Adjust height for noteNameField after content is replaced
 		const noteNameField = document.getElementById('note-name-field') as HTMLTextAreaElement | null;
 		if (noteNameField instanceof HTMLTextAreaElement) {
 			adjustNoteNameHeight(noteNameField);
@@ -677,23 +632,18 @@ export async function handleInterpreterUI(
 	} catch (error) {
 		console.error('Error processing LLM:', error);
 		
-		// Revert button text and remove class in case of error
 		interpretBtn.textContent = getMessage('error');
 		interpretBtn.classList.remove('processing');
 		interpretBtn.classList.add('error');
 		interpretBtn.disabled = true;
 
-		// Add error class to interpreter container
 		interpreterContainer?.classList.add('error');
 
-		// Hide the timer
 		responseTimer.style.display = 'none';
 
-		// Display the error message
 		interpreterErrorMessage.textContent = error instanceof Error ? error.message : 'An unknown error occurred while processing the interpreter request.';
 		interpreterErrorMessage.style.display = 'block';
 
-		// Re-enable the clip button
 		clipButton.disabled = false;
 		moreButton.disabled = false;
 
@@ -741,7 +691,6 @@ export function replacePromptVariables(promptVariables: PromptVariable[], prompt
 				if (response && response.user_response !== undefined) {
 					let value = response.user_response;
 					
-					// Handle array or object responses
 					if (typeof value === 'object') {
 						try {
 							value = JSON.stringify(value, null, 2);
@@ -757,7 +706,7 @@ export function replacePromptVariables(promptVariables: PromptVariable[], prompt
 					
 					return value;
 				}
-				return match; // Return original if no match found
+				return match;
 			});
 		}
 	});

@@ -7,9 +7,6 @@ import {
 	addSchemaOrgDataToVariables,
 } from './shared';
 
-// ---------------------------------------------------------------------------
-// Helper to create minimal BuildVariablesParams with overrides
-// ---------------------------------------------------------------------------
 
 function makeParams(overrides: Partial<BuildVariablesParams> = {}): BuildVariablesParams {
 	return {
@@ -30,9 +27,6 @@ function makeParams(overrides: Partial<BuildVariablesParams> = {}): BuildVariabl
 	};
 }
 
-// ---------------------------------------------------------------------------
-// buildVariables
-// ---------------------------------------------------------------------------
 
 describe('buildVariables', () => {
 	test('maps basic fields to template variables', () => {
@@ -122,9 +116,7 @@ describe('buildVariables', () => {
 
 	test('produces date and time in ISO-like format', () => {
 		const vars = buildVariables(makeParams());
-		// Both should be identical timestamps
 		expect(vars['{{date}}']).toBe(vars['{{time}}']);
-		// Should match YYYY-MM-DDTHH:mm:ssZ pattern
 		expect(vars['{{date}}']).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/);
 	});
 
@@ -170,9 +162,6 @@ describe('buildVariables', () => {
 	});
 });
 
-// ---------------------------------------------------------------------------
-// addSchemaOrgDataToVariables
-// ---------------------------------------------------------------------------
 
 describe('addSchemaOrgDataToVariables', () => {
 	test('processes object with @type when wrapped in array', () => {
@@ -253,9 +242,6 @@ describe('addSchemaOrgDataToVariables', () => {
 	});
 });
 
-// ---------------------------------------------------------------------------
-// generateFrontmatter
-// ---------------------------------------------------------------------------
 
 describe('generateFrontmatter', () => {
 	test('generates basic text properties', () => {
@@ -381,9 +367,6 @@ describe('generateFrontmatter', () => {
 	});
 });
 
-// ---------------------------------------------------------------------------
-// extractContentBySelector
-// ---------------------------------------------------------------------------
 
 describe('extractContentBySelector', () => {
 	// Minimal mock document for testing

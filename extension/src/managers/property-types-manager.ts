@@ -31,12 +31,10 @@ export function updatePropertyTypesList(): void {
 	const deleteUnusedButton = document.getElementById('delete-unused-properties-btn');
 	if (!propertyTypesList || !deleteUnusedButton) return;
 
-	// Clear existing property types
 	propertyTypesList.textContent = '';
 
 	const propertyUsageCounts = countPropertyUsage();
 
-	// Sort all property types alphabetically
 	const sortedPropertyTypes = [...generalSettings.propertyTypes].sort((a, b) => 
 		a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
 	);
@@ -59,7 +57,6 @@ export function updatePropertyTypesList(): void {
 		propertyTypesList.appendChild(listItem);
 	});
 
-	// Show or hide the "Remove unused" button
 	const deleteUnusedButtonContainer = deleteUnusedButton.closest('.setting-item');
 	if (deleteUnusedButtonContainer instanceof HTMLElement) {
 		deleteUnusedButtonContainer.style.display = hasUnusedProperties ? 'flex' : 'none';
@@ -156,10 +153,8 @@ function createPropertyTypeListItem(propertyType: PropertyType, usageCount: numb
 function updateSelectedOption(value: string, propertySelected: HTMLElement): void {
 	const iconName = getPropertyTypeIcon(value);
 	
-	// Clear existing content
 	propertySelected.textContent = '';
 	
-	// Create and append the new icon element
 	const iconElement = createElementWithHTML('i', '', { 'data-lucide': iconName });
 	propertySelected.appendChild(iconElement);
 	
@@ -347,14 +342,12 @@ function setupDeleteUnusedPropertiesButton(): void {
 async function deleteUnusedProperties(): Promise<void> {
 	const usedProperties = new Set<string>();
 	
-	// Collect all properties used in templates
 	templates.forEach(template => {
 		template.properties.forEach(property => {
 			usedProperties.add(property.name);
 		});
 	});
 
-	// Filter out unused properties
 	const unusedProperties = generalSettings.propertyTypes.filter(pt => !usedProperties.has(pt.name) && pt.name !== 'tags');
 	
 	if (unusedProperties.length === 0) {

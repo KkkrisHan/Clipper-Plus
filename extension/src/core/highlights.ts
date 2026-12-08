@@ -33,7 +33,6 @@ interface HighlightEntry {
 	url: string;
 }
 
-// Navigation state: what the user is viewing
 type NavSelection =
 	| { type: 'all' }
 	| { type: 'domain'; domain: string }
@@ -49,7 +48,6 @@ let expandedSidebarDomains = new Set<string>();
 let sortOrder: SortOrder = 'az';
 const faviconCache = new Map<string, HTMLImageElement>();
 
-// Batched rendering
 const BATCH_SIZE = 50;
 // Each entry in flatEntries is one render unit — a single highlight, or a
 // group of highlights sharing a groupId that should render as one card.
@@ -67,7 +65,6 @@ document.addEventListener('DOMContentLoaded', async () => {
 
 	currentNav = readNavFromUrl();
 	await loadData();
-	// Auto-expand the domain in sidebar if navigating to a specific domain or page
 	if (currentNav.type === 'domain' || currentNav.type === 'page') {
 		expandedSidebarDomains.add(currentNav.domain);
 	}
@@ -109,7 +106,6 @@ document.addEventListener('DOMContentLoaded', async () => {
 	const navbarTitle = document.getElementById('highlights-navbar-title');
 	navbarTitle?.addEventListener('click', () => navigate({ type: 'all' }));
 
-	// Mobile hamburger
 	const hamburger = document.getElementById('highlights-hamburger');
 	const container = document.getElementById('highlights');
 	if (hamburger && container) {
@@ -119,7 +115,6 @@ document.addEventListener('DOMContentLoaded', async () => {
 		});
 	}
 
-	// Listen for storage changes
 	browser.storage.onChanged.addListener((changes, area) => {
 		if (area === 'local' && changes.highlights) {
 			loadData().then(() => {
@@ -138,7 +133,6 @@ document.addEventListener('DOMContentLoaded', async () => {
 		}
 	});
 
-	// Set up sentinel observer for infinite scroll
 	const sentinel = document.getElementById('highlights-sentinel')!;
 	observer = new IntersectionObserver((entries) => {
 		if (entries[0].isIntersecting) {
@@ -150,7 +144,6 @@ document.addEventListener('DOMContentLoaded', async () => {
 	createIcons({ icons });
 });
 
-// --- Reader theme ---
 
 let highlightThemeClasses: string[] = [];
 let highlightThemeAttr: { name: string; value: string } | null = null;
@@ -199,21 +192,18 @@ function reapplyThemeToPageGroups() {
 	groups.forEach(el => applyThemeToElement(el));
 }
 
-// --- Data loading ---
 
 async function loadData() {
 	const result = await browser.storage.local.get(['highlights', 'domains']);
 	const allHighlights = (result.highlights || {}) as Record<string, StoredData>;
 	domainSettingsMap = (result.domains || {}) as Record<string, DomainSettings>;
 
-	// Merge entries that normalize to the same URL
 	const mergedMap = new Map<string, { stored: StoredData; originalKeys: string[] }>();
 	for (const [urlKey, stored] of Object.entries(allHighlights)) {
 		if (!stored.highlights || stored.highlights.length === 0) continue;
 		const normUrl = normalizeUrl(stored.url || urlKey);
 		const existing = mergedMap.get(normUrl);
 		if (existing) {
-			// Merge highlights, keep best title
 			existing.stored.highlights = [...existing.stored.highlights, ...stored.highlights];
 			if (!existing.stored.title && stored.title) existing.stored.title = stored.title;
 			existing.originalKeys.push(urlKey);
@@ -225,7 +215,6 @@ async function loadData() {
 		}
 	}
 
-	// Persist merges if any duplicates were found
 	let needsSave = false;
 	for (const [normUrl, { stored, originalKeys }] of mergedMap) {
 		if (originalKeys.length > 1 || originalKeys[0] !== normUrl) {
@@ -287,7 +276,6 @@ async function loadData() {
 	}
 }
 
-// --- Search ---
 
 function matchesSearch(entry: HighlightEntry): boolean {
 	if (!searchQuery) return true;
@@ -367,7 +355,6 @@ function sortGroups(groups: DomainGroup[]): DomainGroup[] {
 	}
 }
 
-// --- Sidebar ---
 
 function navigate(nav: NavSelection) {
 	currentNav = nav;
@@ -375,7 +362,6 @@ function navigate(nav: NavSelection) {
 	updateSidebarActiveState();
 	renderMain();
 
-	// Close mobile sidebar
 	const container = document.getElementById('highlights');
 	const hamburger = document.getElementById('highlights-hamburger');
 	container?.classList.remove('sidebar-open');
@@ -471,7 +457,6 @@ function updateSidebarCounts(): boolean {
 		for (const p of g.pages) pageCountMap.set(p.url, p.highlights.length);
 	}
 
-	// Check that rendered domains match filtered domains
 	const domainItems = Array.from(domainListEl.querySelectorAll<HTMLElement>('.nav-domain'));
 	if (domainItems.length !== filtered.length) return false;
 	for (const group of filtered) {
@@ -507,7 +492,6 @@ function renderSidebar() {
 	// Detach children without destroying cached nodes
 	domainListEl.replaceChildren();
 
-	// Prune cache entries for domains no longer in data
 	const activeDomains = new Set(allDomainGroups.map(g => g.domain));
 	for (const domain of sidebarNodeCache.keys()) {
 		if (!activeDomains.has(domain)) sidebarNodeCache.delete(domain);
@@ -637,7 +621,6 @@ function toggleDomainExpand(domain: string) {
 	}
 }
 
-// --- Main content ---
 
 // Collapse group members (from a multi-block selection) into a single render
 // unit so the highlights page shows them as one card. Preserves order and
@@ -799,10 +782,8 @@ function renderMain() {
 
 	flatEntries = collapseGroupsForRender(getVisibleEntries());
 
-	// Breadcrumb
 	renderBreadcrumb();
 
-	// Delete button label
 	updateDeleteButton();
 
 	if (flatEntries.length === 0) {
@@ -894,7 +875,6 @@ function renderBreadcrumb() {
 		return;
 	}
 
-	// "All" link
 	const allLink = document.createElement('a');
 	allLink.className = 'breadcrumb-link';
 	allLink.href = '#';
@@ -1012,7 +992,6 @@ function getLatestTimestamp(url: string): dayjs.Dayjs | null {
 	return time.isValid() ? time : null;
 }
 
-// --- Page headers in main content ---
 
 function createPageHeader(url: string, domain: string, title?: string): HTMLElement {
 	const header = document.createElement('div');
@@ -1053,7 +1032,6 @@ function createPageHeader(url: string, domain: string, title?: string): HTMLElem
 
 	header.appendChild(titleRow);
 
-	// Site name and latest timestamp
 	const metaLine = document.createElement('div');
 	metaLine.className = 'highlight-page-meta';
 
@@ -1141,7 +1119,6 @@ async function fetchDefuddled(url: string): Promise<DefuddleResult | null> {
 		const favicon = defuddled.favicon || undefined;
 		const content = defuddled.content || undefined;
 
-		// Save title to highlights storage
 		if (title) {
 			const result = await browser.storage.local.get('highlights');
 			const allHighlights = (result.highlights || {}) as Record<string, StoredData>;
@@ -1151,7 +1128,6 @@ async function fetchDefuddled(url: string): Promise<DefuddleResult | null> {
 			}
 		}
 
-		// Save site and favicon to domains storage
 		if (site || favicon) {
 			let hostname: string;
 			try {
@@ -1191,7 +1167,6 @@ async function fetchDefuddled(url: string): Promise<DefuddleResult | null> {
 }
 
 
-// --- Individual highlight items ---
 
 function setButtonIcon(btn: HTMLElement, iconName: string) {
 	btn.textContent = '';
@@ -1293,7 +1268,6 @@ function wrapOrphanListItems(root: HTMLElement): void {
 	}
 }
 
-// --- Helpers ---
 
 function highlightTextNodes(root: HTMLElement, query: string) {
 	const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
@@ -1337,7 +1311,6 @@ function displayPath(path: string): string {
 	return decodeURIComponent(path).replace(/^\//, '');
 }
 
-// --- Storage mutations ---
 
 async function deleteHighlight(url: string, highlightId: string) {
 	const result = await browser.storage.local.get('highlights');

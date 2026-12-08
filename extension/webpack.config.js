@@ -7,7 +7,6 @@ const package = require('./package.json');
 const webpack = require('webpack');
 const TerserPlugin = require('terser-webpack-plugin');
 
-// Remove .DS_Store files
 function removeDSStore(dir) {
 	const files = fs.readdirSync(dir);
 	files.forEach(file => {

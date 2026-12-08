@@ -62,7 +62,6 @@ class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
             }
         }
 
-        // Set body
         if let body = message["body"] as? String {
             request.httpBody = body.data(using: .utf8)
         }

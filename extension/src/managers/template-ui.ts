@@ -42,12 +42,10 @@ export function updateTemplateList(loadedTemplates?: Template[]): void {
 	
 	const templatesToUse = loadedTemplates || templates;
 	
-	// Filter out null or undefined templates
 	const validTemplates = templatesToUse.filter((template): template is Template => 
 		template != null && typeof template === 'object' && 'id' in template && 'name' in template
 	);
 
-	// Clear existing templates
 	templateList.textContent = '';
 	validTemplates.forEach((template, index) => {
 		const li = document.createElement('li');
@@ -88,7 +86,6 @@ export function updateTemplateList(loadedTemplates?: Template[]): void {
 				if (!target.closest('.delete-template-btn')) {
 					e.preventDefault();
 					showTemplateEditor(template);
-					// Add these lines to close the sidebar and deactivate the hamburger menu
 					const settingsContainer = document.getElementById('settings');
 					const hamburgerMenu = document.getElementById('hamburger-menu');
 					if (settingsContainer) {
@@ -128,7 +125,6 @@ export function updateTemplateList(loadedTemplates?: Template[]): void {
 	initializeIcons(templateList);
 }
 
-// Rename this function to make it clear it's for deleting from the list
 async function deleteTemplateFromList(templateId: string): Promise<void> {
 	const template = templates.find(t => t.id === templateId);
 	if (!template) {
@@ -262,7 +258,6 @@ export function showTemplateEditor(template: Template | null): void {
 
 	const vaultSelect = document.getElementById('template-vault') as HTMLSelectElement;
 	if (vaultSelect) {
-		// Clear existing vault options
 		vaultSelect.textContent = '';
 		const lastUsedOption = document.createElement('option');
 		lastUsedOption.value = '';
@@ -375,7 +370,6 @@ export function addPropertyToEditor(name: string = '', value: string = '', id: s
 		document.body.appendChild(datalist);
 	}
 
-	// Populate datalist with existing property types
 	updatePropertyNameSuggestions();
 
 	const valueInput = createElementWithHTML('input', '', {
@@ -396,7 +390,6 @@ export function addPropertyToEditor(name: string = '', value: string = '', id: s
 
 	// Add validation for property value (will appear after the row, inside propertyDiv)
 	addValidationListener(valueInput, false, propertyDiv);
-	// Validate on load if there's a value
 	if (value) {
 		validateTemplateField(valueInput, false, propertyDiv);
 	}
@@ -430,11 +423,9 @@ export function addPropertyToEditor(name: string = '', value: string = '', id: s
 		select.addEventListener('change', function() {
 			if (propertySelectedDiv) updateSelectedOption(this.value, propertySelectedDiv);
 			
-			// Get the current name of the property
 			const nameInput = propertyDiv.querySelector('.property-name') as HTMLInputElement;
 			const currentName = nameInput.value;
 
-			// Update the global property type
 			updatePropertyType(currentName, this.value).then(() => {
 				console.log(`Property type for ${currentName} updated to ${this.value}`);
 			}).catch(error => {
@@ -481,12 +472,10 @@ export function addPropertyToEditor(name: string = '', value: string = '', id: s
 				setTemplateEditorValue(valueInput, selectedType.defaultValue);
 			}
 
-			// Immediately update the template form
 			updateTemplateFromForm();
 		}
 	});
 
-	// Add a change event listener to handle selection from autocomplete
 	nameInput.addEventListener('change', function(this: HTMLInputElement) {
 		const selectedType = generalSettings.propertyTypes.find(pt => pt.name === this.value);
 		if (selectedType) {
@@ -497,16 +486,14 @@ export function addPropertyToEditor(name: string = '', value: string = '', id: s
 		}
 	});
 
-	return propertyDiv; // Return the created propertyDiv
+	return propertyDiv;
 }
 
 function updateSelectedOption(value: string, propertySelected: HTMLElement): void {
 	const iconName = getPropertyTypeIcon(value);
 	
-	// Clear existing content
 	propertySelected.textContent = '';
 	
-	// Create and append the new icon element
 	const iconElement = createElementWithHTML('i', '', { 'data-lucide': iconName });
 	propertySelected.appendChild(iconElement);
 	
@@ -561,7 +548,7 @@ export function updateTemplateFromForm(): void {
 			value: escapeValue(valueInput.value),
 			type: typeSelect.getAttribute('data-value') || 'text'
 		};
-	}).filter(prop => prop.name.trim() !== ''); // Filter out properties with empty names
+	}).filter(prop => prop.name.trim() !== '');
 
 	const triggersTextarea = document.getElementById('url-patterns') as HTMLTextAreaElement;
 	if (triggersTextarea) template.triggers = triggersTextarea.value.split('\n').filter(Boolean);
@@ -638,7 +625,6 @@ function getUniqueTemplateName(baseName: string): string {
 function updatePropertyNameSuggestions(): void {
 	const datalist = document.getElementById('property-name-suggestions');
 	if (datalist) {
-		// Clear existing suggestions
 		datalist.textContent = '';
 		generalSettings.propertyTypes.forEach(pt => {
 			const option = document.createElement('option');
@@ -659,7 +645,6 @@ function updateErrorSummary(): void {
 	const templateEditor = document.getElementById('template-editor');
 	if (!templateEditor) return;
 
-	// Find or create the summary element
 	let summaryEl = document.getElementById('template-error-summary');
 	if (!summaryEl) {
 		summaryEl = createElementWithClass('div', 'template-error-summary');
@@ -667,7 +652,6 @@ function updateErrorSummary(): void {
 		templateEditor.insertBefore(summaryEl, templateEditor.firstChild);
 	}
 
-	// Count errors from all validation elements
 	const validationEls = document.querySelectorAll('.template-validation.invalid');
 	let totalErrors = 0;
 	validationEls.forEach(el => {
@@ -675,7 +659,6 @@ function updateErrorSummary(): void {
 		totalErrors += errorItems.length;
 	});
 
-	// Clear and update summary
 	summaryEl.textContent = '';
 	summaryEl.className = 'template-error-summary';
 
@@ -709,7 +692,6 @@ function validateTemplateField(field: HTMLInputElement | HTMLTextAreaElement, sh
 	const content = field.value;
 	const validationId = `${field.id}-validation`;
 
-	// Find or create the validation result element
 	let validationEl = document.getElementById(validationId);
 	if (!validationEl) {
 		validationEl = createElementWithClass('div', 'template-validation');
@@ -723,25 +705,20 @@ function validateTemplateField(field: HTMLInputElement | HTMLTextAreaElement, sh
 		}
 	}
 
-	// Clear previous content
 	validationEl.textContent = '';
 	validationEl.className = 'template-validation';
 
-	// Skip validation for empty content
 	if (!content.trim()) {
 		validationEl.style.display = 'none';
 		updateErrorSummary();
 		return;
 	}
 
-	// Parse and check for errors
 	const result = parse(content);
 
-	// Validate variable names and filter usage
 	const variableWarnings = validateVariables(result.ast);
 	const filterWarnings = validateFilters(result.ast, clipperFilterMetadata);
 
-	// Combine errors and warnings into a single list
 	const issues: { line: number; message: string; isError: boolean }[] = [
 		...result.errors.map(e => ({ line: e.line || 0, message: e.message, isError: true })),
 		...variableWarnings.map(w => ({ line: w.line || 0, message: w.message, isError: false })),
@@ -752,7 +729,6 @@ function validateTemplateField(field: HTMLInputElement | HTMLTextAreaElement, sh
 	const hasWarnings = variableWarnings.length > 0 || filterWarnings.length > 0;
 
 	if (!hasErrors && !hasWarnings) {
-		// Valid template - show nothing
 		validationEl.style.display = 'none';
 		updateErrorSummary();
 		return;

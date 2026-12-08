@@ -1,7 +1,6 @@
 import { Template } from '../types/types';
 import { memoize, memoizeWithExpiration } from './memoize';
 
-// Modify the memoized function to handle regex patterns correctly
 const memoizedInternalMatchPattern = memoize(
 	(pattern: string, url: string, schemaOrgData: any): boolean => {
 		if (pattern.startsWith('schema:')) {
@@ -79,7 +78,7 @@ const schemaTriggers: Array<{ template: Template; pattern: string; priority: num
 let isInitialized = false;
 
 export function initializeTriggers(templates: Template[]): void {
-	urlTrie.root = new TrieNode(); // Reset trie
+	urlTrie.root = new TrieNode();
 	regexTriggers.length = 0;
 	schemaTriggers.length = 0;
 
@@ -135,8 +134,8 @@ const memoizedFindMatchingTemplate = memoizeWithExpiration(
 		return undefined;
 	},
 	{
-		expirationMs: 30000, // Cache for 30 seconds
-		keyFn: (url: string) => url // Use the full URL as the cache key
+		expirationMs: 30000,
+		keyFn: (url: string) => url
 	}
 );
 
@@ -151,7 +150,6 @@ function matchSchemaPattern(pattern: string, schemaOrgData: any): boolean {
 	
 	if (!schemaType && !schemaKey) return false;
 
-	// Ensure schemaOrgData is always an array
 	const schemaArray = Array.isArray(schemaOrgData) ? schemaOrgData : [schemaOrgData];
 
 	const matchingSchemas = schemaArray.flatMap(schema => {

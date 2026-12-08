@@ -9,7 +9,6 @@ export function initializeMenu(menuBtnId: string, menuId: string): void {
 			toggleMenu(menu);
 		});
 
-		// Close the menu when clicking outside of it
 		document.addEventListener('click', (event) => {
 			if (!menu.contains(event.target as Node)) {
 				closeMenu(menu);

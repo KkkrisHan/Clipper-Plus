@@ -130,9 +130,7 @@ class JobManager:
             with self._completion_lock:
                 if cancel.is_set():
                     raise AppError("CANCELLED", "Task cancelled.")
-                # Keep cancellation and completion persistence linearizable: a
-                # concurrent cancel either wins before this point or observes
-                # the completed task after the cache commit.
+                # A concurrent cancel must win before persistence or observe completion after the cache commit.
                 if persists_clip:
                     try:
                         stored = self._on_completed(identifier, self._task["source_url"], result)

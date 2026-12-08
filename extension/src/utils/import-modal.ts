@@ -21,7 +21,6 @@ export async function showImportModal(
 		return;
 	}
 
-	// Set data-i18n attributes
 	titleElement.setAttribute('data-i18n', modalTitleKey);
 	const dropZoneTextElement = dropZone.querySelector('p');
 	if (dropZoneTextElement) {
@@ -36,21 +35,17 @@ export async function showImportModal(
 		orText.setAttribute('data-i18n', 'orPasteBelow');
 	}
 
-	// Clear the textarea when showing the modal
 	jsonTextarea.value = '';
 
-	// Show modal and translate
 	showModal(modal);
 	await translatePage();
 
-	// Remove existing event listeners
 	dropZone.removeEventListener('dragover', handleDragOver);
 	dropZone.removeEventListener('drop', handleDrop);
 	dropZone.removeEventListener('click', openFilePicker);
 	cancelBtn.removeEventListener('click', handleCancel);
 	confirmBtn.removeEventListener('click', handleConfirm);
 
-	// Add event listeners
 	dropZone.addEventListener('dragover', handleDragOver);
 	dropZone.addEventListener('drop', handleDrop);
 	dropZone.addEventListener('click', openFilePicker);
@@ -93,7 +88,6 @@ export async function showImportModal(
 				handleFile(file)
 			})
 		}
-		// Clean up the file input
 		if (fileInput) {
 			fileInput.remove();
 			fileInput = null;
@@ -112,7 +106,6 @@ export async function showImportModal(
 				if (jsonTextarea) {
 					jsonTextarea.value = content;
 				}
-				// Immediately import the file
 				importFunction(content).then(() => {
 					cleanupModal();
 					hideModal(modal);
@@ -146,7 +139,6 @@ export async function showImportModal(
 	}
 
 	function cleanupModal(): void {
-		// Remove event listeners
 		if (dropZone) {
 			dropZone.removeEventListener('dragover', handleDragOver);
 			dropZone.removeEventListener('drop', handleDrop);
@@ -159,7 +151,6 @@ export async function showImportModal(
 			confirmBtn.removeEventListener('click', handleConfirm);
 		}
 
-		// Clean up the file input if it exists
 		if (fileInput) {
 			fileInput.remove();
 			fileInput = null;

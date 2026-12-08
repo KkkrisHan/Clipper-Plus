@@ -1,6 +1,5 @@
 import { getMessage } from './i18n';
 
-// CJK-aware text boundary helpers
 const SENT_END = /[.!?。！？]/;
 const SOFT_STOP = /[,、，]/;
 const CJK_SENT_END = /[。！？]/;
@@ -58,7 +57,6 @@ export function wireTranscript(
 	const playerEl = (videoWrapper || iframe || thumbnailLink) as HTMLElement | null;
 	if (!playerEl) return;
 
-	// Wrap player in a container with toggle controls
 	const playerContainer = doc.createElement('div');
 	const pinDefault = settings.pinPlayer;
 	const autoScrollDefault = settings.autoScroll;
@@ -145,13 +143,11 @@ export function wireTranscript(
 	playerContainer.appendChild(toggleBar);
 
 	if (iframe) {
-		// Enable JS API on the embed
 		const src = new URL(iframe.src);
 		src.searchParams.set('enablejsapi', '1');
 		src.searchParams.set('origin', window.location.origin);
 		iframe.src = src.toString();
 
-		// Initialize postMessage connection once iframe loads
 		iframe.addEventListener('load', () => {
 			if (iframe.contentWindow) {
 				iframe.contentWindow.postMessage(JSON.stringify({
@@ -161,11 +157,8 @@ export function wireTranscript(
 		});
 	}
 
-	// Build a sorted list of segments with their start times
 	const segments = Array.from(transcript.querySelectorAll('.transcript-segment')) as HTMLElement[];
 	segments.forEach(seg => {
-		// Pull the timestamp out into its own element
-		// and wrap remaining text in a span
 		const strong = seg.querySelector('strong');
 		if (!strong) return;
 
@@ -173,7 +166,6 @@ export function wireTranscript(
 			strong.nextSibling.textContent = strong.nextSibling.textContent!.replace(/^\s*·\s*/, '');
 		}
 
-		// Move timestamp strong out, wrap the rest in a div
 		const textWrapper = doc.createElement('div');
 		textWrapper.className = 'transcript-segment-text';
 		strong.remove();
@@ -183,7 +175,6 @@ export function wireTranscript(
 		seg.appendChild(strong);
 		seg.appendChild(textWrapper);
 	});
-	// Set timestamp column width to the widest timestamp
 	let maxWidth = 0;
 	segments.forEach(seg => {
 		const strong = seg.querySelector('strong');
@@ -218,7 +209,6 @@ export function wireTranscript(
 	}
 	let activeChapter: Element | null = null;
 
-	// Track active segment based on video current time
 	let activeSegment: HTMLElement | null = null;
 
 	currentPosButton.addEventListener('click', () => {
@@ -260,7 +250,6 @@ export function wireTranscript(
 			activeSegment?.classList.remove('is-active');
 			if (newIndex >= 0) {
 				segments[newIndex].classList.add('is-active');
-				// Auto-scroll to keep active segment visible
 				if (autoScrollEnabled && !suppressScroll && Date.now() - lastUserScroll > AUTO_SCROLL_COOLDOWN) {
 					const rect = segments[newIndex].getBoundingClientRect();
 					const stickyOffset = scroll.getStickyOffset();
@@ -272,7 +261,6 @@ export function wireTranscript(
 			activeSegment = newIndex >= 0 ? segments[newIndex] : null;
 			activeIndex = newIndex;
 
-			// Update in-progress chapter in outline
 			const chapter = newIndex >= 0 ? segmentChapters[newIndex] : null;
 			if (chapter !== activeChapter) {
 				if (activeChapter?.id) {
@@ -286,7 +274,6 @@ export function wireTranscript(
 				activeChapter = chapter;
 			}
 		}
-		// Show floating button when active segment is out of view
 		if (activeSegment) {
 			const rect = activeSegment.getBoundingClientRect();
 			const stickyOffset = scroll.getStickyOffset();
@@ -295,7 +282,6 @@ export function wireTranscript(
 		} else {
 			currentPosButton.classList.remove('is-visible');
 		}
-		// Update progress line on the scrub track
 		if (activeSegment && activeIndex >= 0) {
 			const segRect = activeSegment.getBoundingClientRect();
 			const trackRect = scrubTrack.getBoundingClientRect();
@@ -306,7 +292,6 @@ export function wireTranscript(
 			const trackProgress = yInTrack / trackRect.height;
 			scrubTrack.style.setProperty('--track-progress', (trackProgress * 100) + '%');
 
-			// Update playback highlight — underline the current line
 			if (playbackHighlight && highlightEnabled) {
 				playbackHighlight.clear();
 				const textEl = activeSegment.querySelector('.transcript-segment-text');
@@ -315,7 +300,6 @@ export function wireTranscript(
 					const totalLen = (textNode.textContent || '').length;
 					const charPos = Math.min(totalLen - 1, Math.max(0, Math.round(segProgress * totalLen)));
 
-					// Find lines around the current position
 					const probe = doc.createRange();
 					const getLineY = (pos: number) => {
 						probe.setStart(textNode!, Math.min(pos, totalLen - 1));
@@ -380,12 +364,10 @@ export function wireTranscript(
 		}
 	};
 
-	// Set up time tracking and seeking based on player type
 	let seekTo: (seconds: number) => void;
 	let iframePlaying = false;
 
 	if (videoEl) {
-		// Native video element: use HTML5 API directly
 		seekTo = (seconds: number) => {
 			videoEl.currentTime = seconds;
 		};
@@ -399,7 +381,6 @@ export function wireTranscript(
 			}
 		});
 	} else if (iframe) {
-		// Iframe embed: use postMessage API
 		seekTo = (seconds: number) => {
 			if (!iframe.contentWindow) return;
 			iframe.contentWindow.postMessage(JSON.stringify({
@@ -439,7 +420,6 @@ export function wireTranscript(
 		seekTo = () => {};
 	}
 
-	// Keyboard shortcuts for video playback
 	const togglePlayPause = () => {
 		if (videoEl) {
 			videoEl.paused ? videoEl.play() : videoEl.pause();
@@ -515,7 +495,6 @@ export function wireTranscript(
 		}
 	}, { capture: true });
 
-	// Add a scrub track behind the timestamps
 	const scrubTrack = doc.createElement('div');
 	scrubTrack.className = 'transcript-scrub-track';
 	const scrubHover = doc.createElement('div');
@@ -580,7 +559,6 @@ export function wireTranscript(
 			if (start > 0 && ((/\s/.test(text[start]) && /\S/.test(text[start - 1])) || isWordStep(text, start))) wordsBack++;
 		}
 
-		// Trim whitespace at edges
 		while (start < offset && /\s/.test(text[start])) start++;
 		while (end > offset && /\s/.test(text[end - 1])) end--;
 		if (start >= end) return null;
@@ -610,7 +588,6 @@ export function wireTranscript(
 		scrubHover.style.top = '';
 		if (hoverHighlight) hoverHighlight.clear();
 	});
-	// Position from first segment to bottom
 	const positionTrack = () => {
 		const transcriptRect = transcript.getBoundingClientRect();
 		const firstSegRect = segments[0].getBoundingClientRect();
@@ -619,7 +596,6 @@ export function wireTranscript(
 	positionTrack();
 
 	const getTimeFromY = (clientY: number): number => {
-		// Find which segment the Y position falls within
 		for (let i = segments.length - 1; i >= 0; i--) {
 			const rect = segments[i].getBoundingClientRect();
 			if (clientY >= rect.top) {
@@ -682,7 +658,6 @@ export function wireTranscript(
 			}
 		}
 
-		// Fallback to Y position
 		const rect = seg.getBoundingClientRect();
 		const progress = Math.min(1, Math.max(0, (e.clientY - rect.top) / rect.height));
 		seekTo(start + progress * (end - start));

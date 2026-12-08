@@ -27,7 +27,6 @@ export async function sendExtractContent(tabId: number, selector: string, attrib
  * Used by the renderer for for loops and conditionals.
  */
 export async function resolveSelector(tabId: number, selectorExpr: string): Promise<any> {
-	// Parse the selector expression (selector:... or selectorHtml:...)
 	// Format: selector:cssSelector or selectorHtml:cssSelector
 	// May include attribute selector: selector:cssSelector?attr
 	const selectorRegex = /^(selector|selectorHtml):(.*?)(?:\?(.*))?$/;
@@ -46,7 +45,6 @@ export async function resolveSelector(tabId: number, selectorExpr: string): Prom
 	try {
 		const response = await sendExtractContent(tabId, selector, attribute, extractHtml);
 
-		// Return the raw content (could be array or string)
 		return response ? response.content : undefined;
 	} catch (error) {
 		console.error('Error extracting content by selector:', error, { selector, attribute, extractHtml });

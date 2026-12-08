@@ -10,12 +10,8 @@ import type { HighlighterAPI } from './highlighter';
 import * as localHighlighter from './highlighter';
 import { removeExistingHighlights as localRemoveExistingHighlights } from './highlighter-overlays';
 
-// Bridge: on a live page with reader mode (case 2), content.js already loaded
-// and owns the highlighter module. reader-script.js delegates to it via this
-// window global to avoid two independent `highlights[]` arrays on the same
-// tab. On the standalone reader.html (case 3), no content.js exists — the
-// direct import is the only copy and serves as the fallback. Cached after
-// first resolution so the fallback spread doesn't re-allocate per call.
+// Live reader mode delegates to content.js to avoid duplicate highlight state.
+// Standalone reader.html uses the local import; cache the fallback to avoid repeated allocation.
 let _hl: HighlighterAPI;
 function hl(): HighlighterAPI {
 	return _hl ??= window.__obsidianHighlighter ?? {
@@ -35,7 +31,6 @@ import { setElementHTML, setSVGChildren, serializeChildren } from './dom-utils';
 
 hljs.registerLanguage('knap', knapSyntax);
 
-// Mobile viewport settings
 const VIEWPORT = 'width=device-width, initial-scale=1, maximum-scale=1';
 
 import { ReaderSettings } from '../types/types';
@@ -97,14 +92,12 @@ export class Reader {
 		if (config.viewBox) svg.setAttribute('viewBox', config.viewBox);
 		if (config.className) svg.setAttribute('class', config.className);
 		
-		// Default attributes for all SVGs
 		svg.setAttribute('fill', 'none');
 		svg.setAttribute('stroke', 'currentColor');
 		svg.setAttribute('stroke-width', config.strokeWidth || '1.5');
 		svg.setAttribute('stroke-linecap', 'round');
 		svg.setAttribute('stroke-linejoin', 'round');
 		
-		// Add paths
 		if (config.paths) {
 			config.paths.forEach(pathData => {
 				const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
@@ -113,7 +106,6 @@ export class Reader {
 			});
 		}
 		
-		// Add circles
 		if (config.circles) {
 			config.circles.forEach(circleData => {
 				const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
@@ -125,7 +117,6 @@ export class Reader {
 			});
 		}
 
-		// Add rects
 		if (config.rects) {
 			config.rects.forEach(rectData => {
 				const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
@@ -185,11 +176,9 @@ export class Reader {
 	}
 
 	private static injectSettingsBar(doc: Document) {
-		// Create settings bar
 		const settingsBar = doc.createElement('div');
 		settingsBar.className = 'obsidian-reader-settings';
 
-		// Trigger button (always visible)
 		const trigger = doc.createElement('button');
 		trigger.className = 'obsidian-reader-settings-trigger nav-btn';
 		trigger.setAttribute('aria-label', getMessage('settings'));
@@ -204,14 +193,12 @@ export class Reader {
 			settingsBar.classList.toggle('is-open');
 		});
 
-		// Close when clicking outside
 		doc.addEventListener('click', (e) => {
 			if (!settingsBar.contains(e.target as Node)) {
 				settingsBar.classList.remove('is-open');
 			}
 		});
 
-		// Highlighter button
 		const highlighterBtn = doc.createElement('button');
 		highlighterBtn.className = 'obsidian-reader-settings-trigger nav-btn';
 		highlighterBtn.setAttribute('aria-label', getMessage('highlighter'));
@@ -225,7 +212,6 @@ export class Reader {
 			await Reader.toggleHighlighter(doc);
 		});
 
-		// Sync active state with highlighter mode
 		const syncHighlighterBtn = () => {
 			highlighterBtn.classList.toggle('is-active', doc.body.classList.contains('obsidian-highlighter-active'));
 		};
@@ -233,7 +219,6 @@ export class Reader {
 		this.highlighterObserver = new MutationObserver(syncHighlighterBtn);
 		this.highlighterObserver.observe(doc.body, { attributes: true, attributeFilter: ['class'] });
 
-		// Clip button with dropdown
 		const clipButton = doc.createElement('button');
 		clipButton.className = 'obsidian-reader-settings-trigger nav-btn';
 		clipButton.setAttribute('aria-label', getMessage('addToObsidian'));
@@ -322,7 +307,6 @@ export class Reader {
 			paths: ['M3 5h.01', 'M3 12h.01', 'M3 19h.01', 'M8 5h13', 'M8 12h13', 'M8 19h13'],
 		}));
 
-		// Create mobile outline overlay
 		const outlineOverlay = doc.createElement('div');
 		outlineOverlay.className = 'obsidian-reader-outline-overlay';
 
@@ -403,11 +387,9 @@ export class Reader {
 
 		triggerGroup.addEventListener('mouseenter', showButtons);
 
-		// Create settings controls container
 		const controlsContainer = doc.createElement('div');
 		controlsContainer.className = 'obsidian-reader-settings-controls';
 
-		// Font size controls group
 		const fontGroup = doc.createElement('div');
 		fontGroup.className = 'obsidian-reader-settings-controls-group';
 
@@ -432,7 +414,6 @@ export class Reader {
 		fontGroup.appendChild(decreaseFontBtn);
 		fontGroup.appendChild(increaseFontBtn);
 
-		// Width controls group
 		const widthGroup = doc.createElement('div');
 		widthGroup.className = 'obsidian-reader-settings-controls-group';
 
@@ -456,7 +437,6 @@ export class Reader {
 		widthGroup.appendChild(decreaseWidthBtn);
 		widthGroup.appendChild(increaseWidthBtn);
 
-		// Line height controls group
 		const lineHeightGroup = doc.createElement('div');
 		lineHeightGroup.className = 'obsidian-reader-settings-controls-group';
 
@@ -480,7 +460,6 @@ export class Reader {
 		lineHeightGroup.appendChild(decreaseLineHeightBtn);
 		lineHeightGroup.appendChild(increaseLineHeightBtn);
 
-		// Theme select
 		const themeWrapper = doc.createElement('div');
 		themeWrapper.className = 'obsidian-reader-settings-select-wrapper';
 		themeWrapper.appendChild(this.createSVG({
@@ -517,7 +496,6 @@ export class Reader {
 		}
 		themeWrapper.appendChild(themeSelect);
 
-		// Theme mode select
 		const themeModeWrapper = doc.createElement('div');
 		themeModeWrapper.className = 'obsidian-reader-settings-select-wrapper';
 
@@ -567,7 +545,6 @@ export class Reader {
 
 
 
-		// Settings button
 		const settingsBtn = doc.createElement('button');
 		settingsBtn.className = 'obsidian-reader-settings-link-button';
 		settingsBtn.setAttribute('aria-label', getMessage('readerSettings'));
@@ -585,7 +562,6 @@ export class Reader {
 			browser.runtime.sendMessage({ action: 'openSettings', section: 'reader' });
 		});
 
-		// Font select
 		const fontWrapper = doc.createElement('div');
 		fontWrapper.className = 'obsidian-reader-settings-select-wrapper';
 		fontWrapper.appendChild(this.createSVG({
@@ -623,7 +599,6 @@ export class Reader {
 		fontNotice.style.display = 'none';
 		this.fontNotice = fontNotice;
 
-		// Assemble everything
 		const typographyGroup = doc.createElement('div');
 		typographyGroup.className = 'obsidian-reader-settings-typography-group';
 		typographyGroup.appendChild(fontGroup);
@@ -654,7 +629,6 @@ export class Reader {
 		doc.body.appendChild(settingsBar);
 		this.settingsBar = settingsBar;
 
-		// Initialize values from settings
 		this.updateFontSize(doc, parseInt(getComputedStyle(doc.documentElement).getPropertyValue('--font-text-size')));
 		this.updateWidth(doc, parseInt(getComputedStyle(doc.documentElement).getPropertyValue('--line-width')));
 		this.updateLineHeight(doc, parseFloat(getComputedStyle(doc.documentElement).getPropertyValue('--line-height-normal')));
@@ -690,19 +664,16 @@ export class Reader {
 			}
 		});
 
-		// Add theme select event listener
 		themeSelect.value = this.getEffectiveTheme();
 		themeSelect.addEventListener('change', () => {
 			this.updateTheme(doc, themeSelect.value);
 		});
 
-		// Add theme mode select event listener
 		themeModeSelect.value = this.settings.appearance;
 		themeModeSelect.addEventListener('change', () => {
 			this.updateThemeMode(doc, themeModeSelect.value as 'auto' | 'light' | 'dark');
 		});
 
-		// Add font select event listener
 		fontSelect.value = this.settings.defaultFont;
 		fontSelect.addEventListener('change', () => {
 			this.settings.defaultFont = fontSelect.value;
@@ -892,7 +863,6 @@ export class Reader {
 		const article = doc.querySelector('article');
 		if (!article) return null;
 
-		// Get the existing outline container
 		const outline = doc.querySelector('.obsidian-reader-outline') as HTMLElement;
 		if (!outline) return null;
 
@@ -908,17 +878,14 @@ export class Reader {
 			outline.style.display = ''; 
 		}
 
-		// Add unique IDs to headings if they don't have them
 		headings.forEach((heading, index) => {
 			if (!heading.id) {
 				heading.id = `heading-${index}`;
 			}
 		});
 
-		// Create outline items and store references
 		const outlineItems = new Map();
 
-		// Add title as first outline item
 		const titleHeading = doc.querySelector('.obsidian-reader-content h1');
 		if (title && titleHeading) {
 			const titleItem = doc.createElement('div');
@@ -977,7 +944,6 @@ export class Reader {
 			outline.appendChild(item);
 			outlineItems.set(heading, item);
 			
-			// Update tracking variables
 			lastHeadingAtLevel[level] = { element: heading, depth };
 		});
 
@@ -998,7 +964,6 @@ export class Reader {
 			});
 		};
 
-		// Set up intersection observer for headings
 		const allHeadings = [titleHeading, ...headings].filter(Boolean) as Element[];
 
 		// Suppress observer until user scrolls — on initial load images
@@ -1064,7 +1029,6 @@ export class Reader {
 			observer.observe(heading);
 		});
 
-		// Add footnotes link if there are footnotes
 		const footnotes = article.querySelector('#footnotes');
 		if (footnotes) {
 			const item = doc.createElement('div');
@@ -1081,7 +1045,6 @@ export class Reader {
 			observer.observe(footnotes);
 		}
 
-		// Populate mobile outline overlay
 		const outlineOverlay = doc.querySelector('.obsidian-reader-outline-overlay') as HTMLElement;
 		const outlineBtn = doc.querySelector('.nav-btn-outline') as HTMLElement;
 		if (outlineOverlay && outlineBtn) {
@@ -1102,7 +1065,6 @@ export class Reader {
 				clone.addEventListener('click', () => {
 					closeOutline();
 
-					// Find the heading element for this outline item
 					const entry = headingEntries[index];
 					if (entry) {
 						const [heading] = entry;
@@ -1146,7 +1108,6 @@ export class Reader {
 	// Clean up event listeners and DOM elements from the previous page.
 	// Called before updateReaderContent to prevent stale state.
 	private static teardownContent(doc: Document) {
-		// Outline
 		if (this.observer) {
 			this.observer.disconnect();
 			this.observer = null;
@@ -1162,7 +1123,6 @@ export class Reader {
 		const outlineOverlay = doc.querySelector('.obsidian-reader-outline-overlay') as HTMLElement;
 		if (outlineOverlay) outlineOverlay.textContent = '';
 
-		// Footnotes
 		doc.querySelector('.footnote-popover')?.remove();
 		if (this.footnoteClickHandler) {
 			doc.removeEventListener('click', this.footnoteClickHandler);
@@ -1179,14 +1139,12 @@ export class Reader {
 		this.activePopover = null;
 		this.activeFootnoteLink = null;
 
-		// Lightbox
 		if (this.lightboxKeyHandler) {
 			doc.removeEventListener('keydown', this.lightboxKeyHandler);
 			this.lightboxKeyHandler = null;
 		}
 		doc.querySelector('.obsidian-reader-lightbox')?.remove();
 
-		// Highlights
 		hl().removeExistingHighlights();
 	}
 
@@ -1214,7 +1172,6 @@ export class Reader {
 			lastParagraph.appendChild(backlink);
 		});
 
-		// Handle footnote clicks
 		this.footnoteClickHandler = (e: Event) => {
 			const target = e.target as HTMLElement;
 
@@ -1238,7 +1195,6 @@ export class Reader {
 
 			const footnoteLink = target.closest('a[href*="#fn:"]') as HTMLAnchorElement;
 
-			// Close active popover if clicking outside
 			if (!footnoteLink && !target.closest('.footnote-popover')) {
 				this.hideFootnotePopover();
 				return;
@@ -1247,7 +1203,6 @@ export class Reader {
 			if (footnoteLink) {
 				e.preventDefault();
 
-				// Toggle if clicking the same footnote
 				if (this.activeFootnoteLink === footnoteLink) {
 					this.hideFootnotePopover();
 					return;
@@ -1262,18 +1217,15 @@ export class Reader {
 				const footnote = doc.getElementById(footnoteId);
 
 				if (footnote) {
-					// Remove the return link from the content
 					const content = footnote.cloneNode(true) as HTMLElement;
 					const returnLink = content.querySelector('a[title="return to article"]');
 					returnLink?.remove();
 
-					// Show popover
 					popover.textContent = '';
 					const clonedContent = content.cloneNode(true) as HTMLElement;
 					popover.appendChild(clonedContent);
 					this.showFootnotePopover(popover, footnoteLink);
 
-					// Update active states
 					if (this.activeFootnoteLink) {
 						this.activeFootnoteLink.classList.remove('active');
 					}
@@ -1312,7 +1264,7 @@ export class Reader {
 	}
 
 	private static positionPopover(popover: HTMLElement, link: HTMLAnchorElement) {
-		const ARROW_HEIGHT = 16; // Height of the arrow
+		const ARROW_HEIGHT = 16;
 		const isMobile = window.matchMedia('(pointer: coarse)').matches;
 		const VIEWPORT_PADDING = isMobile ? 40 : 20; // Minimum distance from viewport edges
 		const VERTICAL_SPACING = 8; // Space between popover and link
@@ -1326,36 +1278,29 @@ export class Reader {
 		popover.style.left = '0';
 		const popoverRect = popover.getBoundingClientRect();
 
-		// Determine if popover should appear above or below
 		const spaceBelow = viewportHeight - linkRect.bottom - ARROW_HEIGHT - VIEWPORT_PADDING;
 		const spaceAbove = linkRect.top - ARROW_HEIGHT - VIEWPORT_PADDING;
 		const showBelow = spaceBelow >= popoverRect.height || spaceBelow >= spaceAbove;
 
-		// Calculate vertical position
 		let top = showBelow
 			? linkRect.bottom + ARROW_HEIGHT + VERTICAL_SPACING
 			: linkRect.top - popoverRect.height - ARROW_HEIGHT - VERTICAL_SPACING;
 
-		// Calculate horizontal position (centered with link)
 		let left = linkRect.left + (linkRect.width / 2) - (popoverRect.width / 2);
 
-		// Adjust horizontal position if it would overflow
 		if (left < VIEWPORT_PADDING) {
 			left = VIEWPORT_PADDING;
 		} else if (left + popoverRect.width > viewportWidth - VIEWPORT_PADDING) {
 			left = viewportWidth - popoverRect.width - VIEWPORT_PADDING;
 		}
 
-		// Position the arrow relative to the link
 		const arrowOffset = Math.max(0, Math.min(
 			linkRect.left + (linkRect.width / 2) - left,
 			popoverRect.width
 		));
 
-		// Update arrow position with CSS custom property
 		popover.style.setProperty('--arrow-offset', `${arrowOffset}px`);
 
-		// Set position and data attribute for arrow direction
 		popover.style.top = `${top}px`;
 		popover.style.left = `${left}px`;
 		popover.setAttribute('data-position', showBelow ? 'bottom' : 'top');
@@ -1390,7 +1335,6 @@ export class Reader {
 				const nativeClearTimeout = window.clearTimeout.bind(window);
 				const nativeClearInterval = window.clearInterval.bind(window);
 
-				// Clear all timeouts and intervals
 				let id = window.setTimeout(() => {}, 0);
 				while (id--) {
 					try {
@@ -1427,10 +1371,8 @@ export class Reader {
 	}
 
 	private static initializeCodeHighlighting(doc: Document) {
-		// Find all pre > code blocks
 		const codeBlocks = doc.querySelectorAll('pre > code');
 		codeBlocks.forEach(block => {
-			// Try to detect the language from class
 			const classes = block.className.split(' ');
 			const languageClass = classes.find(c => c.startsWith('language-'));
 			const language = languageClass ? languageClass.replace('language-', '') : '';
@@ -1451,7 +1393,6 @@ export class Reader {
 			}
 		});
 
-		// Also highlight inline code with specified language
 		const inlineCode = doc.querySelectorAll('code:not(pre > code)');
 		inlineCode.forEach(code => {
 			const classes = code.className.split(' ');
@@ -1467,7 +1408,6 @@ export class Reader {
 	}
 
 	private static initializeCopyButtons(doc: Document) {
-		// Find all pre > code blocks
 		const codeBlocks = doc.querySelectorAll('pre > code');
 		codeBlocks.forEach(block => {
 			const pre = block.parentElement as HTMLElement;
@@ -1475,7 +1415,6 @@ export class Reader {
 			const button = doc.createElement('button');
 			button.className = 'copy-button';
 			
-			// Create copy SVG
 			const svg = this.createSVG({
 				width: '16',
 				height: '16',
@@ -1488,16 +1427,13 @@ export class Reader {
 
 			button.addEventListener('click', async () => {
 				try {
-					// Get the raw text content without HTML tags
 					const text = block.textContent || '';
 					const success = await copyToClipboard(text);
 					
 					if (success) {
-						// Show success state
 						button.classList.add('copied');
 						button.textContent = '';
 						
-						// Create check icon
 						const checkSvg = this.createSVG({
 							width: '16',
 							height: '16',
@@ -1507,11 +1443,10 @@ export class Reader {
 						});
 						button.appendChild(checkSvg);
 						
-						// Reset after 2 seconds
 						setTimeout(() => {
 							button.classList.remove('copied');
 							button.textContent = '';
-							button.appendChild(svg); // Re-add original SVG
+							button.appendChild(svg);
 						}, 2000);
 					} else {
 						console.log('Reader', 'Error copying code: clipboard operation failed');
@@ -1604,7 +1539,6 @@ export class Reader {
 			authorEl.style.backgroundColor = `color-mix(in srgb, var(${this.usernameToColor(username)}) 20%, transparent)`;
 		});
 
-		// Add collapse/expand button to each comment
 		commentsEl.querySelectorAll<HTMLElement>('.comment').forEach((comment) => {
 			const metadata = comment.querySelector('.comment-metadata');
 			if (!metadata) return;
@@ -1757,17 +1691,14 @@ export class Reader {
 	}
 
 	private static initializeLightbox(doc: Document) {
-		// Create lightbox container
 		this.lightbox = doc.createElement('div');
 		this.lightbox.className = 'obsidian-reader-lightbox theme-dark';
 		this.lightbox.setAttribute('role', 'dialog');
 		this.lightbox.setAttribute('aria-modal', 'true');
-		// Create lightbox
 		const closeButton = doc.createElement('button');
 		closeButton.className = 'lightbox-close';
 		closeButton.setAttribute('aria-label', getMessage('readerCloseImageViewer'));
 		
-		// Create close button SVG
 		const closeSvg = this.createSVG({
 			width: '20',
 			height: '20',
@@ -1776,7 +1707,6 @@ export class Reader {
 		});
 		closeButton.appendChild(closeSvg);
 		
-		// Create content structure
 		const lightboxContent = doc.createElement('div');
 		lightboxContent.className = 'lightbox-content';
 		
@@ -1793,13 +1723,10 @@ export class Reader {
 		this.lightbox.appendChild(lightboxContent);
 		doc.body.appendChild(this.lightbox);
 
-		// Get all images in the article
 		const article = doc.querySelector('article');
 		if (article) {
-			// Get standalone images
 			const standaloneImages = Array.from(article.querySelectorAll('img:not(a img):not(figure img)')) as HTMLImageElement[];
 			
-			// Get images in links that point to image files
 			const linkedImages = Array.from(article.querySelectorAll('a:not(figure a) img')).filter(img => {
 				const link = (img as HTMLImageElement).closest('a');
 				if (!link) return false;
@@ -1809,7 +1736,6 @@ export class Reader {
 					   href.endsWith('.webp') || href.endsWith('.avif');
 			}) as HTMLImageElement[];
 
-			// Get figure images
 			const figures = Array.from(article.querySelectorAll('figure'));
 			const figureImages = figures.flatMap(figure => {
 				const images = Array.from(figure.querySelectorAll('img')) as HTMLImageElement[];
@@ -1822,7 +1748,6 @@ export class Reader {
 
 			this.images = [...standaloneImages, ...linkedImages, ...figureImages];
 
-			// Add click handlers
 			this.images.forEach((img, index) => {
 				const figure = (img as any).figureElement;
 				const parentLink = img.closest('a');
@@ -1845,7 +1770,6 @@ export class Reader {
 					expandButton.className = 'image-expand-button';
 					expandButton.setAttribute('aria-label', getMessage('readerViewFullSize'));
 					
-					// Create expand SVG
 					const expandSvg = this.createSVG({
 						width: '16',
 						height: '16',
@@ -1855,7 +1779,6 @@ export class Reader {
 					expandButton.appendChild(expandSvg);
 					wrapper.appendChild(expandButton);
 
-					// Handle expand button click
 					expandButton.addEventListener('click', (e) => {
 						e.preventDefault();
 						e.stopPropagation();
@@ -1872,7 +1795,6 @@ export class Reader {
 					expandButton.className = 'image-expand-button';
 					expandButton.setAttribute('aria-label', getMessage('readerViewFullSize'));
 					
-					// Create expand SVG
 					const expandSvg = this.createSVG({
 						width: '16',
 						height: '16',
@@ -1897,17 +1819,14 @@ export class Reader {
 			});
 		}
 
-		// Close button handler - use the closeButton we already created
 		closeButton.addEventListener('click', () => this.closeLightbox());
 
-		// Click outside to close
 		this.lightbox.addEventListener('click', (e) => {
 			if (e.target === this.lightbox) {
 				this.closeLightbox();
 			}
 		});
 
-		// Keyboard navigation
 		this.lightboxKeyHandler = (e: KeyboardEvent) => {
 			if (!this.lightbox?.classList.contains('active')) return;
 
@@ -1934,7 +1853,6 @@ export class Reader {
 		const captionContainer = this.lightbox.querySelector('.lightbox-caption');
 		
 		if (container && captionContainer) {
-			// Clear previous content
 			container.textContent = '';
 			captionContainer.textContent = '';
 			
@@ -1991,10 +1909,8 @@ export class Reader {
 
 			this.hasApplied = true;
 
-			// Clipper iframe container
 			const clipperIframeContainer = doc.getElementById('obsidian-clipper-container');
 
-			// Load saved settings
 			await this.loadSettings();
 
 			// Capture YouTube video state before cleanup destroys the player
@@ -2054,10 +1970,8 @@ export class Reader {
 				});
 			}
 
-			// Remove page scripts and their effects
 			this.cleanupScripts(doc);
 
-			// Clear body attributes
 			while (doc.body.attributes.length > 0) {
 				doc.body.removeAttribute(doc.body.attributes[0].name);
 			}
@@ -2072,14 +1986,12 @@ export class Reader {
 				htmlElement.removeAttribute(htmlElement.attributes[0].name);
 			}
 
-			// Restore lang and dir if they existed
 			if (lang) htmlElement.setAttribute('lang', lang);
 			if (dir) htmlElement.setAttribute('dir', dir);
 
 			// Clean up head - remove unwanted elements but keep meta tags and non-stylesheet links
 			const head = doc.head;
 
-			// Remove base tags
 			const baseTags = head.querySelectorAll('base');
 			baseTags.forEach(el => el.remove());
 
@@ -2134,22 +2046,18 @@ export class Reader {
 				doc.body.textContent = '';
 			}
 
-			// Create main container
 			const readerContainer = doc.createElement('div');
 			readerContainer.className = 'obsidian-reader-container';
 
-			// Create left sidebar
 			const leftSidebar = doc.createElement('div');
 			leftSidebar.className = 'obsidian-reader-left-sidebar';
 			const outline = doc.createElement('div');
 			outline.className = 'obsidian-reader-outline';
 			leftSidebar.appendChild(outline);
 
-			// Create content area
 			const readerContent = doc.createElement('div');
 			readerContent.className = 'obsidian-reader-content';
 
-			// Create main element
 			main = doc.createElement('main');
 
 			// Create article placeholder with loading spinner
@@ -2171,7 +2079,6 @@ export class Reader {
 			footer.style.display = 'none';
 			readerContent.appendChild(footer);
 
-			// Create right sidebar
 			const rightSidebar = doc.createElement('div');
 			rightSidebar.className = 'obsidian-reader-right-sidebar';
 
@@ -2181,7 +2088,6 @@ export class Reader {
 			readerContainer.appendChild(rightSidebar);
 			doc.body.appendChild(readerContainer);
 
-			// Add reader classes and attributes
 			doc.documentElement.classList.add('obsidian-reader-active');
 
 			// Load the highlighter stylesheet. On a live page (case 2), this
@@ -2192,7 +2098,6 @@ export class Reader {
 			// Apply theme mode (sets theme-light/dark), then effective theme
 			this.updateThemeMode(doc, this.settings.appearance);
 
-			// Initialize settings from local storage
 			doc.documentElement.style.setProperty('--font-text-size', `${this.settings.fontSize}px`);
 			doc.documentElement.style.setProperty('--line-height-normal', this.settings.lineHeight.toString());
 			doc.documentElement.style.setProperty('--line-width', `${this.settings.maxWidth}em`);
@@ -2207,7 +2112,6 @@ export class Reader {
 				doc.head.appendChild(styleEl);
 			}
 
-			// Add settings bar
 			this.injectSettingsBar(doc);
 
 			// Re-activate highlighter if it was active before entering Reader
@@ -2238,13 +2142,11 @@ export class Reader {
 			// floating button that converts the selection into a highlight.
 			Reader.registerSelectionToHighlightButton(doc);
 
-			// Set up color scheme media query listener
 			this.colorSchemeMediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
 			this.colorSchemeMediaQuery.addEventListener('change', (e) => this.handleColorSchemeChange(e, doc));
 
 			this.isActive = true;
 
-			// Signal view transition that DOM update is complete
 			if (resolveViewTransition) {
 				resolveViewTransition();
 			}
@@ -2255,7 +2157,6 @@ export class Reader {
 			// If reader was toggled off while waiting, abort
 			if (!this.isActive) return;
 
-			// Remove loading spinner
 			spinner.remove();
 
 			if (!content) {
@@ -2275,7 +2176,6 @@ export class Reader {
 			if (isYouTube) {
 				const iframe = article.querySelector('iframe[src*="youtube.com/embed/"]') as HTMLIFrameElement;
 				if (iframe && youtubeVideoElement) {
-					// Use the original video element instead of an iframe
 					youtubeVideoElement.className = 'reader-video-player';
 					youtubeVideoElement.removeAttribute('style');
 					youtubeVideoElement.setAttribute('controls', '');
@@ -2539,14 +2439,12 @@ export class Reader {
 	private static populateArticle(
 		doc: Document, main: HTMLElement, article: HTMLElement, content: ReaderContent
 	): void {
-		// Title
 		if (content.title) {
 			const h1 = doc.createElement('h1');
 			h1.textContent = content.title;
 			main.insertBefore(h1, article);
 		}
 
-		// Metadata
 		let formattedDate = '';
 		if (content.published) {
 			try {
@@ -2612,7 +2510,6 @@ export class Reader {
 			main.insertBefore(metadata, article);
 		}
 
-		// Article content
 		if (content.content) {
 			const contentParser = new DOMParser();
 			const contentDoc = contentParser.parseFromString(content.content, 'text/html');
@@ -2621,7 +2518,6 @@ export class Reader {
 			}
 		}
 
-		// Footer
 		const footer = doc.querySelector('.obsidian-reader-footer') as HTMLElement | null;
 		if (footer) {
 			const footerItems = [
@@ -2730,7 +2626,6 @@ export class Reader {
 		await this.initializeContentFeatures(doc, content.title);
 	}
 
-	// --- Reader page helpers (extension page context) ---
 
 	static async toggleReaderPageIframe(doc: Document): Promise<void> {
 		const containerId = 'obsidian-clipper-container';

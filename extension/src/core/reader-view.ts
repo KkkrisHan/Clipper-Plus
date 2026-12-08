@@ -25,7 +25,6 @@ document.addEventListener('DOMContentLoaded', async () => {
 		return;
 	}
 
-	// Show loading spinner with themed background while fetching
 	const loadingDiv = document.createElement('div');
 	loadingDiv.className = 'obsidian-reader-loading';
 	const loadingText = document.createElement('div');
@@ -68,7 +67,6 @@ document.addEventListener('DOMContentLoaded', async () => {
 		Reader.onNavigate = navigateInReader;
 		setPageUrl(url);
 
-		// Build content behind the loading overlay
 		document.body.textContent = '';
 
 		Object.defineProperty(document, 'URL', { value: url, configurable: true });
@@ -122,7 +120,6 @@ document.addEventListener('DOMContentLoaded', async () => {
 	}
 });
 
-// --- Fetch helpers ---
 
 async function proxyFetchAsResponse(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
 	const url = typeof input === 'string' ? input
@@ -174,7 +171,6 @@ async function proxyFetch(url: string): Promise<{ text: string; finalUrl: string
 	return { text: result.text, finalUrl: result.finalUrl || url };
 }
 
-// --- Redirect helpers ---
 
 // Detect redirect URL from small HTML pages (meta refresh or JS redirect)
 function detectHtmlRedirect(html: string): string | null {
@@ -202,7 +198,6 @@ async function fetchWithRedirects(url: string): Promise<{ html: string; finalUrl
 	return { html, finalUrl: url };
 }
 
-// --- SPA navigation ---
 
 async function loadArticle(newUrl: string) {
 	const originalUrl = newUrl;
@@ -322,7 +317,6 @@ function showUrlInput() {
 	input.focus();
 }
 
-// --- Reader theme ---
 
 async function applyReaderTheme() {
 	try {

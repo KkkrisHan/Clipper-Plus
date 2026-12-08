@@ -26,8 +26,8 @@ interface ProviderPresets {
 }
 
 const PROVIDERS_URL = 'https://raw.githubusercontent.com/obsidianmd/obsidian-clipper/refs/heads/main/providers.json';
-const PRESET_CACHE_DURATION = 5 * 60 * 1000; // 5 minutes
-const PRESET_RETRY_DELAY = 60 * 1000; // 1 minute
+const PRESET_CACHE_DURATION = 5 * 60 * 1000;
+const PRESET_RETRY_DELAY = 60 * 1000;
 const LOCAL_STORAGE_KEY = 'provider_presets';
 
 let cachedPresets: Record<string, PresetProvider> | null = null;
@@ -191,7 +191,6 @@ export async function initializeInterpreterSettings(): Promise<void> {
 		await loadSettings();
 		debugLog('Interpreter', 'Loaded general settings:', generalSettings);
 
-		// Ensure models and providers are valid arrays
 		if (!Array.isArray(generalSettings.models)) {
 			console.warn('Invalid models data, resetting to empty array');
 			generalSettings.models = [];
@@ -204,7 +203,6 @@ export async function initializeInterpreterSettings(): Promise<void> {
 		cachedPresetProviders = await getPresetProviders();
 		debugLog('Interpreter', 'Fetched preset providers:', cachedPresetProviders);
 
-		// Initialize lists with error handling
 		try {
 			initializeProviderList();
 		} catch (error) {
@@ -272,7 +270,6 @@ function initializeProviderList() {
 		a.name.toLowerCase().localeCompare(b.name.toLowerCase())
 	);
 
-	// Clear existing providers
 	providerList.textContent = '';
 	sortedProviders.forEach((provider, index) => {
 		const originalIndex = generalSettings.providers.findIndex(p => p.id === provider.id);
@@ -296,22 +293,18 @@ function createProviderListItem(provider: Provider, index: number): HTMLElement 
 
 	const hasNoKey = presetProvider?.apiKeyRequired && !provider.apiKey;
 
-	// Create provider list item info container
 	const providerListItemInfo = document.createElement('div');
 	providerListItemInfo.className = 'provider-list-item-info';
 	
-	// Create provider name container
 	const providerName = document.createElement('div');
 	providerName.className = 'provider-name';
 	
-	// Create provider icon container
 	const providerIconContainer = document.createElement('div');
 	providerIconContainer.className = 'provider-icon-container';
 	const providerIconSpan = document.createElement('span');
 	providerIconSpan.className = `provider-icon icon-${provider.name.toLowerCase().replace(/\s+/g, '-')}`;
 	providerIconContainer.appendChild(providerIconSpan);
 	
-	// Create provider name text
 	const providerNameText = document.createElement('div');
 	providerNameText.className = 'provider-name-text';
 	providerNameText.textContent = provider.name;
@@ -320,7 +313,6 @@ function createProviderListItem(provider: Provider, index: number): HTMLElement 
 	providerName.appendChild(providerNameText);
 	providerListItemInfo.appendChild(providerName);
 	
-	// Add no-key warning if needed
 	if (hasNoKey) {
 		const providerNoKey = document.createElement('span');
 		providerNoKey.className = 'provider-no-key';
@@ -339,11 +331,9 @@ function createProviderListItem(provider: Provider, index: number): HTMLElement 
 		providerListItemInfo.appendChild(providerNoKey);
 	}
 	
-	// Create provider list item actions container
 	const providerListItemActions = document.createElement('div');
 	providerListItemActions.className = 'provider-list-item-actions';
 	
-	// Create edit button
 	const editProviderBtn = document.createElement('button');
 	editProviderBtn.className = 'edit-provider-btn clickable-icon';
 	editProviderBtn.setAttribute('data-provider-id', provider.id);
@@ -352,7 +342,6 @@ function createProviderListItem(provider: Provider, index: number): HTMLElement 
 	editIcon.setAttribute('data-lucide', 'pen-line');
 	editProviderBtn.appendChild(editIcon);
 	
-	// Create delete button
 	const deleteProviderBtn = document.createElement('button');
 	deleteProviderBtn.className = 'delete-provider-btn clickable-icon';
 	deleteProviderBtn.setAttribute('data-provider-id', provider.id);
@@ -364,7 +353,6 @@ function createProviderListItem(provider: Provider, index: number): HTMLElement 
 	providerListItemActions.appendChild(editProviderBtn);
 	providerListItemActions.appendChild(deleteProviderBtn);
 	
-	// Assemble provider item
 	providerItem.appendChild(providerListItemInfo);
 	providerItem.appendChild(providerListItemActions);
 
@@ -478,16 +466,13 @@ async function showProviderModal(provider: Provider, index?: number) {
 			return;
 		}
 
-		// Clear and populate preset select
 		presetSelect.textContent = '';
 		
-		// Add custom option
 		const customOption = document.createElement('option');
 		customOption.value = '';
 		customOption.textContent = getMessage('custom');
 		presetSelect.appendChild(customOption);
 		
-		// Add preset options
 		Object.entries(cachedPresetProviders || {}).forEach(([id, preset]) => {
 			const option = document.createElement('option');
 			option.value = id;
@@ -641,7 +626,6 @@ export function initializeModelList() {
 	const modelList = document.getElementById('model-list');
 	if (!modelList) return;
 
-	// Clear existing models
 	modelList.textContent = '';
 	const sortedModels = [...generalSettings.models].filter(m => m).sort((a, b) => 
 		a.name.toLowerCase().localeCompare(b.name.toLowerCase())
@@ -667,14 +651,12 @@ function createModelListItem(model: ModelConfig, index: number): HTMLElement {
 
 	const provider = generalSettings.providers.find(p => p.id === model.providerId);
 
-	// Create drag handle
 	const dragHandle = document.createElement('div');
 	dragHandle.className = 'drag-handle';
 	const gripIcon = document.createElement('i');
 	gripIcon.setAttribute('data-lucide', 'grip-vertical');
 	dragHandle.appendChild(gripIcon);
 	
-	// Create model list item info
 	const modelListItemInfo = document.createElement('div');
 	modelListItemInfo.className = 'model-list-item-info';
 	
@@ -689,7 +671,6 @@ function createModelListItem(model: ModelConfig, index: number): HTMLElement {
 	if (provider?.name) {
 		modelProviderDiv.textContent = provider.name;
 	} else {
-		// Create unknown provider warning
 		const alertIcon = document.createElement('i');
 		alertIcon.setAttribute('data-lucide', 'alert-triangle');
 		modelProviderDiv.appendChild(alertIcon);
@@ -699,11 +680,9 @@ function createModelListItem(model: ModelConfig, index: number): HTMLElement {
 	modelListItemInfo.appendChild(modelNameDiv);
 	modelListItemInfo.appendChild(modelProviderDiv);
 	
-	// Create model list item actions
 	const modelListItemActions = document.createElement('div');
 	modelListItemActions.className = 'model-list-item-actions';
 	
-	// Create edit button
 	const editModelBtn = document.createElement('button');
 	editModelBtn.className = 'edit-model-btn clickable-icon';
 	editModelBtn.setAttribute('data-model-id', model.id);
@@ -712,7 +691,6 @@ function createModelListItem(model: ModelConfig, index: number): HTMLElement {
 	editIcon.setAttribute('data-lucide', 'pen-line');
 	editModelBtn.appendChild(editIcon);
 	
-	// Create duplicate button
 	const duplicateModelBtn = document.createElement('button');
 	duplicateModelBtn.className = 'duplicate-model-btn clickable-icon';
 	duplicateModelBtn.setAttribute('data-model-id', model.id);
@@ -721,7 +699,6 @@ function createModelListItem(model: ModelConfig, index: number): HTMLElement {
 	duplicateIcon.setAttribute('data-lucide', 'copy-plus');
 	duplicateModelBtn.appendChild(duplicateIcon);
 	
-	// Create delete button
 	const deleteModelBtn = document.createElement('button');
 	deleteModelBtn.className = 'delete-model-btn clickable-icon';
 	deleteModelBtn.setAttribute('data-model-id', model.id);
@@ -730,7 +707,6 @@ function createModelListItem(model: ModelConfig, index: number): HTMLElement {
 	deleteIcon.setAttribute('data-lucide', 'trash-2');
 	deleteModelBtn.appendChild(deleteIcon);
 	
-	// Create checkbox container
 	const checkboxContainer = document.createElement('div');
 	checkboxContainer.className = 'checkbox-container mod-small';
 	const checkbox = document.createElement('input');
@@ -739,13 +715,11 @@ function createModelListItem(model: ModelConfig, index: number): HTMLElement {
 	checkbox.checked = model.enabled;
 	checkboxContainer.appendChild(checkbox);
 	
-	// Assemble actions
 	modelListItemActions.appendChild(editModelBtn);
 	modelListItemActions.appendChild(duplicateModelBtn);
 	modelListItemActions.appendChild(deleteModelBtn);
 	modelListItemActions.appendChild(checkboxContainer);
 	
-	// Assemble model item
 	modelItem.appendChild(dragHandle);
 	modelItem.appendChild(modelListItemInfo);
 	modelItem.appendChild(modelListItemActions);
@@ -843,7 +817,6 @@ async function showModelModal(model: ModelConfig, index?: number) {
 			return;
 		}
 
-		// Clear existing provider options
 		providerSelect.textContent = '';
 		const defaultOption = document.createElement('option');
 		defaultOption.value = '';
@@ -867,7 +840,6 @@ async function showModelModal(model: ModelConfig, index?: number) {
 		nameInput.disabled = true;
 		providerModelIdInput.disabled = true;
 		modelSelectionContainer.style.display = 'none';
-		// Clear model selection radios
 		modelSelectionRadios.textContent = '';
 		modelIdDescriptionContainer.textContent = getMessage('providerModelIdDescription');
 
@@ -879,7 +851,6 @@ async function showModelModal(model: ModelConfig, index?: number) {
 			providerModelIdInput.value = (index !== undefined && model.providerId === selectedProviderId) ? model.providerModelId || '' : '';
 			nameInput.disabled = false;
 			providerModelIdInput.disabled = false;
-			// Clear model selection radios
 			modelSelectionRadios.textContent = '';
 			modelSelectionContainer.style.display = 'none';
 			modelIdDescriptionContainer.textContent = getMessage('providerModelIdDescription');
@@ -907,19 +878,16 @@ async function showModelModal(model: ModelConfig, index?: number) {
 						const radio = document.createElement('div');
 						radio.className = 'radio-option';
 						
-						// Create radio input
 						const radioInput = document.createElement('input');
 						radioInput.type = 'radio';
 						radioInput.name = 'model-selection';
 						radioInput.id = radioId;
 						radioInput.value = popModel.id;
 						
-						// Create label
 						const label = document.createElement('label');
 						label.setAttribute('for', radioId);
 						label.textContent = popModel.name;
 						
-						// Add recommended tag if applicable
 						if (popModel.recommended) {
 							label.appendChild(document.createTextNode(' '));
 							const tagSpan = document.createElement('span');
@@ -940,14 +908,12 @@ async function showModelModal(model: ModelConfig, index?: number) {
 					const otherRadio = document.createElement('div');
 					otherRadio.className = 'radio-option';
 					
-					// Create other radio input
 					const otherRadioInput = document.createElement('input');
 					otherRadioInput.type = 'radio';
 					otherRadioInput.name = 'model-selection';
 					otherRadioInput.id = 'model-other';
 					otherRadioInput.value = 'other';
 					
-					// Create other label
 					const otherLabel = document.createElement('label');
 					otherLabel.setAttribute('for', 'model-other');
 					otherLabel.textContent = getMessage('custom');
@@ -1000,12 +966,8 @@ async function showModelModal(model: ModelConfig, index?: number) {
 			providerModelIdInput.value = model.providerModelId || '';
 		} else {
 			if (sortedProviders.length > 0) {
-				// Maybe default to first provider? Or leave blank? Let's leave blank for now.
-				// providerSelect.value = sortedProviders[0].id; 
-				// updateModelOptions();
 			} else {
 				console.warn("No providers configured. Cannot add models.");
-				// Consider disabling the confirm button or showing a message.
 			}
 		}
 

@@ -81,14 +81,11 @@ async function checkUnusedStrings(): Promise<void> {
 	const SRC_DIR = path.join(__dirname, '../src');
 
 	try {
-		// Get all used message keys
 		const usedKeys = await findUsedMessages(SRC_DIR);
 
-		// Read English messages
 		const sourceFile = path.join(LOCALES_DIR, 'en', 'messages.json');
 		const sourceMessages: Messages = JSON.parse(await fs.promises.readFile(sourceFile, 'utf-8'));
 
-		// Find unused messages
 		const unusedKeys = Object.keys(sourceMessages).filter(key => !usedKeys.has(key));
 
 		if (unusedKeys.length > 0) {
@@ -102,7 +99,6 @@ async function checkUnusedStrings(): Promise<void> {
 			console.log('No unused strings found.');
 		}
 
-		// Log statistics
 		console.log('\nStatistics:');
 		console.log('-----------');
 		console.log(`Total strings: ${Object.keys(sourceMessages).length}`);

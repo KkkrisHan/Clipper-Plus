@@ -161,10 +161,8 @@ declare global {
 				try {
 					const defuddled = parseForClip(document);
 
-					// Convert HTML content to markdown
 					const markdown = createMarkdownContent(defuddled.content, document.URL);
 
-					// Copy to clipboard
 					const textArea = document.createElement("textarea");
 					textArea.value = markdown;
 					document.body.appendChild(textArea);
@@ -267,18 +265,13 @@ declare global {
 					return;
 				}
 
-				// Create a new DOMParser
 				const parser = new DOMParser();
-				// Parse the document's HTML
 				const doc = parser.parseFromString(document.documentElement.outerHTML, 'text/html');
 
-				// Remove all script and style elements
 				doc.querySelectorAll('script, style').forEach(el => el.remove());
 
-				// Remove style attributes from all elements
 				doc.querySelectorAll('*').forEach(el => el.removeAttribute('style'));
 
-				// Convert all relative URLs to absolute
 				doc.querySelectorAll('[src], [href]').forEach(element => {
 					['src', 'href', 'srcset'].forEach(attr => {
 						const value = element.getAttribute(attr);
@@ -306,7 +299,6 @@ declare global {
 					});
 				});
 
-				// Get the modified HTML without scripts, styles, and style attributes
 				const cleanedHtml = doc.documentElement.outerHTML;
 
 				const response: ContentResponse = {
@@ -383,23 +375,19 @@ declare global {
 				
 				let elementToHighlight: Element | null = null;
 
-				// Function to compare URLs, handling both absolute and relative paths
 				const urlMatches = (elementSrc: string, targetSrc: string) => {
 					const elementUrl = new URL(elementSrc, pageUrl);
 					const targetUrl = new URL(targetSrc, pageUrl);
 					return elementUrl.href === targetUrl.href;
 				};
 
-				// Try to find the element using the src attribute
 				elementToHighlight = document.querySelector(`${mediaType}[src="${srcUrl}"]`);
 
-				// If not found, try with relative URL
 				if (!elementToHighlight) {
 					const relativeSrc = new URL(srcUrl).pathname;
 					elementToHighlight = document.querySelector(`${mediaType}[src="${relativeSrc}"]`);
 				}
 
-				// If still not found, iterate through all elements of the media type
 				if (!elementToHighlight) {
 					const elements = Array.from(document.getElementsByTagName(mediaType));
 					for (const el of elements) {
@@ -488,11 +476,7 @@ declare global {
 		console.error('[Obsidian Clipper] Failed to initialize highlighter:', error);
 	});
 
-	// Expose highlighter API on window so reader-script.js (a separate
-	// webpack bundle injected when reader mode activates) can delegate
-	// all state operations to this single module instance. Without this,
-	// both bundles own a copy of highlighter.ts with independent mutable
-	// state — the bridge ensures one source of truth per tab.
+	// The separate reader-script.js bundle delegates to this highlighter instance to share one state per tab.
 	window.__obsidianHighlighter = {
 		toggleHighlighterMenu: highlighter.toggleHighlighterMenu,
 		handleTextSelection: highlighter.handleTextSelection,
@@ -512,10 +496,8 @@ declare global {
 		ensureHighlighterCSS: () => { ensureHighlighterCSS(); },
 	} satisfies highlighter.HighlighterAPI;
 
-	// Call updateHasHighlights when the page loads
 	window.addEventListener('load', updateHasHighlights);
 
-	// Deactivate highlighter mode on unload
 	function handlePageUnload() {
 		if (isHighlighterMode) {
 			highlighter.toggleHighlighterMenu(false);
@@ -526,15 +508,11 @@ declare global {
 
 	window.addEventListener('beforeunload', handlePageUnload);
 
-	// Listen for custom events from the reader script
 	document.addEventListener('obsidian-reader-init', async () => {
-		// Find the highlighter button
 		const button = document.querySelector('[data-action="toggle-highlighter"]');
 		if (button) {
-			// Handle highlighter button clicks
 			button.addEventListener('click', async (e) => {
 				try {
-					// First try to get the tab ID from the background script
 					const response = await browser.runtime.sendMessage({ action: "ensureContentScriptLoaded" });
 					
 					let tabId: number | undefined;
@@ -542,7 +520,6 @@ declare global {
 						tabId = (response as { tabId: number }).tabId;
 					}
 
-					// If we didn't get a tab ID, try to get it from the background script
 					if (!tabId) {
 						try {
 							const response = await browser.runtime.sendMessage({ action: "getActiveTab" }) as { tabId?: number; error?: string };

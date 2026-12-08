@@ -76,16 +76,13 @@ export async function showVariables(isUpdate: boolean = false) {
 			const headerDiv = document.createElement('div');
 			headerDiv.className = 'variables-header';
 			
-			// Create header title container
 			const headerTitleDiv = document.createElement('div');
 			headerTitleDiv.className = 'variables-header-title';
 			
-			// Create title
 			const titleH3 = document.createElement('h3');
 			titleH3.textContent = getMessage('pageVariables');
 			headerTitleDiv.appendChild(titleH3);
 			
-			// Create close button
 			const closeSpan = document.createElement('span');
 			closeSpan.className = 'close-panel clickable-icon';
 			closeSpan.setAttribute('aria-label', getMessage('close'));
@@ -97,19 +94,16 @@ export async function showVariables(isUpdate: boolean = false) {
 			
 			headerDiv.appendChild(headerTitleDiv);
 			
-			// Create search input
 			const searchInput = document.createElement('input');
 			searchInput.type = 'text';
 			searchInput.id = 'variables-search';
 			searchInput.placeholder = getMessage('searchVariables');
 			headerDiv.appendChild(searchInput);
 			
-			// Create variable list container
 			const variableListDiv = document.createElement('div');
 			variableListDiv.className = 'variable-list';
 			populateVariableList(variableListDiv, currentVariables);
 			
-			// Append to panel
 			variablesPanel.appendChild(headerDiv);
 			variablesPanel.appendChild(variableListDiv);
 
@@ -118,7 +112,6 @@ export async function showVariables(isUpdate: boolean = false) {
 			isPanelOpen = true;
 			initializeIcons();
 
-			// Setup event listeners with references to the created elements
 			searchInput.addEventListener('input', debounce(handleVariableSearch, 300));
 			closeSpan.addEventListener('click', function() {
 				variablesPanel.classList.remove('show');
@@ -235,13 +228,11 @@ function highlightText(element: HTMLElement, searchTerm: string) {
 	let match;
 	
 	while ((match = regex.exec(originalText)) !== null) {
-		// Add text before match
 		if (match.index > lastIndex) {
 			const textNode = document.createTextNode(originalText.slice(lastIndex, match.index));
 			element.appendChild(textNode);
 		}
 		
-		// Add highlighted match
 		const mark = document.createElement('mark');
 		mark.textContent = match[0];
 		element.appendChild(mark);
@@ -249,7 +240,6 @@ function highlightText(element: HTMLElement, searchTerm: string) {
 		lastIndex = match.index + match[0].length;
 	}
 	
-	// Add remaining text
 	if (lastIndex < originalText.length) {
 		const textNode = document.createTextNode(originalText.slice(lastIndex));
 		element.appendChild(textNode);

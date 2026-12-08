@@ -125,19 +125,16 @@ export async function setLanguage(language: string): Promise<void> {
 	});
 }
 
-// Helper function to match browser language to available languages
 export function matchBrowserLanguage(): string {
-	const browserLang = browser.i18n.getUILanguage().toLowerCase().split('-')[0]; // Get base language code
+	const browserLang = browser.i18n.getUILanguage().toLowerCase().split('-')[0];
 	const availableLangs = getAvailableLanguages()
 		.map(lang => lang.code)
-		.filter(code => code !== ''); // Exclude system default option
+		.filter(code => code !== '');
 
-	// If browser language matches an available language, use it
 	if (availableLangs.includes(browserLang)) {
 		return browserLang;
 	}
 
-	// Otherwise default to English
 	return 'en';
 }
 
@@ -149,18 +146,15 @@ export async function initializeI18n() {
 
 export function getMessage(messageName: string, substitutions?: string | string[]): string {
 	try {
-		// Load messages for the current language
 		const messages = require(`../_locales/${currentLanguage || 'en'}/messages.json`);
 		const messageObj = messages[messageName];
 
 		if (!messageObj) {
-			// If message not found in current language, try English
 			if (currentLanguage !== 'en') {
 				const enMessages = require('../_locales/en/messages.json');
 				const enMessageObj = enMessages[messageName];
 				if (enMessageObj) {
 					let text = enMessageObj.message;
-					// Handle substitutions and placeholders for English fallback
 					if (substitutions) {
 						const subsArray = Array.isArray(substitutions) ? substitutions : [substitutions];
 						subsArray.forEach((sub, index) => {
@@ -190,7 +184,6 @@ export function getMessage(messageName: string, substitutions?: string | string[
 			});
 		}
 
-		// Handle placeholders if they exist
 		if (messageObj.placeholders) {
 			Object.entries(messageObj.placeholders).forEach(([key, value]) => {
 				const placeholder = `$${key}$`;
@@ -209,7 +202,6 @@ export function getMessage(messageName: string, substitutions?: string | string[
 export async function translatePage() {
 	await initializeI18n();
 
-	// Translate elements with data-i18n attribute
 	document.querySelectorAll('[data-i18n]').forEach(element => {
 		const key = element.getAttribute('data-i18n');
 		if (key) {
@@ -223,7 +215,6 @@ export async function translatePage() {
 		}
 	});
 
-	// Translate elements with data-i18n-title attribute
 	document.querySelectorAll('[data-i18n-title]').forEach(element => {
 		const key = element.getAttribute('data-i18n-title');
 		if (key) {
@@ -232,7 +223,6 @@ export async function translatePage() {
 	});
 }
 
-// Helper function to get the effective language
 export async function getEffectiveLanguage(): Promise<{ code: string; isRTL: boolean }> {
 	const currentLang = await getCurrentLanguage();
 	const languageCode = currentLang && currentLang !== '' ? currentLang : matchBrowserLanguage();
@@ -243,7 +233,6 @@ export async function getEffectiveLanguage(): Promise<{ code: string; isRTL: boo
 }
 
 export function isRTLLanguage(languageCode: string): boolean {
-	// List of RTL language codes
 	const rtlLanguages = [
 		'ar',  // Arabic
 		'arc', // Aramaic
@@ -265,14 +254,11 @@ export function isRTLLanguage(languageCode: string): boolean {
 	return rtlLanguages.includes(languageCode.toLowerCase().split('-')[0]);
 }
 
-// Helper function to set up language and RTL support
 export async function setupLanguageAndDirection(): Promise<void> {
 	const { code: languageCode, isRTL } = await getEffectiveLanguage();
 
-	// Set HTML lang attribute
 	document.documentElement.setAttribute('lang', languageCode);
 
-	// Set RTL support
 	if (isRTL) {
 		document.documentElement.classList.add('mod-rtl');
 		document.documentElement.setAttribute('dir', 'rtl');

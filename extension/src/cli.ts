@@ -7,9 +7,6 @@ import { Template } from './types/types';
 import * as fs from 'fs';
 import * as path from 'path';
 
-// ---------------------------------------------------------------------------
-// Argument parsing
-// ---------------------------------------------------------------------------
 
 interface CliArgs {
 	url: string;
@@ -119,9 +116,6 @@ function parseArgs(argv: string[]): CliArgs {
 	return { url, templatePath, outputPath, vault, open, silent, uri, propertyTypesPath, htmlPath };
 }
 
-// ---------------------------------------------------------------------------
-// Template loading
-// ---------------------------------------------------------------------------
 
 const templateFilePaths = new Map<Template, string>();
 
@@ -136,9 +130,6 @@ function loadTemplatesFromDir(dirPath: string): Template[] {
 	});
 }
 
-// ---------------------------------------------------------------------------
-// linkedom-based DocumentParser for the API
-// ---------------------------------------------------------------------------
 
 const linkedomParser: DocumentParser = {
 	parseFromString(html: string, _mimeType: string) {
@@ -146,14 +137,10 @@ const linkedomParser: DocumentParser = {
 	}
 };
 
-// ---------------------------------------------------------------------------
-// Main
-// ---------------------------------------------------------------------------
 
 async function main(): Promise<void> {
 	const args = parseArgs(process.argv);
 
-	// Determine if template path is a file or directory
 	const resolvedTemplatePath = path.resolve(args.templatePath);
 	const isDir = fs.statSync(resolvedTemplatePath).isDirectory();
 	let templates: Template[] | undefined;
@@ -170,14 +157,12 @@ async function main(): Promise<void> {
 		template = JSON.parse(templateRaw);
 	}
 
-	// Load optional property types
 	let propertyTypes: Record<string, string> | undefined;
 	if (args.propertyTypesPath) {
 		const raw = fs.readFileSync(path.resolve(args.propertyTypesPath), 'utf-8');
 		propertyTypes = JSON.parse(raw);
 	}
 
-	// Get HTML: from file/stdin (--html) or by fetching URL
 	let html: string;
 	if (args.htmlPath) {
 		if (args.htmlPath === '-') {
@@ -237,7 +222,6 @@ async function main(): Promise<void> {
 		parsedDocument,
 	});
 
-	// Output
 	if (args.open) {
 		const vault = args.vault || template.vault || '';
 		const obsResult = await openInObsidian(

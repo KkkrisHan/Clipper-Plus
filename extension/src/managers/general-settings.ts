@@ -33,7 +33,6 @@ export function updateVaultList(): void {
 	const vaultList = document.getElementById('vault-list') as HTMLUListElement;
 	if (!vaultList) return;
 
-	// Clear existing vaults
 	vaultList.textContent = '';
 	generalSettings.vaults.forEach((vault, index) => {
 		const li = document.createElement('li');
@@ -84,11 +83,9 @@ export async function setShortcutInstructions() {
 	const shortcutInstructionsElement = document.querySelector('.shortcut-instructions');
 	if (shortcutInstructionsElement) {
 		const browser = await detectBrowser();
-		// Clear content
 		shortcutInstructionsElement.textContent = '';
 		shortcutInstructionsElement.appendChild(document.createTextNode(getMessage('shortcutInstructionsIntro') + ' '));
 		
-		// Browser-specific instructions
 		let instructionsText = '';
 		let url = '';
 		
@@ -118,7 +115,6 @@ export async function setShortcutInstructions() {
 		}
 		
 		if (url) {
-			// Split text around the URL placeholder and add strong element
 			const parts = instructionsText.split('$URL');
 			if (parts.length === 2) {
 				shortcutInstructionsElement.appendChild(document.createTextNode(parts[0]));
@@ -129,7 +125,6 @@ export async function setShortcutInstructions() {
 				
 				shortcutInstructionsElement.appendChild(document.createTextNode(parts[1]));
 			} else {
-				// Fallback if no placeholder found
 				shortcutInstructionsElement.appendChild(document.createTextNode(instructionsText));
 			}
 		} else {
@@ -147,7 +142,6 @@ export function initializeGeneralSettings(): void {
 		await setupLanguageAndDirection();
 
 
-		// Get clip history and ratings
 		const history = await getClipHistory();
 		const totalClips = history.filter(entry => entry.action !== 'readerMode').length;
 		const existingRatings = await getLocalStorage('ratings') || [];
@@ -174,7 +168,6 @@ export function initializeGeneralSettings(): void {
 						});
 						await handleRating(rating);
 						
-						// Hide the rating section after rating
 						if (rateExtensionSection) {
 							rateExtensionSection.style.display = 'none';
 						}
@@ -201,7 +194,6 @@ export function initializeGeneralSettings(): void {
 		initializeSaveBehaviorDropdown();
 		await initializeUsageChart();
 
-		// Initialize feedback modal close button
 		const feedbackModal = document.getElementById('feedback-modal');
 		const feedbackCloseBtn = feedbackModal?.querySelector('.feedback-close-btn');
 		if (feedbackCloseBtn) {
@@ -230,7 +222,7 @@ function saveSettingsFromForm(): void {
 	const highlightBehaviorSelect = document.getElementById('highlighter-behavior') as HTMLSelectElement;
 
 	const updatedSettings = {
-		...generalSettings, // Keep existing settings
+		...generalSettings,
 		openBehavior: (openBehaviorDropdown?.value as Settings['openBehavior']) ?? generalSettings.openBehavior,
 		showMoreActionsButton: showMoreActionsToggle?.checked ?? generalSettings.showMoreActionsButton,
 		betaFeatures: betaFeaturesToggle?.checked ?? generalSettings.betaFeatures,
@@ -425,20 +417,16 @@ async function initializeUsageChart(): Promise<void> {
 		await createUsageChart(chartContainer, chartData, metricSelect.value as UsageMetric);
 	};
 
-	// Initialize with default selections
 	await updateChart();
 
-	// Update when any selector changes
 	metricSelect.addEventListener('change', updateChart);
 	periodSelect.addEventListener('change', updateChart);
 	aggregationSelect.addEventListener('change', updateChart);
 }
 
 async function handleRating(rating: number) {
-	// Get existing ratings from storage
 	const existingRatings = await getLocalStorage('ratings') || [];
 	
-	// Add new rating
 	const newRating = {
 		rating,
 		date: new Date().toISOString()
@@ -448,14 +436,12 @@ async function handleRating(rating: number) {
 	const updatedRatings = [...existingRatings, newRating];
 	generalSettings.ratings = updatedRatings;
 	
-	// Save to storage
 	await setLocalStorage('ratings', updatedRatings);
 	await saveSettings();
 
 	if (rating >= 4) {
-		// Redirect to appropriate store
 		const browser = await detectBrowser();
-		let storeUrl = STORE_URLS.chrome; // Default to Chrome store
+		let storeUrl = STORE_URLS.chrome;
 
 		switch (browser) {
 			case 'firefox':

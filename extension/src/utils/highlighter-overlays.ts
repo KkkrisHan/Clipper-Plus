@@ -23,13 +23,10 @@ let isTouchMoved: boolean = false;
 const IGNORED_BOUNDARY_SELECTOR =
 	'.obsidian-highlighter-menu, .obsidian-reader-settings, .transcript-segment > strong, .obsidian-highlight-delete, .obsidian-selection-action';
 
-// --- Custom Highlight API (for type: 'text' highlights) ---
-//
 // Text highlights render via CSS.highlights instead of absolutely-positioned
 // overlay divs. No DOM mutation, no position math on scroll/resize — the
 // browser lays out decorations against the live text. Element/complex
 // highlights still use overlays (they cover non-text regions).
-//
 // Requires CSS Custom Highlight API: Chrome 105+, Safari 17.2+, Firefox 140+.
 // If unavailable the renderer silently no-ops.
 
@@ -258,11 +255,8 @@ function commonSuffixLength(a: string, b: string): number {
 	return i;
 }
 
-// A whitespace-normalized view of the search root's text, plus per-text-node
-// segments so a normalized offset can be mapped back to a live (node, offset).
-// Node-granular (not per-character) to keep memory small; the raw offset within
-// the matched node is recomputed on demand. Built lazily and cached for the
-// duration of one render pass (cleared by clearTextHighlights).
+// Map normalized text offsets to live text nodes, using per-node segments to limit memory.
+// Recompute raw offsets on demand; build lazily and cache until clearTextHighlights.
 interface TextNodeSegment {
 	node: Text;
 	normStart: number;
@@ -397,8 +391,6 @@ function findTextHighlightAtPoint(x: number, y: number): string | null {
 	return null;
 }
 
-// --- Floating remove button ---
-//
 // Shown on click/tap on any highlight, or on Alt+hover (desktop shortcut).
 // Positioned center-top above the highlight's bounding box.
 
@@ -432,7 +424,6 @@ function showHighlightDeleteButtonForText(id: string): void {
 	if (!ranges || ranges.length === 0) return;
 	const rects = ranges[0].getClientRects();
 	if (rects.length === 0) return;
-	// Compute bounding box across all line rects for center-top positioning.
 	let left = Infinity, right = -Infinity, top = Infinity;
 	for (let i = 0; i < rects.length; i++) {
 		if (rects[i].left < left) left = rects[i].left;
@@ -514,14 +505,12 @@ function handleHighlightClick(event: MouseEvent) {
 
 	const { clientX, clientY } = event;
 
-	// Text highlight: hit-test stored Ranges.
 	const textId = findTextHighlightAtPoint(clientX, clientY);
 	if (textId) {
 		showHighlightDeleteButtonForText(textId);
 		return;
 	}
 
-	// Element highlight overlay.
 	const overlay = findOverlayAtPoint(clientX, clientY);
 	if (overlay) {
 		showHighlightDeleteButtonForOverlay(overlay);
@@ -576,7 +565,6 @@ export function handleMouseUp(event: MouseEvent | TouchEvent) {
 	if (block) highlightElement(block);
 }
 
-// Add touch start handler
 export function handleTouchStart(event: TouchEvent) {
 	const touch = event.touches[0];
 	touchStartX = touch.clientX;
@@ -736,7 +724,6 @@ export function syncHoverListener(): void {
 	}
 }
 
-// Remove all existing highlight overlays from the page
 export function removeExistingHighlights() {
 	document.querySelectorAll('.obsidian-highlight-overlay').forEach(el => el.remove());
 	clearTextHighlights();

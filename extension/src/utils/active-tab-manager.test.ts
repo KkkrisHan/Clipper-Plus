@@ -42,13 +42,11 @@ describe('isBlankPage', () => {
 });
 
 describe('isRestrictedUrl', () => {
-	// Firefox addon store
 	test('returns true for addons.mozilla.org', () => {
 		expect(isRestrictedUrl('https://addons.mozilla.org')).toBe(true);
 		expect(isRestrictedUrl('https://addons.mozilla.org/en-US/firefox/addon/some-addon/')).toBe(true);
 	});
 
-	// Chrome Web Store
 	test('returns true for Chrome Web Store URLs', () => {
 		expect(isRestrictedUrl('https://chrome.google.com/webstore')).toBe(true);
 		expect(isRestrictedUrl('https://chrome.google.com/webstore/detail/some-extension/abc123')).toBe(true);
@@ -56,20 +54,17 @@ describe('isRestrictedUrl', () => {
 		expect(isRestrictedUrl('https://chromewebstore.google.com/detail/some-extension/abc123')).toBe(true);
 	});
 
-	// Edge Add-ons
 	test('returns true for Edge Add-ons URLs', () => {
 		expect(isRestrictedUrl('https://microsoftedge.microsoft.com/addons')).toBe(true);
 		expect(isRestrictedUrl('https://microsoftedge.microsoft.com/addons/detail/some-extension/abc123')).toBe(true);
 	});
 
-	// Non-restricted URLs
 	test('returns false for regular URLs', () => {
 		expect(isRestrictedUrl('https://example.com')).toBe(false);
 		expect(isRestrictedUrl('https://google.com')).toBe(false);
 		expect(isRestrictedUrl('https://mozilla.org')).toBe(false);
 	});
 
-	// Edge cases
 	test('returns false for similar but non-restricted URLs', () => {
 		// chrome.google.com but not /webstore
 		expect(isRestrictedUrl('https://chrome.google.com/intl/en/chrome/')).toBe(false);

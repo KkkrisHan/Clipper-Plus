@@ -20,7 +20,6 @@
 	height: 100%;
 }
 
-// --- Sidebar ---
 
 #highlights-sidebar {
 	@extend .sidebar;
@@ -128,7 +127,6 @@
 	color: var(--text-faint);
 }
 
-// --- Main pane ---
 
 #highlights-main {
 	flex: 1;
@@ -211,7 +209,6 @@
 	font-size: var(--font-ui-small);
 }
 
-// --- Page title (single page view) ---
 
 h1.highlight-page-title {
 	font-size: 1.5em;
@@ -253,7 +250,6 @@ h1.highlight-page-title {
 	}
 }
 
-// --- Page headers in main content ---
 
 .highlight-page-header {
 	display: flex;
@@ -384,7 +380,6 @@ h1.highlight-page-title {
 	to { transform: rotate(360deg); }
 }
 
-// --- Highlight page groups ---
 
 .highlight-page-group {
 	padding: 16px 20px;
@@ -405,7 +400,6 @@ h1.highlight-page-title {
 	}
 }
 
-// --- Highlight items ---
 
 .highlight-item {
 	position: relative;
@@ -503,7 +497,6 @@ h1.highlight-page-title {
 	}
 }
 
-// --- Mobile responsive ---
 
 @media (max-width: 768px) {
 	#highlights-page {

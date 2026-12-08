@@ -15,9 +15,6 @@ import { buildVariables, generateFrontmatter, extractContentBySelector, selector
 import { sanitizeFileName } from './utils/string-utils';
 import { Template, Property } from './types/types';
 
-// ---------------------------------------------------------------------------
-// Public types
-// ---------------------------------------------------------------------------
 
 export interface DocumentParser {
 	parseFromString(html: string, mimeType: string): any;
@@ -42,9 +39,6 @@ export interface ClipResult {
 	variables: Record<string, string>;
 }
 
-// ---------------------------------------------------------------------------
-// Selector resolvers (work on any { querySelectorAll } document)
-// ---------------------------------------------------------------------------
 
 type DocLike = { querySelectorAll: (selector: string) => any };
 
@@ -87,9 +81,6 @@ export function createSelectorProcessor(doc: DocLike): SelectorProcessor {
 	};
 }
 
-// ---------------------------------------------------------------------------
-// Template trigger matching
-// ---------------------------------------------------------------------------
 
 function matchTriggerPattern(pattern: string, url: string): boolean {
 	if (pattern.startsWith('/') && pattern.endsWith('/')) {
@@ -140,7 +131,6 @@ function matchSchemaPattern(pattern: string, schemaOrgData: any): boolean {
  * URL prefix and regex triggers are checked first, then schema triggers.
  */
 export function matchTemplate(templates: Template[], url: string, schemaOrgData?: any): Template | undefined {
-	// First pass: URL prefix and regex triggers
 	for (const template of templates) {
 		if (!template.triggers) continue;
 		for (const trigger of template.triggers) {
@@ -150,7 +140,6 @@ export function matchTemplate(templates: Template[], url: string, schemaOrgData?
 		}
 	}
 
-	// Second pass: schema triggers
 	if (schemaOrgData) {
 		for (const template of templates) {
 			if (!template.triggers) continue;
@@ -165,9 +154,6 @@ export function matchTemplate(templates: Template[], url: string, schemaOrgData?
 	return undefined;
 }
 
-// ---------------------------------------------------------------------------
-// Core clipping function
-// ---------------------------------------------------------------------------
 
 /**
  * Clip a web page using the given template.
@@ -180,18 +166,14 @@ export function matchTemplate(templates: Template[], url: string, schemaOrgData?
 export async function clip(options: ClipOptions): Promise<ClipResult> {
 	const { html, url, template, documentParser, propertyTypes, parsedDocument } = options;
 
-	// Use pre-parsed document if provided, otherwise parse
 	const doc = parsedDocument ?? documentParser.parseFromString(html, 'text/html');
 
-	// Extract content with defuddle
 	// Cast through unknown: linkedom's Document is structurally compatible but not nominally typed as DOM Document
 	const defuddle = new DefuddleClass(doc as unknown as Document, { url });
 	const defuddleResult = defuddle.parse();
 
-	// Convert to markdown
 	const markdownContent = createMarkdownContent(defuddleResult.content, url);
 
-	// Build template variables
 	const variables = buildVariables({
 		title: defuddleResult.title,
 		author: defuddleResult.author,
@@ -211,18 +193,15 @@ export async function clip(options: ClipOptions): Promise<ClipResult> {
 		extractedContent: defuddleResult.variables,
 	});
 
-	// Create resolvers for selector variables
 	const asyncResolver = createAsyncResolver(doc);
 	const selectorProcessor = createSelectorProcessor(doc);
 
 	const compile = (text: string) =>
 		compileTemplate(0, text, variables, url, asyncResolver, selectorProcessor);
 
-	// Compile note name
 	const compiledNoteName = await compile(template.noteNameFormat);
 	const noteName = sanitizeFileName(compiledNoteName) || 'Untitled';
 
-	// Compile and format each property
 	const compiledProperties: Property[] = await Promise.all(
 		template.properties.map(async (prop) => {
 			let value = await compile(prop.value);
@@ -232,7 +211,6 @@ export async function clip(options: ClipOptions): Promise<ClipResult> {
 		})
 	);
 
-	// Build property type map
 	const typeMap: Record<string, string> = {};
 	for (const prop of template.properties) {
 		if (prop.type) {
@@ -243,13 +221,10 @@ export async function clip(options: ClipOptions): Promise<ClipResult> {
 		Object.assign(typeMap, propertyTypes);
 	}
 
-	// Generate frontmatter
 	const frontmatter = generateFrontmatter(compiledProperties, typeMap);
 
-	// Compile note content
 	const content = await compile(template.noteContentFormat);
 
-	// Assemble full content
 	const fullContent = frontmatter ? frontmatter + content : content;
 
 	return {
@@ -262,5 +237,4 @@ export async function clip(options: ClipOptions): Promise<ClipResult> {
 	};
 }
 
-// Re-export types that consumers may need
 export type { Template, Property } from './types/types';

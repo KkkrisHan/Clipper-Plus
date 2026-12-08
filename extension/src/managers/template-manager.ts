@@ -22,7 +22,6 @@ export async function loadTemplates(): Promise<Template[]> {
 		const data = await browser.storage.sync.get(['template_list']);
 		let templateIds = data.template_list as string[] || [];
 
-		// Filter out any null or undefined values
 		templateIds = templateIds.filter(id => id != null);
 
 		if (templateIds.length > 0) {
@@ -55,7 +54,6 @@ export async function loadTemplates(): Promise<Template[]> {
 			await saveTemplateSettings();
 		}
 
-		// After loading templates, update global property types
 		await updateGlobalPropertyTypes(templates);
 
 		return templates;
@@ -103,7 +101,6 @@ async function prepareTemplateForSave(template: Template): Promise<[string[], st
 		chunks.push(compressedData.slice(i, i + CHUNK_SIZE));
 	}
 
-	// Check if the template size is approaching the limit
 	if (compressedData.length > SIZE_WARNING_THRESHOLD) {
 		return [chunks, `Warning: Template "${template.name}" is ${(compressedData.length / 1024).toFixed(2)}KB, which is approaching the storage limit.`];
 	}
@@ -176,22 +173,17 @@ export async function deleteTemplate(templateId: string): Promise<boolean> {
 	const index = templates.findIndex(t => t.id === templateId);
 	console.log('Deleting template:', templateId);
 	if (index !== -1) {
-		// Remove from the templates array
 		templates.splice(index, 1);
 		setEditingTemplateIndex(-1);
 
 		try {
-			// Remove the template from storage
 			await browser.storage.sync.remove(`template_${templateId}`);
 
-			// Get the current template_list
 			const data = await browser.storage.sync.get('template_list');
 			let templateIds = data.template_list as string[] || [];
 
-			// Remove the deleted template ID from the list
 			templateIds = templateIds.filter(id => id !== templateId);
 
-			// Update the template_list in storage
 			await browser.storage.sync.set({ 'template_list': templateIds });
 
 			console.log(`Template ${templateId} deleted successfully`);
@@ -240,22 +232,18 @@ async function updateGlobalPropertyTypes(templates: Template[]): Promise<void> {
 
 export async function rebuildTemplateList(): Promise<void> {
 	try {
-		// Get all items in storage
 		const allItems = await browser.storage.sync.get(null);
 		
-		// Filter for template keys and extract IDs
 		const templateIds = Object.keys(allItems)
 			.filter(key => key.startsWith('template_') && key !== 'template_list')
 			.map(key => key.replace('template_', ''));
 
 		console.log('Found template IDs:', templateIds);
 
-		// Update the template_list in storage
 		await browser.storage.sync.set({ 'template_list': templateIds });
 
 		console.log('Template list rebuilt successfully');
 
-		// Reload templates
 		templates = await loadTemplates();
 
 		console.log('Templates reloaded:', templates);

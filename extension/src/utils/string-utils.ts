@@ -36,19 +36,16 @@ export function sanitizeFileName(fileName: string): string {
 			.replace(/[\/:\x00-\x1F]/g, '')
 			.replace(/^\./, '_');
 	} else {
-		// Linux and other systems
 		sanitized = sanitized
 			.replace(/[<>:"\/\\|?*\x00-\x1F]/g, '')
 			.replace(/^\./, '_');
 	}
 
-	// Common operations for all platforms
 	sanitized = sanitized
-		.replace(/^\.+/, '') // Remove leading periods
+		.replace(/^\.+/, '')
 		.trim()
 		.slice(0, 245); // Trim to 245 characters, leaving room to append ' 1.md'
 
-	// Ensure the file name is not empty
 	if (sanitized.length === 0) {
 		sanitized = 'Untitled';
 	}
@@ -59,7 +56,6 @@ export function sanitizeFileName(fileName: string): string {
 export function formatVariables(variables: { [key: string]: string }): string {
 	return Object.entries(variables)
 		.map(([key, value]) => {
-			// Remove the outer curly braces from the key
 			const cleanKey = key.replace(/^{{|}}$/g, '');
 
 			return `
@@ -97,7 +93,6 @@ export function makeUrlAbsolute(element: Element, attributeName: string, baseUrl
 	const attributeValue = element.getAttribute(attributeName);
 	if (attributeValue) {
 		try {
-			// Create a new URL object from the base URL
 			const resolvedBaseUrl = new URL(baseUrl.href);
 			
 			// If the base URL points to a file, remove the filename to get the directory
@@ -110,7 +105,7 @@ export function makeUrlAbsolute(element: Element, attributeName: string, baseUrl
 			if (!['http:', 'https:'].includes(url.protocol)) {
 				// Handle non-standard protocols (chrome-extension://, moz-extension://, brave://, etc.)
 				const parts = attributeValue.split('/');
-				const firstSegment = parts[2]; // The segment after the protocol
+				const firstSegment = parts[2];
 
 				if (firstSegment && firstSegment.includes('.')) {
 					// If it looks like a domain, replace the non-standard protocol with the current page's protocol
@@ -146,7 +141,6 @@ export function processUrls(htmlContent: string, baseUrl: URL): string {
 	doc.querySelectorAll('audio').forEach(audio => makeUrlAbsolute(audio, 'src', baseUrl));
 	doc.querySelectorAll(':is(video, audio) :is(source, track)').forEach(sourceOrTrack => makeUrlAbsolute(sourceOrTrack, 'src', baseUrl));
 	
-	// Serialize back to HTML
 	const serializer = new XMLSerializer();
 	let result = '';
 	Array.from(doc.body.childNodes).forEach(node => {

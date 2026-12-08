@@ -23,12 +23,10 @@ function canHighlightElement(element: Element): boolean {
 	// List of elements that can't be nested inside mark
 	const unsupportedElements = ['img', 'video', 'audio', 'iframe', 'canvas', 'svg', 'math', 'table'];
 	
-	// Check if the element contains any unsupported elements
 	const hasUnsupportedElements = unsupportedElements.some(tag => 
 		element.getElementsByTagName(tag).length > 0
 	);
 	
-	// Check if the element itself is an unsupported type
 	const isUnsupportedType = unsupportedElements.includes(element.tagName.toLowerCase());
 	
 	return !hasUnsupportedElements && !isUnsupportedType;
@@ -73,13 +71,11 @@ async function sendExtractRequest(tabId: number, includeVideoSubtitles: boolean)
 		message: { action: "getPageContent", ...(includeVideoSubtitles ? {} : { includeVideoSubtitles: false }) }
 	}) as ContentResponse & { success?: boolean; error?: string };
 
-	// Check for explicit error from background script
 	if (response && 'success' in response && !response.success && response.error) {
 		throw new Error(response.error);
 	}
 
 	if (response && response.content) {
-		// Ensure highlights are of the correct type
 		if (response.highlights && Array.isArray(response.highlights)) {
 			response.highlights = response.highlights.map((highlight: string | AnyHighlightData) => {
 				if (typeof highlight === 'string') {
@@ -154,7 +150,6 @@ export async function initializePageContent(
 			selectedMarkdown = createMarkdownContent(selectedHtml, currentUrl);
 		}
 
-		// Process highlights after getting the base content
 		if (generalSettings.highlighterEnabled && generalSettings.highlightBehavior !== 'no-highlights' && highlights && highlights.length > 0) {
 			content = processHighlights(content, highlights);
 		}
@@ -204,12 +199,10 @@ export async function initializePageContent(
 }
 
 export function processHighlights(content: string, highlights: AnyHighlightData[]): string {
-	// First check if highlighter is enabled and we have highlights
 	if (!generalSettings.highlighterEnabled || !highlights?.length) {
 		return content;
 	}
 
-	// Then check the behavior setting
 	if (generalSettings.highlightBehavior === 'no-highlights') {
 		return content;
 	}
@@ -232,7 +225,6 @@ export function processHighlights(content: string, highlights: AnyHighlightData[
 			processHighlight(highlight, tempDiv as HTMLDivElement);
 		}
 
-		// Serialize back to HTML
 		const serializer = new XMLSerializer();
 		let result = '';
 		Array.from(tempDiv.childNodes).forEach(node => {
@@ -246,7 +238,6 @@ export function processHighlights(content: string, highlights: AnyHighlightData[
 		return result;
 	}
 
-	// Default fallback
 	return content;
 }
 
@@ -316,7 +307,6 @@ function processContentBasedHighlight(highlight: TextHighlightData | ElementHigh
 	const doc = parser.parseFromString(highlight.content, 'text/html');
 	const contentDiv = doc.body;
 
-	// Serialize the inner content
 	const serializer = new XMLSerializer();
 	let innerContent = '';
 

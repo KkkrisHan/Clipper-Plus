@@ -13,18 +13,13 @@ import { buildVariables, generateFrontmatter, formatPropertyValue } from './shar
 import { compileTemplate } from './template-compiler';
 import { createAsyncResolver, createSelectorProcessor } from '../api';
 
-// ---------------------------------------------------------------------------
 // Freeze time so {{date}} is deterministic in expected output
-// ---------------------------------------------------------------------------
 
 const FROZEN_DATE = new Date('2025-01-15T12:00:00Z');
 
 beforeAll(() => { vi.useFakeTimers({ now: FROZEN_DATE }); });
 afterAll(() => { vi.useRealTimers(); });
 
-// ---------------------------------------------------------------------------
-// Fixture types
-// ---------------------------------------------------------------------------
 
 interface FixtureTemplate {
 	noteNameFormat: string;
@@ -35,12 +30,10 @@ interface FixtureTemplate {
 async function runFixture(html: string, url: string, template: FixtureTemplate): Promise<string> {
 	const { document } = parseHTML(html);
 
-	// Run defuddle — same as CLI
 	const defuddle = new DefuddleClass(document as unknown as Document, { url });
 	const defuddleResult = defuddle.parse();
 	const markdownContent = createMarkdownContent(defuddleResult.content, url);
 
-	// Build variables from defuddle output — same as CLI
 	const variables = buildVariables({
 		title: defuddleResult.title,
 		author: defuddleResult.author,
@@ -66,7 +59,6 @@ async function runFixture(html: string, url: string, template: FixtureTemplate):
 	const compileFn = (text: string) =>
 		compileTemplate(0, text, variables, url, asyncResolver, selectorProcessor);
 
-	// Compile properties with type-aware formatting
 	const compiledProperties = await Promise.all(
 		template.properties.map(async (prop) => {
 			let value = await compileFn(prop.value);
@@ -75,7 +67,6 @@ async function runFixture(html: string, url: string, template: FixtureTemplate):
 		})
 	);
 
-	// Build type map from template properties
 	const typeMap: Record<string, string> = {};
 	for (const prop of template.properties) {
 		if (prop.type) {
@@ -89,9 +80,6 @@ async function runFixture(html: string, url: string, template: FixtureTemplate):
 	return frontmatter ? frontmatter + compiledContent : compiledContent;
 }
 
-// ---------------------------------------------------------------------------
-// Fixture discovery
-// ---------------------------------------------------------------------------
 
 const FIXTURES_DIR = join(__dirname, 'fixtures', 'templates');
 const EXPECTED_DIR = join(__dirname, 'fixtures', 'expected');
@@ -120,9 +108,6 @@ function saveExpected(name: string, content: string): void {
 	writeFileSync(join(EXPECTED_DIR, `${name}.md`), content, 'utf-8');
 }
 
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
 
 describe('Template fixtures', () => {
 	const fixtures = getFixtures();

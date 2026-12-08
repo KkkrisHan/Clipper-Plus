@@ -12,7 +12,6 @@ declare const window: KagiWindow | undefined;
 
 export async function detectBrowser(): Promise<'chrome' | 'firefox' | 'firefox-mobile' | 'brave' | 'edge' | 'safari' | 'mobile-safari' | 'ipad-os' | 'orion' | 'other'> {
 	try {
-		// Check if we're in a background script context
 		if (typeof window === 'undefined' || !window) {
 			if (typeof browser !== 'undefined') {
 				return 'firefox';
@@ -35,7 +34,6 @@ export async function detectBrowser(): Promise<'chrome' | 'firefox' | 'firefox-m
 		} else if (userAgent.indexOf("edg/") > -1) {
 			return 'edge';
 		} else if (userAgent.indexOf("chrome") > -1) {
-			// Check for Brave
 			const nav = navigator as NavigatorExtended;
 			if (nav.brave && await nav.brave.isBrave()) {
 				return 'brave';
@@ -77,7 +75,6 @@ export async function addBrowserClassToHtml() {
 	const browser = await detectBrowser();
 	const htmlElement = document.documentElement;
 
-	// Remove any existing browser classes
 	htmlElement.classList.remove(
 		'is-firefox-mobile',
 		'is-chromium',
@@ -95,7 +92,6 @@ export async function addBrowserClassToHtml() {
 	if (os === 'macos') htmlElement.classList.add('is-macos');
 	else if (os === 'ios') htmlElement.classList.add('is-ios');
 
-	// Add the appropriate class based on the detected browser
 	switch (browser) {
 		case 'firefox-mobile':
 			htmlElement.classList.add('is-mobile', 'is-firefox-mobile', 'is-firefox');
@@ -125,7 +121,6 @@ export async function addBrowserClassToHtml() {
 			htmlElement.classList.add('is-orion');
 			break;
 		default:
-			// For 'other' browsers, we don't add any class
 			break;
 	}
 }

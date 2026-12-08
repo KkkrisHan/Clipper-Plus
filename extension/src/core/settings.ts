@@ -59,14 +59,12 @@ document.addEventListener('DOMContentLoaded', async () => {
 			await initializeReaderSettings();
 			initializeVideoHistory();
 			
-			// Initialize interpreter settings with error handling
 			try {
 				await initializeInterpreterSettings();
 			} catch (error) {
 				console.error('Error initializing interpreter settings, continuing with defaults:', error);
 			}
 			
-			// Load templates with error handling
 			let loadedTemplates;
 			try {
 				loadedTemplates = await loadTemplates();
@@ -84,7 +82,6 @@ document.addEventListener('DOMContentLoaded', async () => {
 
 			createIcons({ icons });
 
-			// Initialize language selector
 			const languageSelect = document.getElementById('language-select') as HTMLSelectElement;
 			if (languageSelect) {
 				await initializeLanguageSelector(languageSelect);
@@ -125,14 +122,11 @@ document.addEventListener('DOMContentLoaded', async () => {
 			await setupLanguageAndDirection();
 			await translatePage();
 			
-			// Populate language options
 			const languages = getAvailableLanguages();
 			const currentLanguage = await getCurrentLanguage();
 			
-			// Clear existing options
 			languageSelect.textContent = '';
 			
-			// Add language options
 			languages.forEach((lang: { code: string; name: string }) => {
 				const option = document.createElement('option');
 				option.value = lang.code;
@@ -143,11 +137,10 @@ document.addEventListener('DOMContentLoaded', async () => {
 				languageSelect.appendChild(option);
 			});
 
-			// Add change listener
 			languageSelect.addEventListener('change', async () => {
 				try {
 					await setLanguage(languageSelect.value);
-					window.location.reload(); // Force reload the current page
+					window.location.reload();
 				} catch (error) {
 					console.error('Failed to change language:', error);
 				}
@@ -194,7 +187,6 @@ document.addEventListener('DOMContentLoaded', async () => {
 			if (confirm(getMessage('confirmDeleteTemplate', [currentTemplate.name]))) {
 				const success = await deleteTemplate(currentTemplate.id);
 				if (success) {
-					// Reload templates after deletion
 					await loadTemplates();
 					updateTemplateList();
 					if (templates.length > 0) {

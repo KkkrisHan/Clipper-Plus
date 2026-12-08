@@ -167,7 +167,6 @@ async function injectContentScript(tabId: number): Promise<void> {
 			ready = true;
 			break;
 		} catch {
-			// Not ready yet
 		}
 		await new Promise(resolve => setTimeout(resolve, 50));
 	}
@@ -193,7 +192,6 @@ async function ensureContentScriptLoadedInBackground(tabId: number): Promise<voi
 
 	const load = (async () => {
 		try {
-			// Attempt to send a message to the content script
 			await browser.tabs.sendMessage(tabId, { action: "ping" });
 			debugLog('Clipper', 'Content script ping succeeded');
 		} catch (error) {
@@ -296,7 +294,6 @@ async function exitReaderPageIfNeeded(tabId: number, readerUrl?: string): Promis
 
 async function initialize() {
 	try {
-		// Set up tab listeners
 		await setupTabListeners();
 
 		browser.tabs.onRemoved.addListener((tabId) => {
@@ -306,13 +303,11 @@ async function initialize() {
 			contentScriptLoads.delete(tabId);
 		});
 		
-		// Initialize context menu
 		await debouncedUpdateContextMenu(-1);
 
 		// Enable Origin header for YouTube innertube API requests
 		await enableYouTubeInnertubeRule();
 
-		// Set up action popup based on openBehavior setting
 		await updateActionPopup();
 
 		debugLog('Clipper', 'Background script initialized successfully');
@@ -321,7 +316,6 @@ async function initialize() {
 	}
 }
 
-// Check if a popup is open for a given tab
 function isPopupOpen(tabId: number): boolean {
 	return popupPorts.hasOwnProperty(tabId);
 }
@@ -453,7 +447,6 @@ browser.runtime.onMessage.addListener((request: unknown, sender: browser.Runtime
 		}
 
 		if (typedRequest.action === 'copy-to-clipboard' && typedRequest.text) {
-			// Use content script to copy to clipboard
 			browser.tabs.query({active: true, currentWindow: true}).then(async (tabs) => {
 				const currentTab = tabs[0];
 				if (currentTab && currentTab.id) {
@@ -955,7 +948,7 @@ const debouncedUpdateContextMenu = debounce(async (tabId: number) => {
 	} finally {
 		isContextMenuCreating = false;
 	}
-}, 100); // 100ms debounce time
+}, 100);
 
 browser.contextMenus.onClicked.addListener(async (info, tab) => {
 	if (info.menuItemId === "open-obsidian-clipper") {
@@ -1035,13 +1028,11 @@ function setHighlighterMode(tabId: number, activate: boolean): Promise<void> {
 
 async function applyHighlighterMode(tabId: number, activate: boolean) {
 	try {
-		// First, check if the tab exists
 		const tab = await browser.tabs.get(tabId);
 		if (!tab || !tab.url) {
 			return;
 		}
 
-		// Check if the URL is valid and not a blank page
 		if (!isValidUrl(tab.url) || isBlankPage(tab.url)) {
 			return;
 		}
@@ -1053,7 +1044,6 @@ async function applyHighlighterMode(tabId: number, activate: boolean) {
 
 	} catch (error) {
 		console.error('Error setting highlighter mode:', error);
-		// If there's an error, assume highlighter mode should be off
 		highlighterModeState[tabId] = false;
 		debouncedUpdateContextMenu(tabId);
 		await sendMessageToPopup(tabId, { action: "updatePopupHighlighterUI", isActive: false });
@@ -1203,7 +1193,6 @@ browser.storage.onChanged.addListener((changes, area) => {
 	}
 });
 
-// Initialize the extension
 initialize().catch(error => {
 	console.error('Failed to initialize background script:', error);
 });

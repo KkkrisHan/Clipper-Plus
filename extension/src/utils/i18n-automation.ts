@@ -20,7 +20,7 @@ export default class I18nAutomation {
 	private apiKey?: string;
 	private chatHistories: { [locale: string]: { role: string, content: string }[] } = {};
 	private lastRequestTime = 0;
-	private requestInterval = 2000; // 2 seconds between requests
+	private requestInterval = 2000;
 	private maxRetries = 3;
 	private batchSize = 20;
 
@@ -105,8 +105,7 @@ Example response:
 				throw new Error(`OpenAI API error: ${response.status} ${response.statusText} - ${errorBody}`);
 			}
 
-			// Reset the request interval on successful response
-			this.requestInterval = 2000; // Reset to base interval
+			this.requestInterval = 2000;
 			
 			const data = await response.json();
 			return data.choices[0].message.content;
@@ -129,7 +128,6 @@ Example response:
 			this.initializeChatHistory(targetLanguage);
 		}
 
-		// Format the batch request
 		const batchPrompt = messages.map(({ key, message }) => {
 			const context = this.getMessageContext(key);
 			return `${key}: (${context}) "${message}"`;
@@ -140,7 +138,6 @@ Example response:
 			console.log(`    - ${key}: "${message.substring(0, 40)}${message.length > 40 ? '...' : ''}"`);
 		});
 
-		// Add batch to chat history
 		this.chatHistories[targetLanguage].push({
 			role: "user",
 			content: `Translate these messages to ${targetLanguage}. Respond with a valid JSON object where keys match the input keys and values are the translations. Format the response as a single line without pretty-printing:\n\n${batchPrompt}`
@@ -149,7 +146,6 @@ Example response:
 		try {
 			const response = await this.makeRequestWithRetry(this.chatHistories[targetLanguage]);
 			
-			// Clean and parse the JSON response
 			let translations: { [key: string]: string };
 			try {
 				const cleanJson = response.replace(/```json\n?|\n?```/g, '').trim();
@@ -165,13 +161,11 @@ Example response:
 				throw new Error('Invalid response format');
 			}
 
-			// Add response to chat history
 			this.chatHistories[targetLanguage].push({
 				role: "assistant",
 				content: JSON.stringify(translations)
 			});
 
-			// Log translations
 			console.log(`\n  ➡️  Received translations for ${targetLanguage}`);
 			Object.entries(translations).forEach(([key, translation]) => {
 				console.log(`    - ${key}: "${translation.substring(0, 40)}${translation.length > 40 ? '...' : ''}"`);
@@ -194,7 +188,6 @@ Example response:
 		return 'UI text';
 	}
 
-	// Sort messages alphabetically by key
 	private sortMessages(messages: Messages): Messages {
 		return Object.keys(messages)
 			.sort()
@@ -204,24 +197,20 @@ Example response:
 			}, {});
 	}
 
-	// Process all locales
 	async processLocales(srcDir: string, targetLocale?: string): Promise<void> {
 		console.log('\n🌍 Starting localization process...');
 		
-		// Read source (English) messages
 		console.log(`📖 Reading source messages from ${this.sourceLocale}...`);
 		const sourceFile = path.join(this.localesDir, this.sourceLocale, 'messages.json');
 		const sourceMessages: Messages = JSON.parse(await fs.promises.readFile(sourceFile, 'utf-8'));
 		console.log(`✓ Found ${Object.keys(sourceMessages).length} source messages`);
 
-		// Sort source messages
 		const sortedSourceMessages = this.sortMessages(sourceMessages);
 		await fs.promises.writeFile(
 			sourceFile,
 			JSON.stringify(sortedSourceMessages, null, '\t')
 		);
 
-		// Get list of locales to process
 		const locales = await fs.promises.readdir(this.localesDir);
 		const localesToProcess = targetLocale 
 			? [targetLocale]
@@ -229,7 +218,6 @@ Example response:
 
 		console.log(`\n🎯 Processing ${localesToProcess.length} locale(s): ${localesToProcess.join(', ')}`);
 
-		// Process selected locales
 		for (const locale of localesToProcess) {
 			console.log(`\n📝 Processing ${locale}...`);
 			
@@ -248,12 +236,10 @@ Example response:
 				console.log(`  ⚠️  No existing translations found for ${locale}, creating new file`);
 			}
 
-			// Find missing translations
 			const missingKeys = Object.keys(sortedSourceMessages).filter(key => !localeMessages[key]);
 			if (missingKeys.length > 0) {
 				console.log(`  🔍 Found ${missingKeys.length} missing translations`);
 				
-				// Process messages in batches
 				for (let i = 0; i < missingKeys.length; i += this.batchSize) {
 					const batch = missingKeys.slice(i, i + this.batchSize).map(key => ({
 						key,
@@ -265,7 +251,6 @@ Example response:
 						try {
 							const translations = await this.translateBatch(batch, locale);
 							
-							// Add translations to localeMessages
 							Object.entries(translations).forEach(([key, translation]) => {
 								localeMessages[key] = {
 									message: translation,
@@ -274,7 +259,7 @@ Example response:
 									})
 								};
 							});
-							break; // Success - exit retry loop
+							break;
 						} catch (error) {
 							if (attempt === 1) {
 								console.log(`  ⚠️ First attempt failed, retrying batch...`);
@@ -292,7 +277,6 @@ Example response:
 				console.log(`  ✓ All messages are already translated`);
 			}
 
-			// Remove messages that don't exist in English
 			const obsoleteKeys = Object.keys(localeMessages).filter(key => !sortedSourceMessages[key]);
 			if (obsoleteKeys.length > 0) {
 				console.log(`\n  🧹 Removing ${obsoleteKeys.length} obsolete messages`);
@@ -301,7 +285,6 @@ Example response:
 				}
 			}
 
-			// Sort and save locale messages
 			const sortedLocaleMessages = this.sortMessages(localeMessages);
 			await fs.promises.writeFile(
 				localeFile,

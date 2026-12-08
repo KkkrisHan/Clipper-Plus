@@ -1,9 +1,7 @@
 export const SANS_STACK = 'ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Inter", "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", sans-serif';
 export const SERIF_STACK = '"Iowan Old Style", "Charter", "Bitstream Charter", "Sitka Text", Cambria, Georgia, "Times New Roman", Times, serif';
 
-// Strip anything that would break a CSS font-family value: straight quotes,
-// backslashes, and the smart/curly quotes macOS substitutes automatically
-// (otherwise they get baked into the font name and never match).
+// Strip quotes and backslashes, including macOS smart quotes, that would break CSS font matching.
 export function sanitizeFontName(name: string): string {
 	return name.replace(/["'\\‘’“”]/g, '').trim();
 }
@@ -16,13 +14,8 @@ export function getFontCss(defaultFont: string): string | null {
 
 const FONT_PROBE_SAMPLE = 'abcdefghijklmnopqrstuvwxyz0123456789';
 
-// Best-effort check that a named font will actually render. The built-in
-// stacks are always considered available. Pass `blocksCanvasProbe` for
-// browsers (Safari, Firefox) that farble canvas text metrics as an
-// anti-fingerprinting measure, in which case we fall back to the Font Loading
-// API. Note that some browsers (e.g. Brave on web origins) restrict locally
-// installed fonts entirely — this is exactly the case we want to detect so the
-// reader can tell the user their font won't render.
+// Treat built-in font stacks as available. Use the Font Loading API when Safari or Firefox obscures canvas metrics.
+// Detect browsers that block local fonts, such as Brave on web origins, so the reader can warn the user.
 export function isFontAvailable(
 	fontName: string,
 	{ doc = document, blocksCanvasProbe = false }: { doc?: Document; blocksCanvasProbe?: boolean } = {},

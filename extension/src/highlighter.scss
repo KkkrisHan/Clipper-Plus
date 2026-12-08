@@ -125,7 +125,6 @@ body.obsidian-highlighter-active {
 	--obsidian-undo-button-display: none;
 	--obsidian-highlighter-button-border: inset rgba(255, 255, 255, 0.1) 0px 0px 0px 1px !important;
 
-	// Disable pinch zoom on mobile
 	touch-action: pan-x pan-y;
 	figure, picture, img, a, table, pre {
 		cursor: crosshair !important;
