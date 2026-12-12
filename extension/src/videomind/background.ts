@@ -4,12 +4,91 @@ import { interfaceLanguage } from './i18n';
 import type { TranscriptionInput } from './video-input';
 
 export function installVideoMindBridge(readVideoSource?: (tabId: number) => Promise<TranscriptionInput | null>): void {
- let pendingEdits = Promise.resolve();
+ const failedEdit = (id: string) => ({ id, status: 'error', error: {
+  code: 'NATIVE_MESSAGING_FAILED', message: 'Could not confirm the edit. Reopen the clip to check it.', retryable: true,
+ } });
+ const send = (nativeRequest: any) => new Promise<any>(done => {
+  if (new TextEncoder().encode(JSON.stringify(nativeRequest)).length > 900000) {
+   done({ id: nativeRequest.id, status: 'error', error: { code: 'MESSAGE_TOO_LARGE', message: 'This document is too large for Native Messaging.', retryable: false } });
+   return;
+  }
+  chrome.runtime.sendNativeMessage('com.videomind.host', nativeRequest, response => {
+   const failed = chrome.runtime.lastError;
+   if (failed) {
+    const detail = (failed.message || '').toLowerCase();
+    const code = detail.includes('host not found') || detail.includes('not registered')
+     ? 'NATIVE_HOST_NOT_REGISTERED'
+     : detail.includes('host has exited') || detail.includes('failed to start')
+      ? 'NATIVE_HOST_FAILED_TO_START' : 'NATIVE_MESSAGING_FAILED';
+    console.error('[Clipper Plus] Native host call failed', { code, command: nativeRequest.type, protocol_version: PROTOCOL_VERSION });
+    done({ id: nativeRequest.id, status: 'error', error: {
+     code, message: code === 'NATIVE_HOST_NOT_REGISTERED'
+      ? 'Chrome cannot find the Clipper Plus Native Messaging Host. Check its registration.'
+      : code === 'NATIVE_HOST_FAILED_TO_START'
+       ? 'The Clipper Plus Native Messaging Host could not start. Check its executable path and permissions.'
+       : 'Chrome could not communicate with the Clipper Plus Native Messaging Host.', retryable: true,
+    } });
+   } else if (response?.id !== nativeRequest.id || !['ok', 'accepted', 'error'].includes(response.status)) {
+    done(failedEdit(nativeRequest.id));
+   } else done(response);
+  });
+ });
+ // Only pending editor input lives in session storage. A suspended worker can
+ // resume it without advancing another editor's expected revision.
+ const prefix = 'clipper-edit:';
+ const session = chrome.storage?.session;
+ const latest = new Map<string, string>();
+ type Batch = { key: string; request: any; staged: Promise<void>; replies: Array<(response: any) => void> };
+ let tail: Batch | undefined;
+ const drafts = new Map<string, any>();
+ async function commit(batch: Batch) {
+  if (batch === tail) tail = undefined;
+  const { request, key } = batch;
+  await batch.staged;
+  const result = await send(request).catch(() => failedEdit(request.id));
+  if (!latest.has(key) || latest.get(key) === request.id) {
+   latest.delete(key);
+   if (result.status === 'ok') {
+    drafts.delete(key);
+    await session?.remove(key).catch(() => console.warn('Edit receipt cleanup failed.'));
+   } else {
+    drafts.set(key, request);
+    await session?.set({ [key]: { ...request, failed: true } }).catch(() => console.warn('Draft receipt unavailable.'));
+   }
+  }
+  for (const reply of batch.replies) reply(result);
+ }
+ async function resumeEdits() {
+  if (!session) return;
+  const stored = await session.get(null);
+  for (const [key, request] of Object.entries(stored)) {
+   if (!key.startsWith(prefix) || !['UPDATE_CACHED_RESULT', 'UPDATE_CACHED_MARKDOWN'].includes(request?.type)) continue;
+   if (request.failed) {
+    drafts.set(key, request);
+    continue;
+   }
+   await commit({ key, request, replies: [], staged: Promise.resolve() });
+  }
+ }
+ let pendingEdits = resumeEdits().catch(() => console.warn('Pending edits could not be restored.'));
+
  const failedEdits = new Map<string, Map<string, { version?: string; error: SafeError }>>();
  chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (message?.action !== 'videomind') return;
   // Content scripts share the runtime ID; only private extension pages may invoke native commands.
   const ownOrigin = chrome.runtime.getURL('');
+  if (message.discardDraft && sender.id === chrome.runtime.id && sender.url?.startsWith(ownOrigin)) {
+   const key = message.discardDraft;
+   if (!drafts.has(key)) {
+    reply({ discarded: false });
+    return;
+   }
+   void (async () => {
+    await session?.remove(key);
+    reply({ discarded: drafts.delete(key) });
+   })().catch(() => reply({ discarded: false }));
+   return true;
+  }
   const req = message.request;
   const safeCommand = req && typeof req.type === 'string' && commands.includes(req.type) ? req.type : 'unknown';
   const safeVersion = req?.protocol_version === undefined ? 'unspecified'
@@ -53,7 +132,7 @@ export function installVideoMindBridge(readVideoSource?: (tabId: number) => Prom
    ...(typeof req.payload.patch?.content === 'string' ? ['content'] : []),
   ];
   const respond = (response: any) => {
-   if (writing && typeof url === 'string') {
+   if (writing && typeof url === 'string' && !req.payload.editor_id) {
     const failures = failedEdits.get(url) ?? new Map();
     for (const leaf of leaves) {
      if (response?.status === 'error' && response.error) {
@@ -62,10 +141,17 @@ export function installVideoMindBridge(readVideoSource?: (tabId: number) => Prom
     }
     if (failures.size) failedEdits.set(url, failures);
     else failedEdits.delete(url);
-   } else if (req.type === 'GET_CACHED_MARKDOWN' && response?.status === 'ok' && response.data?.entry) {
+   } else if (req.type === 'GET_CACHED_MARKDOWN' && response?.status === 'ok' && response.data) {
+    for (const [key, draft] of drafts) {
+     const payload = draft.payload;
+     if (payload.url !== url) continue;
+     const value = payload.markdown ?? payload.patch?.content ?? Object.values(payload.patch?.properties ?? {})[0];
+     const leaf = payload.markdown !== undefined ? 'legacy' : payload.patch?.content !== undefined ? 'content' : Object.keys(payload.patch.properties)[0];
+     (response.data.unsaved ??= []).push({ key, leaf, value });
+    }
     const failures = failedEdits.get(url);
     for (const [leaf, failure] of failures ?? []) {
-     if (failure.version && failure.version !== response.data.entry.cache_version) failures?.delete(leaf);
+     if (failure.version && failure.version !== response.data.entry?.cache_version) failures?.delete(leaf);
     }
     const failure = failures?.entries().next().value;
     if (failure) response.data.edit_error = { leaf: failure[0], error: failure[1].error };
@@ -73,30 +159,6 @@ export function installVideoMindBridge(readVideoSource?: (tabId: number) => Prom
    }
    reply(response);
   };
-  const send = (nativeRequest: typeof req) => new Promise<any>(done => {
-   if (new TextEncoder().encode(JSON.stringify(nativeRequest)).length > 900000) {
-    done({ id: nativeRequest.id, status: 'error', error: { code: 'MESSAGE_TOO_LARGE', message: 'This document is too large for Native Messaging.', retryable: false } });
-    return;
-   }
-   chrome.runtime.sendNativeMessage('com.videomind.host', nativeRequest, response => {
-    const failed = chrome.runtime.lastError;
-    if (failed) {
-     const detail = (failed.message || '').toLowerCase();
-     const code = detail.includes('host not found') || detail.includes('not registered')
-      ? 'NATIVE_HOST_NOT_REGISTERED'
-      : detail.includes('host has exited') || detail.includes('failed to start')
-       ? 'NATIVE_HOST_FAILED_TO_START' : 'NATIVE_MESSAGING_FAILED';
-     console.error('[Clipper Plus] Native host call failed', { code, command: safeCommand, protocol_version: PROTOCOL_VERSION });
-     done({ id: nativeRequest.id, status: 'error', error: {
-      code, message: code === 'NATIVE_HOST_NOT_REGISTERED'
-       ? 'Chrome cannot find the Clipper Plus Native Messaging Host. Check its registration.'
-       : code === 'NATIVE_HOST_FAILED_TO_START'
-        ? 'The Clipper Plus Native Messaging Host could not start. Check its executable path and permissions.'
-        : 'Chrome could not communicate with the Clipper Plus Native Messaging Host.', retryable: true,
-     } });
-    } else done(response);
-   });
-  });
   const restart = async () => {
    const { source_tab_id: tabId, ...payload } = forwarded.payload;
    try {
@@ -122,14 +184,37 @@ export function installVideoMindBridge(readVideoSource?: (tabId: number) => Prom
    const resolved = await resolve(safeSource);
    if (resolved?.status !== 'ok' && resolved?.error?.code !== 'TASK_NOT_FOUND') await resolve(null);
   };
-  const forward = async () => respond(await send(forwarded));
+  const forward = async () => respond(await send(forwarded).catch(() => failedEdit(req.id)));
+  const { editor_id: editor, cache_version: version, sequence } = req.payload;
+  if (writing && typeof editor === 'string' && typeof version === 'string' &&
+      Number.isSafeInteger(sequence) && leaves.length === 1) {
+   const key = prefix + JSON.stringify([url, version, editor, leaves[0]]);
+   latest.set(key, req.id);
+   const staged = session?.set({ [key]: req }).catch(() => {
+    console.warn('Session storage unavailable. Saving directly to the Engine.');
+   }) ?? Promise.resolve();
+   const deliver = (result: any) => respond({ ...result, id: req.id });
+   if (tail?.key === key && tail.request.payload.sequence < sequence) {
+    tail.request = req;
+    tail.staged = staged;
+    tail.replies.push(deliver);
+   } else {
+    const batch: Batch = { key, request: req, staged, replies: [deliver] };
+    tail = batch;
+    pendingEdits = pendingEdits.then(() => commit(batch), () => commit(batch));
+   }
+   return true;
+  }
+  if (writing || req.type !== 'GET_TASK_STATUS') tail = undefined;
   // The popup can close while its previous text edit is still being saved.
   if (exceedsLimit) {
    respond({ id: req.id, status: 'error', error: { code: 'MESSAGE_TOO_LARGE', message: 'This document is too large for Native Messaging.', retryable: false } });
   } else if (req.type === 'START_TRANSCRIPTION' && req.payload.restart !== undefined) {
    // Preserve pending edits without making status reads wait for caption extraction.
    void pendingEdits.then(restart, restart);
-  } else if (writing || req.type === 'GET_CACHED_MARKDOWN' || req.type === 'REMOVE_CACHED_SPEAKERS') {
+  } else if (writing || ['GET_CACHED_MARKDOWN', 'REMOVE_CACHED_SPEAKERS', 'GET_HISTORY', 'GET_HISTORY_MARKDOWN',
+      'DELETE_CACHED_MARKDOWN', 'DELETE_HISTORY', 'CLEAR_HISTORY', 'SAVE_ORIGINAL',
+      'START_TRANSCRIPTION', 'START_SUBTITLE_PROCESSING'].includes(req.type)) {
    pendingEdits = pendingEdits.then(forward, forward);
   } else void forward();
   return true;

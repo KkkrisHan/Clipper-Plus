@@ -1,5 +1,5 @@
 import { createTemplateEditor, destroyTemplateEditors, setTemplateEditorValue } from '../utils/template-editor';
-import { Template, Property } from '../types/types';
+import { Template } from '../types/types';
 import { deleteTemplate, templates, editingTemplateIndex, saveTemplateSettings, setEditingTemplateIndex, loadTemplates } from './template-manager';
 import { initializeIcons, getPropertyTypeIcon } from '../icons/icons';
 import { escapeValue, unescapeValue } from '../utils/string-utils';
@@ -18,7 +18,6 @@ import {
 	validateVariables,
 	type FilterMetadata,
 } from 'knap';
-let hasUnsavedChanges = false;
 const validationTimers = new Map<HTMLInputElement | HTMLTextAreaElement, ReturnType<typeof setTimeout>>();
 const validationFields = new WeakSet<HTMLInputElement | HTMLTextAreaElement>();
 
@@ -28,10 +27,6 @@ const clipperFilterMetadata: Record<string, FilterMetadata> = {
 	html_to_json: {},
 	remove_html: {},
 };
-
-export function resetUnsavedChanges(): void {
-	hasUnsavedChanges = false;
-}
 
 export function updateTemplateList(loadedTemplates?: Template[]): void {
 	const templateList = document.getElementById('template-list');
@@ -128,7 +123,7 @@ export function updateTemplateList(loadedTemplates?: Template[]): void {
 async function deleteTemplateFromList(templateId: string): Promise<void> {
 	const template = templates.find(t => t.id === templateId);
 	if (!template) {
-		console.error('Template not found:', templateId);
+		console.error('Template not found');
 		return;
 	}
 
@@ -173,7 +168,7 @@ export function showTemplateEditor(template: Template | null): void {
 		saveTemplateSettings().then(() => {
 			updateTemplateList();
 		}).catch(error => {
-			console.error('Failed to save new template:', error);
+			console.error('Failed to save new template');
 		});
 	} else {
 		editingTemplate = template;
@@ -245,7 +240,6 @@ export function showTemplateEditor(template: Template | null): void {
 		}
 	}
 
-	resetUnsavedChanges();
 
 	if (templateName) {
 		templateName.addEventListener('input', () => {
@@ -427,9 +421,8 @@ export function addPropertyToEditor(name: string = '', value: string = '', id: s
 			const currentName = nameInput.value;
 
 			updatePropertyType(currentName, this.value).then(() => {
-				console.log(`Property type for ${currentName} updated to ${this.value}`);
 			}).catch(error => {
-				console.error(`Failed to update property type for ${currentName}:`, error);
+				console.error('Could not process field.');
 			});
 
 			updateTemplateFromForm();
@@ -461,9 +454,8 @@ export function addPropertyToEditor(name: string = '', value: string = '', id: s
 			// Only update the property type if the name is not empty
 			if (this.value.trim() !== '') {
 				updatePropertyType(this.value, selectedType.type).then(() => {
-					console.log(`Property type for ${this.value} updated to ${selectedType.type}`);
 				}).catch(error => {
-					console.error(`Failed to update property type for ${this.value}:`, error);
+					console.error('Could not process field.');
 				});
 			}
 			
@@ -556,25 +548,6 @@ export function updateTemplateFromForm(): void {
 	const vaultSelect = document.getElementById('template-vault') as HTMLSelectElement;
 	if (vaultSelect) template.vault = vaultSelect.value || undefined;
 
-	hasUnsavedChanges = true;
-}
-
-function clearTemplateEditor(): void {
-	const form = document.getElementById('template-settings-form');
-	if (form) destroyTemplateEditors(form);
-	setEditingTemplateIndex(-1);
-	const templateEditorTitle = document.getElementById('template-editor-title');
-	const templateName = document.getElementById('template-name') as HTMLInputElement;
-	const templateProperties = document.getElementById('template-properties');
-	if (templateEditorTitle) templateEditorTitle.textContent = getMessage('newTemplate');
-	if (templateName) templateName.value = '';
-	if (templateProperties) templateProperties.textContent = '';
-	const pathInput = document.getElementById('template-path-name') as HTMLInputElement;
-	if (pathInput) pathInput.value = 'Clippings';
-	const triggersTextarea = document.getElementById('url-patterns') as HTMLTextAreaElement;
-	if (triggersTextarea) triggersTextarea.value = '';
-	const templateEditor = document.getElementById('template-editor');
-	if (templateEditor) templateEditor.style.display = 'none';
 }
 
 export function initializeAddPropertyButton(): void {

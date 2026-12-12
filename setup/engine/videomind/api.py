@@ -36,6 +36,8 @@ class Application:
         self.model_jobs = JobManager()
         self.diarization_jobs = JobManager()
         self._diarization_lock = Lock()
+        self._export_lock = Lock()
+        self._partial_export = None
         self.transcriber = transcriber or process_video_steps
 
     def has_active_operations(self):
@@ -178,6 +180,8 @@ class Application:
                             if not matches_source or current["task_id"] != failed_id or current["state"] != "FAILED":
                                 raise AppError("VIDEO_CACHE_CHANGED", "The video task changed. Reopen the popup.", True)
                             replacement = current["replacement"]
+                            if restart.get("create_new") is True:
+                                replacement = None
                             if replacement is not None:
                                 entry = self.cache_store.get_markdown(url, structured=True)
                                 check_replacement(entry, entry["result"] if entry else None, replacement)
@@ -198,6 +202,9 @@ class Application:
                         if not entry or entry["IsDiarization"] or entry["cache_version"] != replace_version:
                             raise AppError("VIDEO_CACHE_CHANGED", "The cached clip changed. Reopen the popup to load the latest text.", True)
                         replacement = {"replace_cache_version": replace_version, "replace_content_digest": _digest(entry["markdown"])}
+
+                    if replacement is None and self.cache_store.get_markdown(url) is not None:
+                        raise AppError("VIDEO_CACHE_CHANGED", "A saved result exists. Reopen the clip or choose Reprocess.", True)
 
                     def worker(progress, cancel, source=None):
                         input_metadata, input_options = metadata, options
@@ -249,11 +256,36 @@ class Application:
                 source_url = payload.get("source_url")
                 if source_url is not None:
                     source_url = required_text(payload, "source_url", 8192)
-                    self.cache_store.update_markdown(source_url, markdown, title)
-                path = save_markdown(config, markdown, title)
-                if source_url:
-                    self.cache_store.record_local_file(source_url, title, path)
-                data = {"path": path}
+                    version = required_text(payload, "cache_version", 256) if "cache_version" in payload else None
+                    # Keep the path after a failed metadata commit. A repeated request can
+                    # finish the same export without creating another copy.
+                    with self._export_lock:
+                        signature = result_digest([identifier, source_url, title, markdown, version, config["storage"]["original_dir"]])
+                        created = None
+
+                        def create_file():
+                            nonlocal created
+                            if self._partial_export and self._partial_export[0] == signature:
+                                path = Path(self._partial_export[1])
+                                if (not path.is_symlink() and path.is_file() and path.stat().st_size <= MAX_MARKDOWN_BYTES
+                                        and path.read_bytes() == markdown.encode("utf-8")):
+                                    created = str(path)
+                            if not created:
+                                created = save_markdown(config, markdown, title)
+                            return created
+
+                        try:
+                            data = self.cache_store.update_markdown(source_url, markdown, title, version, create_file=create_file)
+                        except Exception:
+                            if not created:
+                                raise
+                            self._partial_export = (signature, created)
+                            return {"id": identifier, "status": "error", "data": {"path": created, "file_created": True},
+                                    "error": AppError("EXPORT_METADATA_FAILED",
+                                                      "The file was created but its cache metadata could not be saved. Check the returned path.").to_dict()}
+                        self._partial_export = None
+                else:
+                    data = {"path": save_markdown(config, markdown, title)}
             elif command == "GET_CACHED_MARKDOWN":
                 url = required_text(payload, "url", 8192)
                 key = canonical_url(url)
@@ -290,7 +322,8 @@ class Application:
             elif command == "UPDATE_CACHED_RESULT":
                 url = required_text(payload, "url", 8192)
                 cache_version = required_text(payload, "cache_version", 256) if "cache_version" in payload else None
-                data = self.cache_store.update_result(url, payload.get("patch"), cache_version)
+                data = self.cache_store.update_result(url, payload.get("patch"), cache_version,
+                                                      editor=payload.get("editor_id"), sequence=payload.get("sequence"))
             elif command == "UPDATE_CACHED_MARKDOWN":
                 url = required_text(payload, "url", 8192)
                 markdown = payload.get("markdown")
@@ -298,7 +331,8 @@ class Application:
                 if title is not None and (not isinstance(title, str) or len(title) > 1000):
                     raise AppError("INVALID_REQUEST", "Invalid video title.")
                 cache_version = required_text(payload, "cache_version", 256) if "cache_version" in payload else None
-                data = self.cache_store.update_markdown(url, markdown, title, cache_version)
+                data = self.cache_store.update_markdown(url, markdown, title, cache_version,
+                                                        editor=payload.get("editor_id"), sequence=payload.get("sequence"))
             elif command == "DELETE_CACHED_MARKDOWN":
                 url = required_text(payload, "url", 8192)
                 local_path = payload.get("local_path")

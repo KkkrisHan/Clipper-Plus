@@ -64,9 +64,8 @@ export async function showImportModal(
 		e.stopPropagation();
 		const files = e.dataTransfer?.files;
 		if (files && files.length > 0) {
-			Array.prototype.forEach.call(files, (file) => {
-				handleFile(file)
-			})
+			if (isTemplateImport) Array.from(files).forEach(handleFile);
+			else handleFile(files[0]);
 		}
 	}
 
@@ -75,7 +74,7 @@ export async function showImportModal(
 		e.stopPropagation();
 		fileInput = document.createElement('input');
 		fileInput.type = 'file';
-		fileInput.multiple = true
+		fileInput.multiple = isTemplateImport;
 		fileInput.accept = fileExtension;
 		fileInput.onchange = handleFileInputChange;
 		fileInput.click();
@@ -84,9 +83,8 @@ export async function showImportModal(
 	function handleFileInputChange(event: Event): void {
 		const files = (event.target as HTMLInputElement).files
 		if (files && files.length > 0) {
-			Array.prototype.forEach.call(files, (file) => {
-				handleFile(file)
-			})
+			if (isTemplateImport) Array.from(files).forEach(handleFile);
+			else handleFile(files[0]);
 		}
 		if (fileInput) {
 			fileInput.remove();
@@ -110,8 +108,8 @@ export async function showImportModal(
 					cleanupModal();
 					hideModal(modal);
 				}).catch((error) => {
-					console.error('Error parsing imported template:', error);
-					alert(getMessage('failedToImportTemplate'));
+					console.error('Error parsing imported template');
+					alert(error instanceof Error && !(error instanceof SyntaxError) && (!isTemplateImport || error.message.startsWith('Sync item')) ? error.message : getMessage('failedToImportTemplate'));
 				});
 			};
 			reader.readAsText(file);
@@ -131,8 +129,8 @@ export async function showImportModal(
 					cleanupModal();
 					hideModal(modal);
 				}).catch((error) => {
-					console.error('Import failed:', error);
-					alert(getMessage('importFailed'));
+					console.error('Import failed');
+					alert(error instanceof Error && !(error instanceof SyntaxError) && (!isTemplateImport || error.message.startsWith('Sync item')) ? error.message : getMessage('importFailed'));
 				});
 			}
 		}

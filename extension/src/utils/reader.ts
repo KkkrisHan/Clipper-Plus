@@ -1,8 +1,8 @@
+import { withSettingsLock } from './settings-storage';
 import Defuddle from 'defuddle/full';
 import browser from './browser-polyfill';
 import { detectBrowser } from './browser-detection';
 import { flattenShadowDom as flattenShadowDomUtil } from './flatten-shadow-dom';
-import { getLocalStorage, setLocalStorage } from './storage-utils';
 import hljs from 'highlight.js';
 import knapSyntax from 'knap/highlightjs';
 import { getDomain } from './string-utils';
@@ -132,13 +132,11 @@ export class Reader {
 		
 		return svg;
 	}
-	private static settingsBar: HTMLElement | null = null;
 	private static fontNotice: HTMLElement | null = null;
 	// Safari and Firefox farble canvas text metrics, so the canvas-based font
 	// probe is unreliable there; fall back to the Font Loading API instead.
 	private static fontProbeBlocked: boolean = false;
 	private static colorSchemeMediaQuery: MediaQueryList | null = null;
-	private static readerStyles: HTMLLinkElement | null = null;
 	private static lightbox: HTMLElement | null = null;
 	private static currentImageIndex: number = -1;
 	private static images: HTMLImageElement[] = [];
@@ -172,7 +170,7 @@ export class Reader {
 	}
 
 	private static async saveSettings(): Promise<void> {
-		await browser.storage.sync.set({ reader_settings: this.settings });
+		await withSettingsLock(() => browser.storage.sync.set({ reader_settings: this.settings }));
 	}
 
 	private static injectSettingsBar(doc: Document) {
@@ -263,23 +261,24 @@ export class Reader {
 			item.appendChild(itemLabel);
 
 			item.addEventListener('click', async () => {
-				if (action === 'copyToClipboard') {
-					const originalText = itemLabel.textContent;
+				const copy = action === 'copyToClipboard';
+				const original = getMessage(action);
+				try {
 					if (Reader.isReaderPage) {
-						Reader.copyMarkdownOnReaderPage(doc);
+						if (copy) await Reader.copyMarkdownOnReaderPage(doc);
+						else await Reader.saveMarkdownOnReaderPage(doc);
 					} else {
-						browser.runtime.sendMessage({ action: 'copyMarkdownToClipboard' });
+						const response = await browser.runtime.sendMessage({
+							action: copy ? 'copyMarkdownToClipboard' : 'saveMarkdownToFile'
+						}) as { success?: boolean };
+						if (response?.success !== true) throw new Error('Export failed.');
 					}
-					itemLabel.textContent = getMessage('copied');
-					setTimeout(() => { itemLabel.textContent = originalText; }, 2000);
-				} else if (action === 'saveFile') {
-					clipDropdown.classList.remove('is-open');
-					if (Reader.isReaderPage) {
-						Reader.saveMarkdownOnReaderPage(doc);
-					} else {
-						browser.runtime.sendMessage({ action: 'saveMarkdownToFile' });
-					}
+					if (copy) itemLabel.textContent = getMessage('copied');
+					else clipDropdown.classList.remove('is-open');
+				} catch {
+					itemLabel.textContent = getMessage(copy ? 'failedToCopyText' : 'failedToSaveFile');
 				}
+				setTimeout(() => { itemLabel.textContent = original; }, 2000);
 			});
 
 			clipDropdown.appendChild(item);
@@ -627,7 +626,6 @@ export class Reader {
 		settingsBar.appendChild(controlsContainer);
 
 		doc.body.appendChild(settingsBar);
-		this.settingsBar = settingsBar;
 
 		this.updateFontSize(doc, parseInt(getComputedStyle(doc.documentElement).getPropertyValue('--font-text-size')));
 		this.updateWidth(doc, parseInt(getComputedStyle(doc.documentElement).getPropertyValue('--line-width')));
@@ -772,12 +770,6 @@ export class Reader {
 		if (!notice) return;
 		const available = isFontAvailable(defaultFont, { doc, blocksCanvasProbe: this.fontProbeBlocked });
 		notice.style.display = available ? 'none' : '';
-	}
-
-	private static updateBlendImages(doc: Document, blend: boolean): void {
-		this.settings.blendImages = blend;
-		this.applyBlendImages(doc, blend);
-		this.saveSettings();
 	}
 
 	private static applyBlendImages(doc: Document, blend: boolean): void {
@@ -1342,7 +1334,7 @@ export class Reader {
 						nativeClearInterval(id);
 					} catch (e) {
 						// Ignore errors from clearing individual timeouts
-						console.log('Reader', 'Error clearing timeout/interval:', e);
+						console.log('Reader', 'Error clearing timeout/interval');
 					}
 				}
 			}
@@ -1365,7 +1357,7 @@ export class Reader {
 			meta.content = "script-src 'none'; object-src 'none';";
 			doc.head.appendChild(meta);
 		} catch (e) {
-			console.log('Reader', 'Error during script cleanup:', e);
+			console.log('Reader', 'Error during script cleanup');
 			// Continue with reader mode even if script cleanup fails
 		}
 	}
@@ -1381,14 +1373,14 @@ export class Reader {
 				try {
 					hljs.highlightElement(block as HTMLElement);
 				} catch (e) {
-					console.log('Reader', 'Error highlighting code block:', e);
+					console.log('Reader', 'Error highlighting code block');
 				}
 			} else {
 				// If no language specified, try autodetection
 				try {
 					hljs.highlightElement(block as HTMLElement);
 				} catch (e) {
-					console.log('Reader', 'Error highlighting code block:', e);
+					console.log('Reader', 'Error highlighting code block');
 				}
 			}
 		});
@@ -1401,7 +1393,7 @@ export class Reader {
 				try {
 					hljs.highlightElement(code as HTMLElement);
 				} catch (e) {
-					console.log('Reader', 'Error highlighting inline code:', e);
+					console.log('Reader', 'Error highlighting inline code');
 				}
 			}
 		});
@@ -1452,7 +1444,7 @@ export class Reader {
 						console.log('Reader', 'Error copying code: clipboard operation failed');
 					}
 				} catch (err) {
-					console.log('Reader', 'Error copying code:', err);
+					console.log('Reader', 'Error copying code');
 				}
 			});
 			pre.appendChild(button);
@@ -2262,7 +2254,7 @@ export class Reader {
 			await this.initializeContentFeatures(doc, title);
 
 		} catch (e) {
-			console.error('Reader', 'Error during apply:', e);
+			console.error('Reader', 'Error during apply');
 			if (resolveViewTransition) resolveViewTransition();
 		}
 	}
@@ -2672,32 +2664,16 @@ export class Reader {
 		container.addEventListener('animationend', () => hl().repositionHighlights(), { once: true });
 	}
 
-	static copyMarkdownOnReaderPage(doc: Document): void {
-		try {
-			const defuddled = parseForClip(doc);
-			const markdown = createMarkdownContent(defuddled.content, doc.URL);
-			navigator.clipboard.writeText(markdown).catch(() => {
-				const textArea = doc.createElement('textarea');
-				textArea.value = markdown;
-				doc.body.appendChild(textArea);
-				textArea.select();
-				doc.execCommand('copy');
-				doc.body.removeChild(textArea);
-			});
-		} catch (err) {
-			console.error('Failed to copy markdown:', err);
-		}
+	static async copyMarkdownOnReaderPage(doc: Document): Promise<void> {
+		const markdown = createMarkdownContent(parseForClip(doc).content, doc.URL);
+		if (!await copyToClipboard(markdown)) throw new Error('Copy failed.');
 	}
 
 	static async saveMarkdownOnReaderPage(doc: Document): Promise<void> {
-		try {
-			const defuddled = parseForClip(doc);
-			const markdown = createMarkdownContent(defuddled.content, doc.URL);
-			const title = defuddled.title || doc.title || 'Untitled';
-			const fileName = title.replace(/[/\\?%*:|"<>]/g, '-');
-			await saveFile({ content: markdown, fileName, mimeType: 'text/markdown' });
-		} catch (err) {
-			console.error('Failed to save markdown:', err);
-		}
+		const defuddled = parseForClip(doc);
+		const markdown = createMarkdownContent(defuddled.content, doc.URL);
+		const title = defuddled.title || doc.title || 'Untitled';
+		const fileName = title.replace(/[/\\?%*:|"<>]/g, '-');
+		await saveFile({ content: markdown, fileName, mimeType: 'text/markdown' });
 	}
 }

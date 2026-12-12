@@ -2,7 +2,6 @@
 import argparse
 from copy import deepcopy
 import hashlib
-import importlib.util
 import json
 import os
 from pathlib import Path
@@ -24,7 +23,7 @@ from videomind.config import (TRANSCRIPTION_DEFAULTS, apply_transcription_defaul
 from videomind.completed_store import CompletedMarkdownStore
 from videomind.engine_lifecycle import engine_maintenance, ensure_engine_ready
 from videomind.errors import AppError
-from videomind.runtime import copy_verified, ensure_runtime, migrate_legacy_data, migration_lock, runtime_paths
+from videomind.runtime import pending_settings_migration, copy_verified, ensure_runtime, migrate_legacy_data, migration_lock, runtime_paths
 from videomind.whisper_models import DEFAULT_MODEL, MODELS, model_options, prepare_model
 from environment import (YTDLP_VERSION, ensure_python_environment, inspect_python_dependencies,
                          inspect_system, ensure_model_disk_space, python_environment, ytdlp_version_key)
@@ -398,12 +397,9 @@ def _valid_deno(config):
 def _stage_obsidian_migration(paths):
     migration_file = paths.migration / "extension-settings.json"
     if migration_file.exists():
-        try:
-            if json.loads(migration_file.read_text(encoding="utf-8")).get("status") in {"pending", "complete"}:
-                print("An Obsidian settings migration is already staged or complete; it was left unchanged.")
-                return
-        except (OSError, ValueError, AttributeError):
-            pass
+        pending_settings_migration(paths)
+        print("An Obsidian settings migration is already staged or complete; it was left unchanged.")
+        return
     vaults = discover_vaults()
     print(f"Found {len(vaults)} Obsidian vault(s) from Obsidian's own vault registry.")
     for vault in vaults:

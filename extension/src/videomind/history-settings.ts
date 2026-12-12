@@ -1,3 +1,4 @@
+import { getMessage } from '../utils/i18n';
 import { request, type CachedResultEntry, type HistoryItem, type MarkdownEntry } from './protocol';
 import { renderMarkdown } from './render';
 import { getUrlParameters } from '../utils/routing';
@@ -28,9 +29,9 @@ function makeButton(text: string, className = ''): HTMLButtonElement {
 }
 
 function availability(item: HistoryItem): string {
-	if (item.markdown_available) return 'Markdown cache available';
-	if (item.file_available) return 'Saved Markdown file available';
-	return 'Markdown unavailable';
+	if (item.markdown_available) return getMessage('videoHistoryMarkdownCacheAvailable');
+	if (item.file_available) return getMessage('videoHistorySavedMarkdownFileAvailable');
+	return getMessage('videoHistoryMarkdownUnavailable');
 }
 
 function showViewer(entry: CachedResultEntry | MarkdownEntry | null, sourceUrl: string): void {
@@ -43,21 +44,21 @@ function showViewer(entry: CachedResultEntry | MarkdownEntry | null, sourceUrl: 
 	url.href = sourceUrl;
 	url.textContent = sourceUrl;
 	if (!entry) {
-		title.textContent = 'Markdown is not available';
-		element('history-viewer-status').textContent = 'The cache and recorded local file are unavailable. Open the video tab and use Clipper Plus to process it again.';
+		title.textContent = getMessage('videoHistoryMarkdownIsNotAvailable');
+		element('history-viewer-status').textContent = getMessage('videoHistoryMissingSource');
 		return;
 	}
 	title.textContent = 'result' in entry ? entry.result.properties.title : entry.title;
 	element('history-viewer-status').textContent = entry.source === 'file'
-		? `Restored from the saved Markdown file (${entry.completed_at}).`
-		: `Restored from the completed Markdown cache (${entry.completed_at}).`;
+		? getMessage('videoHistoryFile', entry.completed_at)
+		: getMessage('videoHistoryCache', entry.completed_at);
 	renderMarkdown(content, 'result' in entry ? entry.result.content : entry.markdown);
 }
 
 function showViewerError(error: unknown): void {
 	element('history-viewer').hidden = false;
-	element('history-viewer-title').textContent = 'Could not load Markdown';
-	element('history-viewer-status').textContent = error instanceof Error ? error.message : 'The saved Markdown could not be loaded.';
+	element('history-viewer-title').textContent = getMessage('videoHistoryCouldNotLoadMarkdown');
+	element('history-viewer-status').textContent = error instanceof Error ? error.message : getMessage('videoHistoryLoadFailed');
 }
 
 async function loadViewer(url: string, requestGeneration: number): Promise<void> {
@@ -85,14 +86,14 @@ function addRecord(item: HistoryItem): HTMLElement {
 	link.type = 'button';
 	link.className = 'history-url';
 	link.textContent = item.url;
-	link.title = 'Open video and Clipper Plus';
+	link.title = getMessage('videoHistoryOpenVideoAndClipperPlus');
 	link.addEventListener('click', () => { void openVideo(item.url); });
 	info.append(title, details, link);
 	const controls = document.createElement('div');
 	controls.className = 'setting-item-control';
-	const open = makeButton('Open video', 'mod-cta');
+	const open = makeButton(getMessage('videoHistoryOpenVideo'), 'mod-cta');
 	open.addEventListener('click', () => { void openVideo(item.url); });
-	const remove = makeButton('Delete');
+	const remove = makeButton(getMessage('videoHistoryDelete'));
 	remove.addEventListener('click', () => { void deleteItem(item); });
 	controls.append(open, remove);
 	row.append(info, controls);
@@ -109,7 +110,7 @@ async function loadHistory(nextQuery = requestedQuery, nextOffset = nextQuery ==
 	const currentGeneration = ++generation;
 	element<HTMLButtonElement>('history-previous').disabled = true;
 	element<HTMLButtonElement>('history-next').disabled = true;
-	setStatus('Loading history…');
+	setStatus(getMessage('videoHistoryLoadingHistory'));
 
 	const list = element('history-list');
 	try {
@@ -129,7 +130,7 @@ async function loadHistory(nextQuery = requestedQuery, nextOffset = nextQuery ==
 		offset = nextOffset;
 		total = response.total;
 		list.replaceChildren(...response.items.map(addRecord));
-		setStatus(total ? `${total} history record${total === 1 ? '' : 's'}` : 'No history records.');
+		setStatus(total ? getMessage('videoHistoryCount', String(total)) : getMessage('videoHistoryEmpty'));
 		const currentPage = Math.floor(offset / PAGE_SIZE) + 1;
 		const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
@@ -138,12 +139,12 @@ async function loadHistory(nextQuery = requestedQuery, nextOffset = nextQuery ==
 	} catch (error) {
 		if (currentGeneration !== generation) return;
 		updatePagination();
-		setStatus(error instanceof Error ? error.message : 'Could not load history.');
+		setStatus(error instanceof Error ? error.message : getMessage('videoHistoryCouldNotLoadHistory'));
 	}
 }
 
 async function openVideo(url: string, allowViewer = true): Promise<void> {
-	setStatus('Opening video…');
+	setStatus(getMessage('videoHistoryOpeningVideo'));
 	let result: { success?: boolean; popupOpened?: boolean; tabId?: number; error?: string } | undefined;
 	try {
 		result = await chrome.runtime.sendMessage({ action: 'openHistoryVideo', url });
@@ -151,11 +152,11 @@ async function openVideo(url: string, allowViewer = true): Promise<void> {
 		result = undefined;
 	}
 	if (result?.success && result.popupOpened) {
-		setStatus('Video tab and Clipper Plus popup opened.');
+		setStatus(getMessage('videoHistoryPopupOpened'));
 		return;
 	}
  if (!allowViewer) {
-  setStatus('The video tab is active. Use the Clipper Plus toolbar button to open its popup.');
+  setStatus(getMessage('videoHistoryTabActive'));
   return;
  }
 	// Chrome may reject programmatic popup opening. Open a full extension page
@@ -163,32 +164,32 @@ async function openVideo(url: string, allowViewer = true): Promise<void> {
 	try {
 		const viewerUrl = chrome.runtime.getURL(`settings.html?section=history&history_url=${encodeURIComponent(url)}`);
 		await chrome.tabs.create({ url: viewerUrl, active: true });
-		setStatus('Chrome did not open the popup. The History viewer was opened in a tab.');
+		setStatus(getMessage('videoHistoryViewerOpened'));
 	} catch {
-		setStatus(result?.error || 'Chrome could not open the popup or History viewer. Use the extension action on the video tab.');
+		setStatus(result?.error || getMessage('videoHistoryOpenFailed'));
 	}
 }
 
 async function deleteItem(item: HistoryItem): Promise<void> {
-	if (!window.confirm(`Delete the history record for “${item.title || item.url}”?`)) return;
-	const deleteCache = window.confirm('Also delete its cached Markdown? Any downloaded files will be kept.');
+	if (!window.confirm(getMessage('videoHistoryConfirm', item.title || item.url))) return;
+	const deleteCache = window.confirm(getMessage('videoHistoryDeleteCachePrompt'));
 	try {
 		await request('DELETE_HISTORY', { url: item.url, delete_cache: deleteCache });
 		await loadHistory();
 	} catch (error) {
-		setStatus(error instanceof Error ? error.message : 'Could not delete the history record.');
+		setStatus(error instanceof Error ? error.message : getMessage('videoHistoryDeleteFailed'));
 	}
 }
 
 async function clearHistory(): Promise<void> {
-	if (!window.confirm('Clear all Clipper Plus History records?')) return;
-	if (!window.confirm('This second confirmation will clear all History records. Also delete all cached Markdown? Downloaded files will not be deleted.')) return;
-	const deleteCache = window.confirm('Delete all cached Markdown too? Choose Cancel to keep cached Markdown.');
+	if (!window.confirm(getMessage('videoHistoryClearPrompt'))) return;
+	if (!window.confirm(getMessage('videoHistoryClearWarning'))) return;
+	const deleteCache = window.confirm(getMessage('videoHistoryClearCachePrompt'));
 	try {
 		await request('CLEAR_HISTORY', { delete_cache: deleteCache });
 		await loadHistory(requestedQuery, 0);
 	} catch (error) {
-		setStatus(error instanceof Error ? error.message : 'Could not clear history.');
+		setStatus(error instanceof Error ? error.message : getMessage('videoHistoryCouldNotClearHistory'));
 	}
 }
 
@@ -207,7 +208,7 @@ export function initializeVideoHistory(): void {
 		if ([...nextQuery].length > 256) {
 			requestedQuery = query;
 			updatePagination();
-			setStatus('History search text must be 256 characters or fewer.');
+			setStatus(getMessage('videoHistorySearchTooLong'));
 			return;
 		}
 		requestedQuery = nextQuery;

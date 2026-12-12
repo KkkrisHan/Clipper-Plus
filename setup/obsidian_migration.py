@@ -5,7 +5,7 @@ from pathlib import Path
 import uuid
 
 from videomind.errors import AppError
-from videomind.runtime import atomic_json, ensure_runtime, runtime_paths
+from videomind.runtime import stage_migration, ensure_runtime, runtime_paths
 
 
 def discover_vaults(config_file=None):
@@ -91,10 +91,6 @@ def stage_settings_migration(vaults, clipper_export=None, paths=None):
     migration_id = str(uuid.uuid4())
     bundle = {"schema": 1, "id": migration_id, "status": "pending", "consent": True,
               "vaults": settings["vaults"], "templates": settings["templates"]}
-    encoded = json.dumps(bundle, ensure_ascii=False).encode("utf-8")
-    if len(encoded) > 700 * 1024:
-        raise AppError("OBSIDIAN_EXPORT_TOO_LARGE",
-                       "The settings export is too large for one Native Messaging transfer. Import templates through Clipper Plus Settings instead.")
-    atomic_json(paths.migration / "extension-settings.json", bundle)
+    stage_migration(paths, bundle)
     return {"id": migration_id, "vault_count": len(settings["vaults"]),
             "template_count": len(settings["templates"]), "path": str(paths.migration / "extension-settings.json")}

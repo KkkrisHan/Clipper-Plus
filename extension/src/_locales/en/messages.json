@@ -1205,5 +1205,131 @@
 	},
 	"transcriptionResourcesEngineOutdated": {
 		"message": "The running Clipper Plus engine must be updated before changing transcription resources."
+	},
+	"videoHistoryMarkdownCacheAvailable": {
+		"message": "Markdown cache available"
+	},
+	"videoHistorySavedMarkdownFileAvailable": {
+		"message": "Saved Markdown file available"
+	},
+	"videoHistoryMarkdownUnavailable": {
+		"message": "Markdown unavailable"
+	},
+	"videoHistoryMarkdownIsNotAvailable": {
+		"message": "Markdown is not available"
+	},
+	"videoHistoryMissingSource": {
+		"message": "The cache and recorded local file are unavailable. Open the video tab and use Clipper Plus to process it again."
+	},
+	"videoHistoryCouldNotLoadMarkdown": {
+		"message": "Could not load Markdown"
+	},
+	"videoHistoryLoadFailed": {
+		"message": "The saved Markdown could not be loaded."
+	},
+	"videoHistoryOpenVideoAndClipperPlus": {
+		"message": "Open video and Clipper Plus"
+	},
+	"videoHistoryOpenVideo": {
+		"message": "Open video"
+	},
+	"videoHistoryDelete": {
+		"message": "Delete"
+	},
+	"videoHistoryLoadingHistory": {
+		"message": "Loading history…"
+	},
+	"videoHistoryCouldNotLoadHistory": {
+		"message": "Could not load history."
+	},
+	"videoHistoryOpeningVideo": {
+		"message": "Opening video…"
+	},
+	"videoHistoryPopupOpened": {
+		"message": "Video tab and Clipper Plus popup opened."
+	},
+	"videoHistoryTabActive": {
+		"message": "The video tab is active. Use the Clipper Plus toolbar button to open its popup."
+	},
+	"videoHistoryViewerOpened": {
+		"message": "Chrome did not open the popup. The History viewer was opened in a tab."
+	},
+	"videoHistoryOpenFailed": {
+		"message": "Chrome could not open the popup or History viewer. Use the extension action on the video tab."
+	},
+	"videoHistoryDeleteCachePrompt": {
+		"message": "Also delete its cached Markdown? Any downloaded files will be kept."
+	},
+	"videoHistoryDeleteFailed": {
+		"message": "Could not delete the history record."
+	},
+	"videoHistoryClearPrompt": {
+		"message": "Clear all Clipper Plus History records?"
+	},
+	"videoHistoryClearWarning": {
+		"message": "This second confirmation will clear all History records. Also delete all cached Markdown? Downloaded files will not be deleted."
+	},
+	"videoHistoryClearCachePrompt": {
+		"message": "Delete all cached Markdown too? Choose Cancel to keep cached Markdown."
+	},
+	"videoHistoryCouldNotClearHistory": {
+		"message": "Could not clear history."
+	},
+	"videoHistorySearchTooLong": {
+		"message": "History search text must be 256 characters or fewer."
+	},
+	"videoHistoryFile": {
+		"message": "Restored from the saved Markdown file ($1)."
+	},
+	"videoHistoryCache": {
+		"message": "Restored from the completed Markdown cache ($1)."
+	},
+	"videoHistoryCount": {
+		"message": "History records: $1"
+	},
+	"videoHistoryConfirm": {
+		"message": "Delete the history record for “$1”?"
+	},
+	"videoHistoryLabelHistory": {
+		"message": "History"
+	},
+	"videoHistoryLabelRefresh": {
+		"message": "Refresh"
+	},
+	"videoHistoryLabelClearHistory": {
+		"message": "Clear history"
+	},
+	"videoHistoryLabelSearchHistory": {
+		"message": "Search history"
+	},
+	"videoHistoryLabelPrevious": {
+		"message": "Previous"
+	},
+	"videoHistoryLabelNext": {
+		"message": "Next"
+	},
+	"videoHistoryLabelOpenVideoTab": {
+		"message": "Open video tab"
+	},
+	"backupCredentials": {
+		"message": "API keys and credentials are excluded. Re-enter them on a new device."
+	},
+	"backupRestoreCredentials": {
+		"message": "Imported credentials are ignored. Existing keys are kept only for matching provider IDs and endpoints. All other keys will be removed."
+	},
+	"videoHistoryEmpty": {
+		"message": "No history records."
+	},
+	"quickClipWaiting": {
+		"message": "Quick Clip is waiting for video processing. Complete any pending choices."
+	},
+	"quickClipStopped": {
+		"message": "Quick Clip stopped. Review the note and use the clip button to continue."
+	},
+	"obsidianHandoff": {
+		"message": "Sent to Obsidian. Check the vault to confirm the save."
+	},
+	"obsidianUnconfirmed": {
+		"message": "Could not confirm the handoff. Check Obsidian before retrying."
 	}
 }

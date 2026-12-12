@@ -1127,5 +1127,131 @@
 	},
 	"whisperModelBusy": {
 		"message": "Whisper モデルを準備中です。"
+	},
+	"videoHistoryMarkdownCacheAvailable": {
+		"message": "Markdown キャッシュあり"
+	},
+	"videoHistorySavedMarkdownFileAvailable": {
+		"message": "保存済みの Markdown ファイルあり"
+	},
+	"videoHistoryMarkdownUnavailable": {
+		"message": "Markdown なし"
+	},
+	"videoHistoryMarkdownIsNotAvailable": {
+		"message": "Markdown は利用できません"
+	},
+	"videoHistoryMissingSource": {
+		"message": "キャッシュとローカルファイルが見つかりません。動画タブで Clipper Plus を使って再処理してください。"
+	},
+	"videoHistoryCouldNotLoadMarkdown": {
+		"message": "Markdown を読み込めません"
+	},
+	"videoHistoryLoadFailed": {
+		"message": "保存された Markdown を読み込めませんでした。"
+	},
+	"videoHistoryOpenVideoAndClipperPlus": {
+		"message": "動画と Clipper Plus を開く"
+	},
+	"videoHistoryOpenVideo": {
+		"message": "動画を開く"
+	},
+	"videoHistoryDelete": {
+		"message": "削除"
+	},
+	"videoHistoryLoadingHistory": {
+		"message": "履歴を読み込み中…"
+	},
+	"videoHistoryCouldNotLoadHistory": {
+		"message": "履歴を読み込めませんでした。"
+	},
+	"videoHistoryOpeningVideo": {
+		"message": "動画を開いています…"
+	},
+	"videoHistoryPopupOpened": {
+		"message": "動画タブと Clipper Plus のポップアップを開きました。"
+	},
+	"videoHistoryTabActive": {
+		"message": "動画タブを選択しました。ツールバーの Clipper Plus ボタンを押してください。"
+	},
+	"videoHistoryViewerOpened": {
+		"message": "Chrome でポップアップが開かなかったため、履歴ビューアーをタブで開きました。"
+	},
+	"videoHistoryOpenFailed": {
+		"message": "ポップアップと履歴ビューアーを開けませんでした。動画タブで拡張機能を開いてください。"
+	},
+	"videoHistoryDeleteCachePrompt": {
+		"message": "この Markdown キャッシュも削除しますか？ダウンロード済みのファイルは残ります。"
+	},
+	"videoHistoryDeleteFailed": {
+		"message": "履歴を削除できませんでした。"
+	},
+	"videoHistoryClearPrompt": {
+		"message": "Clipper Plus の履歴をすべて消去しますか？"
+	},
+	"videoHistoryClearWarning": {
+		"message": "再度確認すると履歴をすべて消去します。Markdown キャッシュもすべて削除しますか？ダウンロード済みのファイルは残ります。"
+	},
+	"videoHistoryClearCachePrompt": {
+		"message": "Markdown キャッシュもすべて削除しますか？残すにはキャンセルしてください。"
+	},
+	"videoHistoryCouldNotClearHistory": {
+		"message": "履歴を消去できませんでした。"
+	},
+	"videoHistorySearchTooLong": {
+		"message": "検索語は 256 文字以内にしてください。"
+	},
+	"videoHistoryFile": {
+		"message": "保存済みの Markdown ファイルから復元しました（$1）。"
+	},
+	"videoHistoryCache": {
+		"message": "Markdown キャッシュから復元しました（$1）。"
+	},
+	"videoHistoryCount": {
+		"message": "履歴 $1 件"
+	},
+	"videoHistoryConfirm": {
+		"message": "「$1」の履歴を削除しますか？"
+	},
+	"videoHistoryLabelHistory": {
+		"message": "履歴"
+	},
+	"videoHistoryLabelRefresh": {
+		"message": "更新"
+	},
+	"videoHistoryLabelClearHistory": {
+		"message": "履歴を消去"
+	},
+	"videoHistoryLabelSearchHistory": {
+		"message": "履歴を検索"
+	},
+	"videoHistoryLabelPrevious": {
+		"message": "前へ"
+	},
+	"videoHistoryLabelNext": {
+		"message": "次へ"
+	},
+	"videoHistoryLabelOpenVideoTab": {
+		"message": "動画タブを開く"
+	},
+	"backupCredentials": {
+		"message": "API キーと認証情報はエクスポートされません。新しい端末で再入力してください。"
+	},
+	"backupRestoreCredentials": {
+		"message": "インポートした認証情報は無視されます。プロバイダー ID と接続先が一致する既存のキーのみ保持し、他のキーは削除します。"
+	},
+	"videoHistoryEmpty": {
+		"message": "履歴はありません。"
+	},
+	"quickClipWaiting": {
+		"message": "クイッククリップは動画の処理を待っています。必要な選択を完了してください。"
+	},
+	"quickClipStopped": {
+		"message": "クイッククリップを停止しました。ノートを確認し、クリップボタンで続行してください。"
+	},
+	"obsidianHandoff": {
+		"message": "Obsidian に送りました。保管庫で保存を確認してください。"
+	},
+	"obsidianUnconfirmed": {
+		"message": "送信を確認できませんでした。再試行の前に Obsidian を確認してください。"
 	}
 }

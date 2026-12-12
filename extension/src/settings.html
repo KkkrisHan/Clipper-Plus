@@ -21,7 +21,7 @@
 						<li data-section="highlighter"><div class="nav-item-icon"><i data-lucide="highlighter"></i></div><span data-i18n="highlighter">Highlighter</span></li>
 						<li data-section="interpreter"><div class="nav-item-icon"><i data-lucide="quote"></i></div><span data-i18n="interpreter">Interpreter</span></li>
 						<li data-section="properties"><div class="nav-item-icon"><i data-lucide="archive"></i></div><span data-i18n="properties">Properties</span></li>
-						<li data-section="history"><div class="nav-item-icon"><i data-lucide="clock"></i></div><span>History</span></li>
+						<li data-section="history"><div class="nav-item-icon"><i data-lucide="clock"></i></div><span data-i18n="videoHistoryLabelHistory">History</span></li>
 						<li class="sidebar-heading" data-i18n="templatesHeading">Templates</li>
 					</ul>
 					<button type="button" id="new-template-btn" class="mod-cta" data-i18n="newTemplate">New&nbsp;template</button>
@@ -249,6 +249,7 @@
 										<div class="setting-item-info">
 											<label for="export-all-settings-btn" data-i18n="exportAllSettings">Export all settings</label>
 											<div class="setting-item-description" data-i18n="exportAllSettingsDescription">Export all settings including templates and properties.</div>
+											<div class="setting-item-description" data-i18n="backupCredentials">API keys and credentials are excluded. Re-enter them on a new device.</div>
 										</div>
 										<div class="setting-item-control">
 											<button type="button" id="export-all-settings-btn" data-i18n="export">Export</button>
@@ -781,25 +782,25 @@
 					</div>
 					<div id="history-section" class="settings-section">
 						<div class="settings-section-header">
-							<h2>History</h2>
+							<h2 data-i18n="videoHistoryLabelHistory">History</h2>
 							<div class="settings-section-actions">
-								<button type="button" id="history-refresh">Refresh</button>
-								<button type="button" id="history-clear">Clear history</button>
+								<button type="button" id="history-refresh" data-i18n="videoHistoryLabelRefresh">Refresh</button>
+								<button type="button" id="history-clear" data-i18n="videoHistoryLabelClearHistory">Clear history</button>
 							</div>
 						</div>
 						<div class="setting-group">
 							<div class="setting-items">
 								<div class="setting-item">
-									<label for="history-search">Search history</label>
-									<input type="search" id="history-search" placeholder="Search by title or URL">
+									<label for="history-search" data-i18n="videoHistoryLabelSearchHistory">Search history</label>
+									<input type="search" id="history-search" data-i18n="videoHistoryLabelSearchHistory" placeholder="Search by title or URL">
 								</div>
 							</div>
 							<p id="history-status" role="status" aria-live="polite"></p>
 							<div id="history-list" class="setting-items"></div>
 							<div class="settings-section-actions history-pagination">
-								<button type="button" id="history-previous" disabled>Previous</button>
+								<button type="button" id="history-previous" disabled data-i18n="videoHistoryLabelPrevious">Previous</button>
 								<span id="history-page"></span>
-								<button type="button" id="history-next" disabled>Next</button>
+								<button type="button" id="history-next" disabled data-i18n="videoHistoryLabelNext">Next</button>
 							</div>
 						</div>
 						<div id="history-viewer" class="setting-group" hidden>
@@ -807,7 +808,7 @@
 							<div class="setting-item"><a id="history-viewer-url" target="_blank" rel="noreferrer"></a></div>
 							<p id="history-viewer-status" role="status" aria-live="polite"></p>
 							<div id="history-viewer-content"></div>
-							<div class="setting-item-control"><button type="button" id="history-viewer-open-video" class="mod-cta">Open video tab</button></div>
+							<div class="setting-item-control"><button type="button" id="history-viewer-open-video" class="mod-cta" data-i18n="videoHistoryLabelOpenVideoTab">Open video tab</button></div>
 						</div>
 					</div>
 				</div>

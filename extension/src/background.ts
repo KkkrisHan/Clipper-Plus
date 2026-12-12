@@ -1,3 +1,5 @@
+import { openQuickClip } from './utils/quick-clip';
+import { downloadFile } from './utils/file-utils';
 import browser from 'webextension-polyfill';
 import { detectBrowser } from './utils/browser-detection';
 import { updateCurrentActiveTab, isValidUrl, isBlankPage, isNormalPageUrl } from './utils/active-tab-manager';
@@ -116,7 +118,6 @@ if (typeof browser !== 'undefined' && browser.webRequest?.onBeforeSendHeaders) {
 let sidePanelOpenWindows: Set<number> = new Set();
 let highlighterModeState: { [tabId: number]: boolean } = {};
 let readerModeState: { [tabId: number]: boolean } = {};
-let hasHighlights = false;
 let isContextMenuCreating = false;
 let popupPorts: { [tabId: number]: browser.Runtime.Port } = {};
 const contentScriptLoads = new Map<number, { url: string; promise: Promise<void> }>();
@@ -312,7 +313,7 @@ async function initialize() {
 
 		debugLog('Clipper', 'Background script initialized successfully');
 	} catch (error) {
-		console.error('Error initializing background script:', error);
+		console.error('Error initializing background script');
 	}
 }
 
@@ -341,8 +342,6 @@ async function sendMessageToPopup(tabId: number, message: any): Promise<void> {
 		}
 	}
 }
-
-
 
 // Safari: route fetch through native messaging (URLSession in Swift).
 // Called from the background script where sendNativeMessage works reliably.
@@ -446,27 +445,24 @@ browser.runtime.onMessage.addListener((request: unknown, sender: browser.Runtime
 			return true;
 		}
 
+		if (typedRequest.action === 'downloadMarkdown' && sender.tab?.id) {
+			const { content, fileName } = request as { content?: string; fileName?: string };
+			if (typeof content !== 'string' || !fileName?.endsWith('.md') || /[\\/]/.test(fileName)) {
+				sendResponse({ success: false });
+				return true;
+			}
+			void downloadFile('data:text/markdown;charset=utf-8,' + encodeURIComponent(content), fileName)
+				.then(() => sendResponse({ success: true }), () => sendResponse({ success: false }));
+			return true;
+		}
+
 		if (typedRequest.action === 'copy-to-clipboard' && typedRequest.text) {
-			browser.tabs.query({active: true, currentWindow: true}).then(async (tabs) => {
-				const currentTab = tabs[0];
-				if (currentTab && currentTab.id) {
-					try {
-						const response = await routeMessageToTab(currentTab.id, {
-							action: 'copy-text-to-clipboard',
-							text: typedRequest.text
-						});
-						if ((response as any) && (response as any).success) {
-							sendResponse({success: true});
-						} else {
-							sendResponse({success: false, error: 'Failed to copy from content script'});
-						}
-					} catch (err) {
-						sendResponse({ success: false, error: (err as Error).message });
-					}
-				} else {
-					sendResponse({success: false, error: 'No active tab found'});
-				}
-			});
+			void (async () => {
+				const tabId = typedRequest.tabId ?? sender.tab?.id ?? (await browser.tabs.query({ active: true, currentWindow: true }))[0]?.id;
+				if (!tabId) return false;
+				const response = await routeMessageToTab(tabId, { action: 'copy-text-to-clipboard', text: typedRequest.text });
+				return response?.success === true;
+			})().then(success => sendResponse({ success }), () => sendResponse({ success: false }));
 			return true;
 		}
 
@@ -551,12 +547,10 @@ browser.runtime.onMessage.addListener((request: unknown, sender: browser.Runtime
 		}
 
 		if (typedRequest.action === "highlightsCleared" && sender.tab) {
-			hasHighlights = false;
 			debouncedUpdateContextMenu(sender.tab.id!);
 		}
 
 		if (typedRequest.action === "updateHasHighlights" && sender.tab && typedRequest.hasHighlights !== undefined) {
-			hasHighlights = typedRequest.hasHighlights;
 			debouncedUpdateContextMenu(sender.tab.id!);
 		}
 
@@ -593,7 +587,7 @@ browser.runtime.onMessage.addListener((request: unknown, sender: browser.Runtime
 					sendResponse({ success: true });
 				})
 				.catch((error: unknown) => {
-					console.error('Error opening popup in background script:', error);
+					console.error('Error opening popup in background script');
 					sendResponse({ success: false, error: error instanceof Error ? error.message : String(error) });
 				});
 			return true;
@@ -624,7 +618,7 @@ browser.runtime.onMessage.addListener((request: unknown, sender: browser.Runtime
 						await routeMessageToTab(currentTab.id, { action: "toggle-iframe" });
 						sendResponse({success: true});
 					} catch (error) {
-						console.error('Error sending toggle-iframe message:', error);
+						console.error('Error sending toggle-iframe message');
 						sendResponse({success: false, error: error instanceof Error ? error.message : String(error)});
 					}
 				} else {
@@ -640,7 +634,7 @@ browser.runtime.onMessage.addListener((request: unknown, sender: browser.Runtime
 				routeMessageToTab(tab.id, { action: "toggle-iframe" })
 					.then(() => sendResponse({ success: true }))
 					.catch((error) => {
-						console.error('Error toggling iframe:', error);
+						console.error('Error toggling iframe');
 						sendResponse({ success: false, error: error instanceof Error ? error.message : String(error) });
 					});
 			} else {
@@ -681,7 +675,7 @@ browser.runtime.onMessage.addListener((request: unknown, sender: browser.Runtime
 				}
 				sendResponse({success: true});
 			} catch (error) {
-				console.error('Error opening options page:', error);
+				console.error('Error opening options page');
 				sendResponse({success: false, error: error instanceof Error ? error.message : String(error)});
 			}
 			return true;
@@ -703,7 +697,7 @@ browser.runtime.onMessage.addListener((request: unknown, sender: browser.Runtime
 				});
 				sendResponse({success: true});
 			} catch (error) {
-				console.error('Error opening settings:', error);
+				console.error('Error opening settings');
 				sendResponse({success: false, error: error instanceof Error ? error.message : String(error)});
 			}
 			return true;
@@ -712,7 +706,7 @@ browser.runtime.onMessage.addListener((request: unknown, sender: browser.Runtime
 		if (typedRequest.action === "copyMarkdownToClipboard" || typedRequest.action === "saveMarkdownToFile") {
 			if (sender.tab?.id) {
 				routeMessageToTab(sender.tab.id, { action: typedRequest.action })
-					.then(() => sendResponse({success: true}))
+					.then(result => sendResponse({ success: result?.success === true }))
 					.catch((error) => sendResponse({success: false, error: error instanceof Error ? error.message : String(error)}));
 				return true;
 			}
@@ -731,7 +725,7 @@ browser.runtime.onMessage.addListener((request: unknown, sender: browser.Runtime
 					}
 				});
 			}).catch((error) => {
-				console.error('Error getting tab info:', error);
+				console.error('Error getting tab info');
 				sendResponse({
 					success: false,
 					error: error instanceof Error ? error.message : String(error)
@@ -746,7 +740,7 @@ browser.runtime.onMessage.addListener((request: unknown, sender: browser.Runtime
 				injectContentScript(tabId)
 					.then(() => sendResponse({ success: true }))
 					.catch((error) => {
-						console.error('[Obsidian Clipper] forceInjectContentScript failed:', error);
+						console.error('[Obsidian Clipper] forceInjectContentScript failed');
 						sendResponse({ success: false, error: error instanceof Error ? error.message : String(error) });
 					});
 				return true;
@@ -763,7 +757,7 @@ browser.runtime.onMessage.addListener((request: unknown, sender: browser.Runtime
 				routeMessageToTab(tabId, message).then((response) => {
 					sendResponse(response);
 				}).catch((error) => {
-					console.error('[Obsidian Clipper] Error sending message to tab:', error);
+					console.error('[Obsidian Clipper] Error sending message to tab');
 					sendResponse({
 						success: false,
 						error: error instanceof Error ? error.message : String(error)
@@ -793,49 +787,22 @@ browser.runtime.onMessage.addListener((request: unknown, sender: browser.Runtime
 		}
 
 		if (typedRequest.action === "openObsidianUrl") {
-			const url = (typedRequest as any).url;
-			if (url) {
-				browser.tabs.query({active: true, currentWindow: true}).then((tabs) => {
-					const currentTab = tabs[0];
-					if (currentTab && currentTab.id) {
-						browser.tabs.update(currentTab.id, { url: url }).then(() => {
-							sendResponse({ success: true });
-						}).catch((error) => {
-							console.error('Error opening Obsidian URL:', error);
-							sendResponse({
-								success: false,
-								error: error instanceof Error ? error.message : String(error)
-							});
-						});
-					} else {
-						sendResponse({
-							success: false,
-							error: 'No active tab found'
-						});
-					}
-				}).catch((error) => {
-					console.error('Error querying tabs:', error);
-					sendResponse({
-						success: false,
-						error: error instanceof Error ? error.message : String(error)
-					});
-				});
+			void (async () => {
+				const { url } = typedRequest;
+				if (!url || !/^obsidian:\/\/(new|daily)\?/.test(url) || !sender.url?.startsWith(browser.runtime.getURL(''))) return false;
+				const tabId = typedRequest.tabId ?? (await browser.tabs.query({active: true, currentWindow: true}))[0]?.id;
+				if (!tabId || !(await browser.tabs.get(tabId)).active) return false;
+				await browser.tabs.update(tabId, { url });
 				return true;
-			} else {
-				sendResponse({
-					success: false,
-					error: 'Missing URL'
-				});
-				return true;
-			}
+			})().then(success => sendResponse({ success }), () => sendResponse({ success: false }));
+			return true;
 		}
 
 		// For other actions that use sendResponse
 		if (typedRequest.action === "extractContent" ||
 			typedRequest.action === "ensureContentScriptLoaded" ||
 			typedRequest.action === "getHighlighterMode" ||
-			typedRequest.action === "toggleHighlighterMode" ||
-			typedRequest.action === "openObsidianUrl") {
+			typedRequest.action === "toggleHighlighterMode") {
 			return true;
 		}
 	}
@@ -849,20 +816,19 @@ browser.commands.onCommand.addListener(async (command, tab) => {
 		tab = tabs[0];
 	}
 
-	if (command === 'quick_clip') {
-		if (tab?.id) {
-			openPopup();
-			setTimeout(() => {
-				browser.runtime.sendMessage({action: "triggerQuickClip"})
-					.catch(error => console.error("Failed to send quick clip message:", error));
-			}, 500);
-		}
+	if (command === 'quick_clip' && tab?.id && tab.url && tab.windowId !== undefined) {
+		const { id, url, windowId } = tab;
+		const embedded = !(await chrome.action.getPopup({ tabId: id }));
+		await openQuickClip({ id, url, windowId }, embedded, async () => {
+			if (embedded) await sendMessageToContentScript(id, { action: 'open-clipper-frame' });
+			else await chrome.action.openPopup({ windowId });
+		}).catch(() => console.error('Quick Clip could not open the editor.'));
 	}
 	if (command === "toggle_highlighter" && tab?.id) {
 		await toggleHighlighterMode(tab.id);
 	}
 	if (command === "copy_to_clipboard" && tab?.id) {
-		await sendMessageToContentScript(tab.id, { action: "copyToClipboard" });
+		await sendMessageToContentScript(tab.id, { action: "copyMarkdownToClipboard" });
 	}
 	if (command === "toggle_reader" && tab?.id) {
 		await toggleReaderModeInTab(tab.id);
@@ -944,7 +910,7 @@ const debouncedUpdateContextMenu = debounce(async (tabId: number) => {
 			await browser.contextMenus.create(item);
 		}
 	} catch (error) {
-		console.error('Error updating context menu:', error);
+		console.error('Error updating context menu');
 	} finally {
 		isContextMenuCreating = false;
 	}
@@ -1018,7 +984,7 @@ async function paintHighlights(tabId: number) {
 		await sendMessageToContentScript(tabId, { action: "paintHighlights" });
 
 	} catch (error) {
-		console.error('Error painting highlights:', error);
+		console.error('Error painting highlights');
 	}
 }
 
@@ -1043,7 +1009,7 @@ async function applyHighlighterMode(tabId: number, activate: boolean) {
 		await sendMessageToPopup(tabId, { action: "updatePopupHighlighterUI", isActive: activate });
 
 	} catch (error) {
-		console.error('Error setting highlighter mode:', error);
+		console.error('Error setting highlighter mode');
 		highlighterModeState[tabId] = false;
 		debouncedUpdateContextMenu(tabId);
 		await sendMessageToPopup(tabId, { action: "updatePopupHighlighterUI", isActive: false });
@@ -1064,7 +1030,7 @@ async function applyHighlighterToggle(tabId: number): Promise<boolean> {
 		await sendMessageToPopup(tabId, { action: "updatePopupHighlighterUI", isActive: newMode });
 		return newMode;
 	} catch (error) {
-		console.error('Error toggling highlighter mode:', error);
+		console.error('Error toggling highlighter mode');
 		throw error;
 	}
 }
@@ -1082,7 +1048,6 @@ async function highlightSelection(tabId: number, info: browser.Menus.OnClickData
 		highlightData,
 	});
 	highlighterModeState[tabId] = true;
-	hasHighlights = true;
 	debouncedUpdateContextMenu(tabId);
 }
 
@@ -1097,7 +1062,6 @@ async function highlightElement(tabId: number, info: browser.Menus.OnClickData) 
 		}
 	});
 	highlighterModeState[tabId] = true;
-	hasHighlights = true;
 	debouncedUpdateContextMenu(tabId);
 }
 
@@ -1135,7 +1099,7 @@ async function injectReaderScript(tabId: number) {
 
 		return true;
 	} catch (error) {
-		console.error('Error injecting reader script:', error);
+		console.error('Error injecting reader script');
 		return false;
 	}
 }
@@ -1194,5 +1158,5 @@ browser.storage.onChanged.addListener((changes, area) => {
 });
 
 initialize().catch(error => {
-	console.error('Failed to initialize background script:', error);
+	console.error('Failed to initialize background script');
 });

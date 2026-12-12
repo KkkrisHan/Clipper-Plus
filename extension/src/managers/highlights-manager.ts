@@ -76,13 +76,13 @@ function parseNotes(value: unknown, where: string): string[] | undefined {
 // parseHighlightRecords below rebuilds each record from an allowlist, so a field
 // added to the highlight types would be dropped on import without these. They
 // fail to compile until the new field is handled there as well.
-const _textFieldsAreImported: Record<keyof TextHighlightData, true> = {
+({
 	id: true, type: true, xpath: true, content: true, notes: true,
 	groupId: true, startOffset: true, endOffset: true, textQuote: true,
-};
-const _elementFieldsAreImported: Record<keyof ElementHighlightData, true> = {
+} satisfies Record<keyof TextHighlightData, true>);
+({
 	id: true, type: true, xpath: true, content: true, notes: true, groupId: true,
-};
+} satisfies Record<keyof ElementHighlightData, true>);
 
 // Validated field by field rather than trusted, since this lands in storage and
 // is later fed straight to the renderer.

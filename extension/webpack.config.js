@@ -105,6 +105,10 @@ module.exports = (env, argv) => {
 		},
 		module: {
 			rules: [
+				...(isProduction ? [{
+					test: /[\\/]defuddle[\\/]dist[\\/].+\.js$/,
+					loader: path.resolve(__dirname, 'scripts/private-extractor.cjs'),
+				}] : []),
 				{
 					test: /\.tsx?$/,
 					use: [
@@ -153,7 +157,7 @@ module.exports = (env, argv) => {
 					{ from: "src/settings.html", to: "settings.html" },
 					{ from: "src/highlights.html", to: "highlights.html" },
 					{ from: "src/reader.html", to: "reader.html" },
-					{ from: "src/icons", to: "icons" },
+					{ from: "src/icons", to: "icons", globOptions: { ignore: ["**/*.ts"] } },
 					{ from: "node_modules/webextension-polyfill/dist/browser-polyfill.min.js", to: "browser-polyfill.min.js" },
 					{ from: "src/flatten-shadow-dom.js", to: "flatten-shadow-dom.js" },
 					{

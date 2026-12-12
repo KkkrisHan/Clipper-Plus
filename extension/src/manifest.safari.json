@@ -1,9 +1,8 @@
 {
 	"manifest_version": 3,
-	"name": "Obsidian Web Clipper",
-	"homepage_url": "https://obsidian.md/",
-	"version": "1.7.1",
-	"description": "Save content from the web to Obsidian, in a private and durable format you can always access offline.",
+	"name": "Clipper Plus",
+	"version": "0.1.4",
+	"description": "Save web pages and videos as Markdown with highlights, subtitles and optional local video transcription.",
 	"permissions": [
 		"activeTab",
 		"clipboardWrite",

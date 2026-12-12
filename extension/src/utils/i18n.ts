@@ -126,7 +126,9 @@ export async function setLanguage(language: string): Promise<void> {
 }
 
 export function matchBrowserLanguage(): string {
-	const browserLang = browser.i18n.getUILanguage().toLowerCase().split('-')[0];
+	const locale = browser.i18n.getUILanguage().replace('_', '-').toLowerCase();
+	if (locale.startsWith('zh')) return /-(tw|hk|mo|hant)/.test(locale) ? 'zh_TW' : 'zh_CN';
+	const browserLang = locale.split('-')[0];
 	const availableLangs = getAvailableLanguages()
 		.map(lang => lang.code)
 		.filter(code => code !== '');
@@ -210,7 +212,7 @@ export async function translatePage() {
 				element.placeholder = translation;
 			} else {
 				// Sanitize HTML content before inserting
-				element.replaceChildren(DOMPurify.sanitize(translation, { RETURN_DOM_FRAGMENT: true }));
+				element.replaceChildren(DOMPurify.sanitize(translation, { RETURN_DOM_FRAGMENT: true }) ?? '');
 			}
 		}
 	});

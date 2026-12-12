@@ -24,7 +24,7 @@ import { addBrowserClassToHtml } from '../utils/browser-detection';
 import { initializeMenu } from '../managers/menu';
 import { addMenuItemListener } from '../managers/menu';
 import { translatePage, getCurrentLanguage, setLanguage, getAvailableLanguages, getMessage, setupLanguageAndDirection } from '../utils/i18n';
-import { initializeVideoHistory } from '../videomind/history-settings';
+import { withSettingsLock } from '../utils/settings-storage';
 import { importPendingObsidianSettings } from '../utils/settings-migration';
 
 declare global {
@@ -53,16 +53,15 @@ document.addEventListener('DOMContentLoaded', async () => {
 			await translatePage();
 			// Setup only stages an import after explicit consent. Merge it before
 			// Settings loads its authoritative browser storage.
-			await importPendingObsidianSettings();
+			await withSettingsLock(importPendingObsidianSettings);
 
 			await initializeGeneralSettings();
 			await initializeReaderSettings();
-			initializeVideoHistory();
 			
 			try {
 				await initializeInterpreterSettings();
 			} catch (error) {
-				console.error('Error initializing interpreter settings, continuing with defaults:', error);
+				console.error('Error initializing interpreter settings, continuing with defaults');
 			}
 			
 			let loadedTemplates;
@@ -70,7 +69,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 				loadedTemplates = await loadTemplates();
 				updateTemplateList(loadedTemplates);
 			} catch (error) {
-				console.error('Error loading templates:', error);
+				console.error('Error loading templates');
 				// Continue with empty template list
 				updateTemplateList([]);
 			}
@@ -87,7 +86,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 				await initializeLanguageSelector(languageSelect);
 			}
 		} catch (error) {
-			console.error('Error during settings initialization:', error);
+			console.error('Error during settings initialization');
 			// Show a basic error message but continue with minimal functionality
 			const errorContainer = document.querySelector('#content');
 			if (errorContainer) {
@@ -142,11 +141,11 @@ document.addEventListener('DOMContentLoaded', async () => {
 					await setLanguage(languageSelect.value);
 					window.location.reload();
 				} catch (error) {
-					console.error('Failed to change language:', error);
+					console.error('Failed to change language');
 				}
 			});
 		} catch (error) {
-			console.error('Failed to initialize language selector:', error);
+			console.error('Failed to initialize language selector');
 		}
 	}
 
@@ -174,7 +173,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 				showTemplateEditor(newTemplate);
 				updateUrl('templates', newTemplate.id);
 			}).catch(error => {
-				console.error('Failed to duplicate template:', error);
+				console.error('Failed to duplicate template');
 				alert(getMessage('failedToDuplicateTemplate'));
 			});
 		}

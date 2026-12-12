@@ -1,5 +1,5 @@
 import { saveTemplateSettings, editingTemplateIndex } from '../managers/template-manager';
-import { updateTemplateList, addPropertyToEditor, updateTemplateFromForm } from '../managers/template-ui';
+import { updateTemplateList, updateTemplateFromForm } from '../managers/template-ui';
 
 let isReordering = false;
 
@@ -29,7 +29,7 @@ export function initializeAutoSave(): void {
 					showWarnings(warnings);
 				}
 			} catch (error) {
-				console.error('Auto-save failed:', error);
+				alert(error instanceof Error ? error.message : 'Template save failed.');
 			}
 		}
 	}, 1000);

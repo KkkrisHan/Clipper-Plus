@@ -126,7 +126,12 @@ declare global {
 			return true;
 		}
 
-		if (request.action === "toggle-iframe") {
+		if (request.action === 'open-clipper-frame' && document.getElementById(containerId)) {
+			sendResponse({ success: true });
+			return true;
+		}
+
+		if (request.action === "toggle-iframe" || request.action === 'open-clipper-frame') {
 			toggleIframe().then(() => {
 				sendResponse({ success: true });
 			});
@@ -141,41 +146,22 @@ declare global {
 			return;
 		}
 
-		if (request.action === "copy-text-to-clipboard") {
-			const textArea = document.createElement("textarea");
-			textArea.value = request.text;
-			document.body.appendChild(textArea);
-			textArea.select();
-			try {
-				document.execCommand('copy');
-				sendResponse({success: true});
-			} catch (err) {
-				sendResponse({success: false});
-			}
-			document.body.removeChild(textArea);
-			return true;
-		}
-
-		if (request.action === "copyMarkdownToClipboard") {
-			flattenShadowDom(document).then(() => {
-				try {
-					const defuddled = parseForClip(document);
-
-					const markdown = createMarkdownContent(defuddled.content, document.URL);
-
-					const textArea = document.createElement("textarea");
-					textArea.value = markdown;
-					document.body.appendChild(textArea);
-					textArea.select();
-					document.execCommand('copy');
-					document.body.removeChild(textArea);
-
-					sendResponse({ success: true });
-				} catch (err) {
-					console.error('Failed to copy markdown to clipboard:', err);
-					sendResponse({ success: false, error: (err as Error).message });
+		if (request.action === "copy-text-to-clipboard" || request.action === "copyMarkdownToClipboard") {
+			void (async () => {
+				let text = request.text;
+				if (request.action === "copyMarkdownToClipboard") {
+					await flattenShadowDom(document);
+					text = createMarkdownContent(parseForClip(document).content, document.URL);
 				}
-			});
+				if (!text) return false;
+				const field = document.createElement('textarea');
+				field.value = text;
+				document.body.appendChild(field);
+				try {
+					field.select();
+					return document.execCommand('copy');
+				} finally { field.remove(); }
+			})().then(success => sendResponse({ success }), () => sendResponse({ success: false }));
 			return true;
 		}
 
@@ -193,7 +179,7 @@ declare global {
 					});
 					sendResponse({ success: true });
 				} catch (err) {
-					console.error('Failed to save markdown file:', err);
+					console.error('Failed to save markdown file');
 					sendResponse({ success: false, error: (err as Error).message });
 				}
 			});
@@ -293,7 +279,7 @@ declare global {
 								const absoluteUrl = new URL(value, document.baseURI).href;
 								element.setAttribute(attr, absoluteUrl);
 							} catch (e) {
-								console.warn(`Failed to process ${attr} URL:`, value);
+								console.warn('Could not process field.');
 							}
 						}
 					});
@@ -328,7 +314,7 @@ declare global {
 				highlighter.updatePageDomainSettings({ site: defuddled.site, favicon: defuddled.favicon });
 				sendResponse(response);
 			}).catch((error: unknown) => {
-				console.error('[Obsidian Clipper] getPageContent error:', error);
+				console.error('[Obsidian Clipper] getPageContent error');
 				sendResponse({ success: false, error: error instanceof Error ? error.message : String(error) });
 			});
 			return true;
@@ -403,7 +389,7 @@ declare global {
 				if (elementToHighlight) {
 					highlighter.highlightElement(elementToHighlight);
 				} else {
-					console.warn('Could not find element to highlight. Info:', request.targetElementInfo);
+					console.warn('Could not find element to highlight.');
 				}
 			}
 			updateHasHighlights();
@@ -473,7 +459,7 @@ declare global {
 	// finished loading. This keeps the first lazy-loaded action from racing
 	// content-script initialization.
 	initializationPromise = initializeHighlighter().catch((error) => {
-		console.error('[Obsidian Clipper] Failed to initialize highlighter:', error);
+		console.error('[Obsidian Clipper] Failed to initialize highlighter');
 	});
 
 	// The separate reader-script.js bundle delegates to this highlighter instance to share one state per tab.
@@ -527,7 +513,7 @@ declare global {
 								tabId = response.tabId;
 							}
 						} catch (error) {
-							console.error('[Content] Failed to get tab ID from background script:', error);
+							console.error('[Content] Failed to get tab ID from background script');
 						}
 					}
 

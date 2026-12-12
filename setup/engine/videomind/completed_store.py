@@ -84,8 +84,38 @@ def _timestamp() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
-def _cache_version(entry):
+def _identity(entry):
     return f"{entry.get('task_id') or ''}:{int(entry.get('IsDiarization') is True)}"
+
+
+def _cache_version(entry):
+    revision = entry.get("revision", 0)
+    return _identity(entry) + (f":{revision}" if revision else "")
+
+
+def _check_edit(entry, expected, leaves, editor, sequence):
+    """Version-1 entries start at revision zero. Only touched fields conflict."""
+    identity = _identity(entry)
+    current = entry.get("revision", 0)
+    if expected is None or expected == identity:
+        base = 0
+    elif isinstance(expected, str) and expected.startswith(identity + ":") and expected[len(identity)+1:].isascii() and expected[len(identity)+1:].isdigit():
+        base = int(expected[len(identity)+1:])
+    else:
+        base = -1
+    if not 0 <= base <= current:
+        raise AppError("VIDEO_CACHE_CHANGED", "This clip was replaced. Reopen it to load the latest text.", True)
+    changes = entry.setdefault("field_revisions", {})
+    for name in leaves:
+        previous = changes.get(name, {})
+        # A newer event from the same open editor supersedes its own earlier input.
+        same_writer = editor and editor == previous.get("editor")
+        if ((same_writer and sequence <= previous["sequence"]) or
+                (not same_writer and previous.get("revision", 0) > base)):
+            raise AppError("VIDEO_CACHE_CHANGED", "Another editor changed this field. Copy your draft and reopen the clip.", True)
+    entry["revision"] = current + 1
+    for name in leaves:
+        changes[name] = {"revision": current + 1, "editor": editor, "sequence": sequence}
 
 
 def _check_cache_version(entry, expected):
@@ -155,7 +185,7 @@ def markdown_fields(result):
 
 def _public_entry(entry, result, structured):
     return {key: entry.get(key) for key in ("url", "completed_at", "task_id")} | {
-        "source": "cache", "IsDiarization": entry.get("IsDiarization") is True, "cache_version": _cache_version(entry),
+        "source": "cache", "revision": entry.get("revision", 0), "IsDiarization": entry.get("IsDiarization") is True, "cache_version": _cache_version(entry),
     } | ({"result": result, **({"legacy_content": True} if "result" not in entry or entry.get("legacy_content") else {})}
          if structured else markdown_fields(result))
 
@@ -294,6 +324,8 @@ class CompletedMarkdownStore:
             previous_entry = data["entries"].get(key)
             previous = data["history"].get(key, {})
             previous_clip = _entry_result(previous_entry)
+            if previous_entry is not None and result.get("replace_cache_version") is None:
+                raise AppError("VIDEO_CACHE_CHANGED", "This video already has a clip. Reopen it or choose Reprocess.", True)
             check_replacement(previous_entry, previous_clip, result)
             if previous_clip is not None:
                 if result.get("replace_cache_version") is not None and "replace_result_digest" not in result and "result" in previous_entry:
@@ -363,19 +395,23 @@ class CompletedMarkdownStore:
             else:
                 entry["markdown"] = result["content"]
             entry["IsDiarization"] = False
+            entry["revision"] = entry.get("revision", 0) + 1
             entry.pop("speaker_markers", None)
             return _public_entry(entry, result, structured)
 
         return self._update(remove)
 
-    def update_markdown(self, url: str, markdown: str, title: str | None = None, cache_version=None) -> dict:
+    def update_markdown(self, url, markdown, title=None, cache_version=None, **options):
         return self._patch_result(url, {"properties": {"title": title} if title else {}, "content": markdown},
-                                  cache_version, restore_history=True)
+                                  cache_version, **options)
 
-    def update_result(self, url: str, patch: dict, cache_version=None) -> dict:
-        return self._patch_result(url, patch, cache_version)
+    def update_result(self, url, patch, cache_version=None, **options):
+        return self._patch_result(url, patch, cache_version, **options)
 
-    def _patch_result(self, url, patch, cache_version, *, restore_history=False):
+    def _patch_result(self, url, patch, cache_version, *, editor=None, sequence=None, create_file=None):
+        if editor is not None and (not isinstance(editor, str) or not 1 <= len(editor) <= 128
+                                   or type(sequence) is not int or sequence <= 0 or not cache_version):
+            raise AppError("INVALID_REQUEST", "Invalid editor or edit sequence.")
         if (not isinstance(patch, dict) or not patch or patch.keys() - {"properties", "content"}
                 or ("content" in patch and not isinstance(patch["content"], str))):
             raise AppError("INVALID_REQUEST", "A result edit must supply text content or properties.")
@@ -389,19 +425,26 @@ class CompletedMarkdownStore:
 
         def update(data):
             entry = data["entries"].get(key)
-            _check_cache_version(entry, cache_version)
             history = data["history"].get(key)
             result = _entry_result(entry)
             if result is None:
-                if not restore_history or not isinstance(history, dict):
-                    raise AppError("MARKDOWN_NOT_FOUND", "There is no completed Markdown cache for this video.")
-                entry = {"url": history.get("url", url), "title": history.get("title", "Video"), "markdown": "",
-                         "completed_at": history.get("completed_at", now), "task_id": history.get("task_id", "")}
-                result = _legacy_result(entry)
+                _check_cache_version(entry, cache_version)
+                raise AppError("MARKDOWN_NOT_FOUND", "There is no completed Markdown cache for this video.")
+            leaves = set(properties)
+            if "content" in patch:
+                leaves.add("content")
+            previous_version = _cache_version(entry)
             content = patch.get("content", result["content"])
             edited = {"properties": result["properties"] | properties, "content": content}
             _validate_result_shape(edited, "INVALID_REQUEST")
             _validate_result_size(edited, "INVALID_REQUEST")
+            # The worker may have stopped after a durable commit but before clearing its receipt.
+            if editor and edited == result and all(
+                    change.get("editor") == editor and change.get("sequence") == sequence
+                    for change in (entry.get("field_revisions", {}).get(name, {}) for name in leaves)):
+                return {"saved_at": entry["edited_at"], "cache_version": previous_version,
+                        "previous_version": previous_version}
+            _check_edit(entry, cache_version, leaves, editor, sequence)
             markers = entry.get("speaker_markers")
             if markers:
                 entry["speaker_markers"] = move_speaker_markers(result["content"], content, markers)
@@ -415,7 +458,12 @@ class CompletedMarkdownStore:
                 if "title" in properties:
                     history["title"] = properties["title"][:MAX_TITLE_LENGTH]
                 history["markdown_available"] = True
-            return {"saved_at": now}
+            response = {"saved_at": now, "cache_version": _cache_version(entry), "previous_version": previous_version}
+            if create_file:
+                path = create_file()
+                self._record_file(data, key, url, properties.get("title"), path)
+                response["path"] = path
+            return response
 
         return self._update(update)
 
@@ -423,21 +471,21 @@ class CompletedMarkdownStore:
         key = canonical_url(url)
         if not isinstance(local_path, str) or not local_path or len(local_path) > 32767 or not Path(local_path).is_absolute():
             raise AppError("INVALID_REQUEST", "The saved Markdown path must be an absolute local path.")
+        self._update(lambda data: self._record_file(data, key, url, title, local_path))
+
+    @staticmethod
+    def _record_file(data, key, url, title, local_path):
         now = _timestamp()
-
-        def update(data):
-            entry = data["entries"].get(key)
-            previous = data["history"].get(key, {})
-            result = _entry_result(entry)
-            history_title = title or (result["properties"]["title"] if result is not None else previous.get("title", "Video"))
-            history = {"url": (entry or {}).get("url") or url,
-                       "title": history_title[:MAX_TITLE_LENGTH],
-                       "completed_at": (entry or {}).get("completed_at") or (previous or {}).get("completed_at") or now,
-                       "task_id": (entry or {}).get("task_id") or (previous or {}).get("task_id") or "",
-                       "markdown_available": isinstance(entry, dict), "local_path": local_path}
-            data["history"][key] = history
-
-        self._update(update)
+        entry = data["entries"].get(key)
+        previous = data["history"].get(key, {})
+        result = _entry_result(entry)
+        history_title = title or (result["properties"]["title"] if result is not None else previous.get("title", "Video"))
+        history = {"url": (entry or {}).get("url") or url,
+                   "title": history_title[:MAX_TITLE_LENGTH],
+                   "completed_at": (entry or {}).get("completed_at") or (previous or {}).get("completed_at") or now,
+                   "task_id": (entry or {}).get("task_id") or (previous or {}).get("task_id") or "",
+                   "markdown_available": isinstance(entry, dict), "local_path": local_path}
+        data["history"][key] = history
 
     def delete_markdown(self, url: str, local_path: str | None = None) -> bool:
         key = canonical_url(url)
@@ -476,12 +524,6 @@ class CompletedMarkdownStore:
             if not isinstance(item, dict):
                 continue
             path = item.get("local_path")
-            file_available = False
-            if isinstance(path, str):
-                try:
-                    file_available = Path(path).is_file() and not Path(path).is_symlink()
-                except OSError:
-                    pass
             title = item.get("title", "Video")
             url_value = item.get("url", key)
             if not isinstance(title, str) or not isinstance(url_value, str):
@@ -490,13 +532,22 @@ class CompletedMarkdownStore:
             task_id = item.get("task_id", "")
             result.append({"url": url_value, "title": title[:MAX_TITLE_LENGTH], "completed_at": completed_at if isinstance(completed_at, str) else "",
                            "task_id": task_id if isinstance(task_id, str) else "", "markdown_available": key in data["entries"],
-                           "file_available": file_available})
+                           "local_path": path})
         result.sort(key=lambda item: item["completed_at"], reverse=True)
         needle = query.casefold().strip()
         if needle:
             result = [item for item in result if needle in item["title"].casefold() or needle in item["url"].casefold()]
         total = len(result)
-        return {"items": result[offset:offset + limit], "total": total, "limit": limit, "offset": offset}
+        page = result[offset:offset + limit]
+        for item in page:
+            path = item.pop("local_path")
+            item["file_available"] = False
+            if isinstance(path, str):
+                try:
+                    item["file_available"] = Path(path).is_file() and not Path(path).is_symlink()
+                except OSError:
+                    pass
+        return {"items": page, "total": total, "limit": limit, "offset": offset}
 
     def delete_history(self, url: str, delete_cache: bool = False) -> bool:
         key = canonical_url(url)

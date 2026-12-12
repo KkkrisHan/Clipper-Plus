@@ -8,24 +8,11 @@ import sys
 from .errors import AppError, _safe_diagnostic
 from .runtime import runtime_paths
 
-DEFAULT_MODEL = "small"
-MODELS = {
-    "tiny": ("Tiny", "Fastest, lower accuracy"),
-    "base": ("Base", "Recommended for most users"),
-    "small": ("Small", "Better accuracy, slower"),
-    "medium": ("Medium", "Higher resource requirements"),
-    "large-v3": ("Large v3", "Highest resource requirements"),
-}
+from .model_catalog import DEFAULT_MODEL, MODELS, model_options
+
 CANCELLED = 2
 CACHE_MISS = 3
 DOWNLOAD_FAILED = 4
-
-
-def model_options(current):
-    options = [{"id": model, "name": name} for model, (name, _) in MODELS.items()]
-    if current not in MODELS:
-        options.append({"id": current, "name": current})
-    return options
 
 
 def load_model(model, *, cpu_threads, local_files_only=False):

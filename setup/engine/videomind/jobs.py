@@ -46,15 +46,22 @@ class JobManager:
                           "result": None, "error": None}
             self._task["replacement"] = replacement
             identifier, cancel = self._task["task_id"], self._cancel
-            if wait_for_source:
-                self._waiting = worker
-                self._source_deadline = time.monotonic() + VIDEO_SOURCE_TIMEOUT_SECONDS
-                self._source_timer = threading.Timer(VIDEO_SOURCE_TIMEOUT_SECONDS, self._expire_video_source,
-                                                     args=(identifier,))
-                self._source_timer.daemon = True
-                self._source_timer.start()
-            else:
-                self._start_worker(identifier, worker, cancel)
+            try:
+                if wait_for_source:
+                    self._waiting = worker
+                    self._source_deadline = time.monotonic() + VIDEO_SOURCE_TIMEOUT_SECONDS
+                    self._source_timer = threading.Timer(VIDEO_SOURCE_TIMEOUT_SECONDS, self._expire_video_source,
+                                                         args=(identifier,))
+                    self._source_timer.daemon = True
+                    self._source_timer.start()
+                else:
+                    self._start_worker(identifier, worker, cancel)
+            except Exception as exc:
+                self._clear_source_timer()
+                self._waiting = None
+                error = AppError("WORKER_START_FAILED", "Could not start the task. Retry when resources are available.", True)
+                self._fail(error, cancel)
+                raise error from exc
             return identifier
 
     def _clear_source_timer(self):

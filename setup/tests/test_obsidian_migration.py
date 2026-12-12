@@ -5,13 +5,46 @@ import tempfile
 import unittest
 
 from videomind.errors import AppError
-from videomind.runtime import runtime_paths
+from videomind.runtime import (MAX_MIGRATION_BYTES, runtime_paths, pending_settings_migration,
+                                complete_settings_migration, stage_migration)
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from obsidian_migration import discover_vaults, read_web_clipper_export, stage_settings_migration
 
 
 class ObsidianMigrationTests(unittest.TestCase):
+    def test_exact_utf8_limit_and_completion_receipt(self):
+        with tempfile.TemporaryDirectory() as root:
+            paths = runtime_paths(root)
+            bundle = dict(id="a"*36, schema=1, consent=True, status="pending", vaults=["中文"], templates=[])
+            size = len(json.dumps(bundle, ensure_ascii=False, separators=(",", ":")).encode())
+            bundle["vaults"][0] += "x" * (MAX_MIGRATION_BYTES - size)
+            stage_migration(paths, bundle)
+            path = paths.migration / "extension-settings.json"
+            self.assertEqual(path.stat().st_size, MAX_MIGRATION_BYTES)
+            self.assertEqual(pending_settings_migration(paths)["migration"]["vaults"], bundle["vaults"])
+            before = path.read_bytes()
+            bundle["vaults"][0] += "x"
+            with self.assertRaises(AppError) as error:
+                stage_migration(paths, bundle)
+            self.assertEqual(error.exception.code, "OBSIDIAN_EXPORT_TOO_LARGE")
+            self.assertEqual(path.read_bytes(), before)
+            complete_settings_migration(bundle["id"], paths)
+            self.assertIsNone(pending_settings_migration(paths)["migration"])
+
+    def test_corrupt_or_oversized_import_is_never_silently_skipped_or_overwritten(self):
+        with tempfile.TemporaryDirectory() as root:
+            paths = runtime_paths(root)
+            paths.migration.mkdir(parents=True)
+            path = paths.migration / "extension-settings.json"
+            for raw in (b"{", b"{}", b"x" * (MAX_MIGRATION_BYTES + 1)):
+                path.write_bytes(raw)
+                with self.assertRaises(AppError):
+                    pending_settings_migration(paths)
+                with self.assertRaises(AppError):
+                    stage_settings_migration([], paths=paths)
+                self.assertEqual(path.read_bytes(), raw)
+
     def test_discovers_only_existing_deduplicated_vault_paths(self):
         with tempfile.TemporaryDirectory() as root:
             root = Path(root)

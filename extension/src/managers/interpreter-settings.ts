@@ -4,7 +4,6 @@ import { generalSettings, loadSettings, saveSettings, getLocalStorage, setLocalS
 import { initializeIcons } from '../icons/icons';
 import { showModal, hideModal } from '../utils/modal-utils';
 import { getMessage, translatePage } from '../utils/i18n';
-import { debugLog } from '../utils/debug';
 
 export interface PresetProvider {
 	id: string;
@@ -38,7 +37,6 @@ let isFetching = false;
 let cachedPresetProviders: Record<string, PresetProvider> | null = null;
 
 async function fetchPresetProviders(): Promise<Record<string, PresetProvider>> {
-	debugLog('Providers', 'Fetching preset providers from URL:', PROVIDERS_URL);
 	try {
 		const response = await fetch(PROVIDERS_URL);
 		if (!response.ok) {
@@ -47,7 +45,6 @@ async function fetchPresetProviders(): Promise<Record<string, PresetProvider>> {
 		const data = await response.json() as ProviderPresets;
 		
 		await setLocalStorage(LOCAL_STORAGE_KEY, data);
-		debugLog('Providers', 'Stored providers in local storage:', data);
 
 		const providers: Record<string, PresetProvider> = {};
 		for (const key in data) {
@@ -58,10 +55,9 @@ async function fetchPresetProviders(): Promise<Record<string, PresetProvider>> {
 			}
 		}
 
-		debugLog('Providers', 'Successfully fetched presets:', providers);
 		return providers;
 	} catch (error) {
-		console.error('Failed to fetch preset providers:', error);
+		console.error('Failed to fetch preset providers');
 		throw error;
 	}
 }
@@ -81,7 +77,7 @@ async function getLocalPresets(): Promise<Record<string, PresetProvider> | null>
 		}
 		return providers;
 	} catch (error) {
-		console.error('Failed to get providers from local storage:', error);
+		console.error('Failed to get providers from local storage');
 		return null;
 	}
 }
@@ -101,7 +97,7 @@ async function shouldUpdatePresets(): Promise<boolean> {
 
 		return localVersion !== remoteVersion; 
 	} catch (error) {
-		console.error('Failed to check provider versions:', error);
+		console.error('Failed to check provider versions');
 		return false;
 	}
 }
@@ -110,17 +106,15 @@ export async function getPresetProviders(): Promise<Record<string, PresetProvide
 	const now = Date.now();
 
 	if (cachedPresets && (now - lastFetchTime < PRESET_CACHE_DURATION)) {
-		debugLog('Providers', 'Returning in-memory cached presets');
 		return cachedPresets;
 	}
 
 	if (isFetching || (lastErrorTime > 0 && now - lastErrorTime < PRESET_RETRY_DELAY)) {
-		debugLog('Providers', 'Fetching is already in progress or recently failed');
 		const localPresets = await getLocalPresets();
 		if (localPresets) {
 			cachedPresets = localPresets;
 		}
-		debugLog('Providers', 'Returning fallback presets (local or previous cache)');
+
 		return localPresets || cachedPresets || {};
 	}
 
@@ -134,28 +128,27 @@ export async function getPresetProviders(): Promise<Record<string, PresetProvide
 				cachedPresets = localPresets;
 				lastFetchTime = now;
 				lastErrorTime = 0;
-				debugLog('Providers', 'Using up-to-date local storage presets');
+
 				return localPresets;
 			}
-			debugLog('Providers', 'Local presets missing despite version match or failed check, fetching fresh.');
+
 		}
 
-		debugLog('Providers', 'Fetching fresh presets from remote.');
 		const presets = await fetchPresetProviders();
 		cachedPresets = presets;
 		lastFetchTime = now;
 		lastErrorTime = 0;
-		debugLog('Providers', 'Fetched and cached new presets');
+
 		return cachedPresets;
 	} catch (error) {
-		console.error('Failed to load or cache preset providers:', error);
+		console.error('Failed to load or cache preset providers');
 		lastErrorTime = now;
 		
 		const localPresets = await getLocalPresets();
 		if (localPresets) {
 			cachedPresets = localPresets;
 		}
-		debugLog('Providers', 'Fetch failed, returning fallback presets (local or previous cache)');
+
 		return localPresets || cachedPresets || {};
 	} finally {
 		isFetching = false;
@@ -189,7 +182,6 @@ export async function initializeInterpreterSettings(): Promise<void> {
 		}
 
 		await loadSettings();
-		debugLog('Interpreter', 'Loaded general settings:', generalSettings);
 
 		if (!Array.isArray(generalSettings.models)) {
 			console.warn('Invalid models data, resetting to empty array');
@@ -201,19 +193,18 @@ export async function initializeInterpreterSettings(): Promise<void> {
 		}
 
 		cachedPresetProviders = await getPresetProviders();
-		debugLog('Interpreter', 'Fetched preset providers:', cachedPresetProviders);
 
 		try {
 			initializeProviderList();
 		} catch (error) {
-			console.error('Error initializing provider list:', error);
+			console.error('Error initializing provider list');
 			generalSettings.providers = [];
 		}
 
 		try {
 			initializeModelList();
 		} catch (error) {
-			console.error('Error initializing model list:', error);
+			console.error('Error initializing model list');
 			generalSettings.models = [];
 		}
 
@@ -238,7 +229,7 @@ export async function initializeInterpreterSettings(): Promise<void> {
 			addProviderBtn.addEventListener('click', (event) => addProviderToList(event));
 		}
 	} catch (error) {
-		console.error('Error in initializeInterpreterSettings:', error);
+		console.error('Error in initializeInterpreterSettings');
 		// Reset to safe defaults and re-throw to be handled by caller
 		generalSettings.models = [];
 		generalSettings.providers = [];
@@ -259,7 +250,6 @@ function initializeInterpreterToggles(): void {
 }
 
 function initializeProviderList() {
-	debugLog('Providers', 'Initializing provider list with:', generalSettings.providers);
 	const providerList = document.getElementById('provider-list');
 	if (!providerList) {
 		console.error('Provider list element not found');
@@ -278,7 +268,7 @@ function initializeProviderList() {
 	});
 
 	initializeIcons(providerList);
-	debugLog('Providers', 'Provider list initialized');
+
 }
 
 function createProviderListItem(provider: Provider, index: number): HTMLElement {
@@ -386,7 +376,7 @@ function createProviderListItem(provider: Provider, index: number): HTMLElement 
 
 function addProviderToList(event: Event) {
 	event.preventDefault();
-	debugLog('Providers', 'Adding new provider');
+
 	const newProvider: Provider = {
 		id: Date.now().toString(),
 		name: '',
@@ -399,23 +389,6 @@ function addProviderToList(event: Event) {
 function editProvider(index: number) {
 	const providerToEdit = generalSettings.providers[index];
 	showProviderModal(providerToEdit, index);
-}
-
-function duplicateProvider(index: number) {
-	const providerToDuplicate = generalSettings.providers[index];
-	const duplicatedProvider: Provider = {
-		...providerToDuplicate,
-		id: Date.now().toString(),
-		name: `${providerToDuplicate.name} (copy)`,
-		apiKey: ''
-	};
-
-	generalSettings.providers.push(duplicatedProvider);
-	saveSettings();
-	initializeProviderList();
-
-	const newIndex = generalSettings.providers.length - 1;
-	showProviderModal(duplicatedProvider, newIndex);
 }
 
 function deleteProvider(index: number): void {
@@ -435,7 +408,6 @@ function deleteProvider(index: number): void {
 }
 
 async function showProviderModal(provider: Provider, index?: number) {
-	debugLog('Providers', 'Showing provider modal:', { provider, index });
 	const modal = document.getElementById('provider-modal');
 	if (!modal) return;
 
@@ -578,8 +550,6 @@ async function showProviderModal(provider: Provider, index?: number) {
 			apiKeyRequired: true
 		};
 
-		debugLog('Providers', 'Saving provider:', updatedProvider);
-
 		if (!updatedProvider.name || !updatedProvider.baseUrl) {
 			alert(getMessage('providerRequiredFields'));
 			return;
@@ -602,15 +572,13 @@ async function showProviderModal(provider: Provider, index?: number) {
 			generalSettings.providers.push(updatedProvider);
 		}
 
-		debugLog('Providers', 'Updated providers list:', generalSettings.providers);
-
 		try {
 			await saveSettings();
-			debugLog('Providers', 'Settings saved');
+
 			initializeProviderList();
 			hideModal(modal);
 		} catch (error) {
-			console.error('Failed to save settings:', error);
+			console.error('Failed to save settings');
 			alert(getMessage('failedToSaveProvider'));
 		}
 	});
@@ -787,7 +755,6 @@ function editModel(index: number) {
 }
 
 async function showModelModal(model: ModelConfig, index?: number) {
-	debugLog('Models', 'Showing model modal:', { model, index });
 	const modal = document.getElementById('model-modal');
 	if (!modal) return;
 
@@ -1017,7 +984,7 @@ async function showModelModal(model: ModelConfig, index?: number) {
 				initializeModelList();
 				hideModal(modal);
 			} catch (error) {
-				console.error('Failed to save model settings:', error);
+				console.error('Failed to save model settings');
 				alert(getMessage('failedToSaveModel'));
 			}
 		});

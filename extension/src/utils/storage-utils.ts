@@ -1,6 +1,6 @@
+import { withSettingsLock } from './settings-storage';
 import browser from './browser-polyfill';
 import { Settings, ModelConfig, PropertyType, HistoryEntry, Provider, Rating } from '../types/types';
-import { debugLog } from './debug';
 
 export type { Settings, ModelConfig, PropertyType, HistoryEntry, Provider, Rating };
 
@@ -114,7 +114,7 @@ interface StorageData {
 const CURRENT_MIGRATION_VERSION = 1;
 
 export async function loadSettings(): Promise<Settings> {
-	const data = await browser.storage.sync.get(null) as StorageData;
+	const data = await withSettingsLock(() => browser.storage.sync.get(null)) as StorageData;
 	
 	const defaultSettings: Settings = {
 		vaults: [],
@@ -163,8 +163,8 @@ export async function loadSettings(): Promise<Settings> {
 	};
 
 	if (!data.migrationVersion || data.migrationVersion < CURRENT_MIGRATION_VERSION) {
-		await browser.storage.sync.set({ migrationVersion: CURRENT_MIGRATION_VERSION });
-		debugLog('Settings', `Updated migration version to ${CURRENT_MIGRATION_VERSION}`);
+		await withSettingsLock(() => browser.storage.sync.set({ migrationVersion: CURRENT_MIGRATION_VERSION }));
+
 	}
 
 	// Validate and sanitize data to prevent corruption
@@ -219,7 +219,7 @@ export async function loadSettings(): Promise<Settings> {
 	};
 
 	generalSettings = loadedSettings;
-	debugLog('Settings', 'Loaded settings:', generalSettings);
+
 	return generalSettings;
 }
 
@@ -227,7 +227,7 @@ export async function saveSettings(settings?: Partial<Settings>): Promise<void> 
 	if (settings) {
 		generalSettings = { ...generalSettings, ...settings };
 	}
-	await browser.storage.sync.set({
+	await withSettingsLock(() => browser.storage.sync.set({
 		vaults: generalSettings.vaults,
 		general_settings: {
 			showMoreActionsButton: generalSettings.showMoreActionsButton,
@@ -269,12 +269,12 @@ export async function saveSettings(settings?: Partial<Settings>): Promise<void> 
 			customCss: generalSettings.readerSettings.customCss
 		},
 		stats: generalSettings.stats
-	});
+	}));
 }
 
 export async function setLegacyMode(enabled: boolean): Promise<void> {
 	await saveSettings({ legacyMode: enabled });
-	console.log(`Legacy mode ${enabled ? 'enabled' : 'disabled'}`);
+
 }
 
 export async function incrementStat(
@@ -322,26 +322,4 @@ export async function addHistoryEntry(
 export async function getClipHistory(): Promise<HistoryEntry[]> {
 	const result = await browser.storage.local.get('history');
 	return (result.history || []) as HistoryEntry[];
-}
-
-declare global {
-	interface Window {
-		debugStorage: (key?: string) => Promise<Record<string, unknown>>;
-	}
-}
-
-// Make storage accessible from console — use `window.debugStorage()` to see all sync storage, or `window.debugStorage(key)` to see a specific key
-if (typeof window !== 'undefined') {
-	window.debugStorage = (key?: string) => {
-		if (key) {
-			return browser.storage.sync.get(key).then(data => {
-				console.log(`Sync storage contents for key "${key}":`, data);
-				return data;
-			});
-		}
-		return browser.storage.sync.get(null).then(data => {
-			console.log('Sync storage contents:', data);
-			return data;
-		});
-	};
 }

@@ -4,7 +4,6 @@ import { compileTemplate } from './template-compiler';
 import { applyFilters } from './filters';
 import { formatDuration } from './string-utils';
 import { adjustNoteNameHeight } from './ui-utils';
-import { debugLog } from './debug';
 import { getMessage } from './i18n';
 import { updateTokenCount } from './token-counter';
 
@@ -15,7 +14,6 @@ let lastRequestTime = 0;
 const eventListeners = new WeakMap<HTMLElement, { [key: string]: EventListener }>();
 
 export async function sendToLLM(promptContext: string, content: string, promptVariables: PromptVariable[], model: ModelConfig): Promise<{ promptResponses: any[] }> {
-	debugLog('Interpreter', 'Sending request to LLM...');
 	
 	const provider = generalSettings.providers.find(p => p.id === model.providerId);
 	if (!provider) {
@@ -194,8 +192,6 @@ export async function sendToLLM(promptContext: string, content: string, promptVa
 			};
 		}
 
-		debugLog('Interpreter', `Sending request to ${provider.name} API:`, requestBody);
-
 		const response = await fetch(requestUrl, {
 			method: 'POST',
 			headers: headers,
@@ -203,9 +199,7 @@ export async function sendToLLM(promptContext: string, content: string, promptVa
 		});
 
 		if (!response.ok) {
-			const errorText = await response.text();
-			console.error(`${provider.name} error response:`, errorText);
-			
+			console.error('Interpreter HTTP error', response.status);
 			if (provider.name.toLowerCase().includes('ollama') && response.status === 403) {
 				throw new Error(
 					`Ollama cannot process requests originating from a browser extension without setting OLLAMA_ORIGINS. ` +
@@ -213,21 +207,18 @@ export async function sendToLLM(promptContext: string, content: string, promptVa
 				);
 			}
 			
-			throw new Error(`${provider.name} error: ${response.statusText} ${errorText}`);
+			throw new Error(`${provider.name} HTTP error ${response.status}`);
 		}
 
 		const responseText = await response.text();
-		debugLog('Interpreter', `Raw ${provider.name} response:`, responseText);
 
 		let data;
 		try {
 			data = JSON.parse(responseText);
 		} catch (error) {
-			console.error('Error parsing JSON response:', error);
+			console.error('Error parsing JSON response');
 			throw new Error(`Failed to parse response from ${provider.name}`);
 		}
-
-		debugLog('Interpreter', `Parsed ${provider.name} response:`, data);
 
 		lastRequestTime = now;
 
@@ -283,11 +274,10 @@ export async function sendToLLM(promptContext: string, content: string, promptVa
 		} else {
 			llmResponseContent = data.choices?.[0]?.message?.content || JSON.stringify(data);
 		}
-		debugLog('Interpreter', 'Processed LLM response:', llmResponseContent);
 
 		return parseLLMResponse(llmResponseContent, promptVariables);
 	} catch (error) {
-		console.error(`Error sending to ${provider.name} LLM:`, error);
+		console.error('Interpreter request failed');
 		throw error;
 	}
 }
@@ -324,7 +314,7 @@ function parseLLMResponse(responseContent: string, promptVariables: PromptVariab
 
 		try {
 			const sanitizedContent = sanitizeJsonString(responseContent);
-			debugLog('Interpreter', 'Sanitized content:', sanitizedContent);
+
 			parsedResponse = JSON.parse(sanitizedContent);
 		} catch (e) {
 			const jsonMatch = responseContent.match(/\{[\s\S]*\}/);
@@ -340,7 +330,7 @@ function parseLLMResponse(responseContent: string, promptVariables: PromptVariab
 				parsedResponse = JSON.parse(minimalSanitized);
 			} catch (minimalError) {
 				const sanitizedMatch = sanitizeJsonString(jsonMatch[0]);
-				debugLog('Interpreter', 'Fully sanitized match:', sanitizedMatch);
+
 				
 				try {
 					parsedResponse = JSON.parse(sanitizedMatch);
@@ -362,14 +352,13 @@ function parseLLMResponse(responseContent: string, promptVariables: PromptVariab
 					});
 
 					const rebuiltJson = JSON.stringify({ prompts_responses });
-					debugLog('Interpreter', 'Rebuilt JSON:', rebuiltJson);
+
 					parsedResponse = JSON.parse(rebuiltJson);
 				}
 			}
 		}
 
 		if (!parsedResponse?.prompts_responses) {
-			debugLog('Interpreter', 'No prompts_responses found in parsed response', parsedResponse);
 			throw new Error('The model response did not contain any prompt responses.');
 		}
 
@@ -387,14 +376,9 @@ function parseLLMResponse(responseContent: string, promptVariables: PromptVariab
 			user_response: parsedResponse.prompts_responses[variable.key] || ''
 		}));
 
-		debugLog('Interpreter', 'Successfully mapped prompt responses:', promptResponses);
 		return { promptResponses };
 	} catch (parseError) {
-		console.error('Failed to parse LLM response:', parseError);
-		debugLog('Interpreter', 'Parse error details:', {
-			error: parseError,
-			responseContent: responseContent
-		});
+		console.error('Failed to parse LLM response');
 		throw new Error('The model returned a response that could not be parsed. It may be incomplete or malformed.');
 	}
 }
@@ -603,7 +587,6 @@ export async function handleInterpreterUI(
 		}, 10);
 
 		const { promptResponses } = await sendToLLM(contextToUse, contentToProcess, promptVariables, modelConfig);
-		debugLog('Interpreter', 'LLM response:', { promptResponses });
 
 		clearInterval(timerInterval);
 		const endTime = performance.now();
@@ -630,7 +613,7 @@ export async function handleInterpreterUI(
 		}
 
 	} catch (error) {
-		console.error('Error processing LLM:', error);
+		console.error('Error processing LLM');
 		
 		interpretBtn.textContent = getMessage('error');
 		interpretBtn.classList.remove('processing');
@@ -695,7 +678,7 @@ export function replacePromptVariables(promptVariables: PromptVariable[], prompt
 						try {
 							value = JSON.stringify(value, null, 2);
 						} catch (error) {
-							console.error('Error stringifying object:', error);
+							console.error('Error stringifying object');
 							value = String(value);
 						}
 					}

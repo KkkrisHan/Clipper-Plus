@@ -3,7 +3,7 @@
 // The caller provides a DocumentParser for their environment.
 
 import DefuddleClass from 'defuddle';
-import { createMarkdownContent } from 'defuddle/full';
+import { createMarkdownContent } from './utils/filters/markdown';
 import {
 	compileTemplate,
 	type AsyncResolver,

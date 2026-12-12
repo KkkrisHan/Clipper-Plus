@@ -2,7 +2,6 @@ import {
 	handleTextSelection,
 	highlightElement,
 	AnyHighlightData,
-	BLOCK_HIGHLIGHT_TAGS,
 	highlights,
 	isApplyingHighlights,
 	sortHighlights,
@@ -154,7 +153,7 @@ function buildTextRangeFromXPath(highlight: RenderableTextHighlight): Range | nu
 		if (expected && normalizeText(range.toString()) !== expected) return null;
 		return range;
 	} catch (e) {
-		console.warn('Failed to build Range from XPath for text highlight', highlight.xpath, e);
+		console.warn('Failed to build Range from XPath for text highlight');
 		return null;
 	}
 }
@@ -202,7 +201,7 @@ function buildTextRangeFromQuote(highlight: RenderableTextHighlight): Range | nu
 		range.setEnd(end.node, end.offset + 1); // end is the last matched char; range ends after it
 		return range.collapsed ? null : range;
 	} catch (e) {
-		console.warn('Failed to build Range from text quote', e);
+		console.warn('Failed to build Range from text quote');
 		return null;
 	}
 }

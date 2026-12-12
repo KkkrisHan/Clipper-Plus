@@ -345,11 +345,11 @@ async function handleClipButtonClick(e: Event) {
 			throw new Error('Invalid response from background script');
 		}
 	} catch (error) {
-		console.error('Error opening popup:', error);
+		console.error('Error opening popup');
 		if (browserType === 'firefox') {
 			alert("Additional permissions required. To open Web Clipper from the highlighter, go to about:config and set this to true:\n\nextensions.openPopupWithoutUserGesture.enabled");
 		} else {
-			console.error('Failed to open popup:', error);
+			console.error('Failed to open popup');
 		}
 	}
 }
@@ -721,7 +721,7 @@ function getHighlightRanges(range: Range): AnyHighlightData[] {
 				textQuote: createTextQuoteAnchor(blockElement, textStartOffset, textEndOffset),
 			});
 		} catch (e) {
-			console.warn('Error creating text highlight for block:', blockElement, e);
+			console.warn('Error creating text highlight for block');
 		}
 	}
 
@@ -1285,7 +1285,7 @@ export function clearHighlights() {
 			bumpHighlightsVersion();
 			removeExistingHighlights();
 			syncHoverListener();
-			console.log('Highlights cleared for:', url);
+
 			browser.runtime.sendMessage({ action: "highlightsCleared" });
 			updateHighlighterMenu();
 			addToHistory('remove', oldHighlights, []);
@@ -1314,7 +1314,7 @@ function handleKeyDown(event: KeyboardEvent) {
 }
 
 function exitHighlighterMode() {
-	console.log('Exiting highlighter mode');
+
 	toggleHighlighterMenu(false);
 	browser.runtime.sendMessage({ action: "setHighlighterMode", isActive: false });
 

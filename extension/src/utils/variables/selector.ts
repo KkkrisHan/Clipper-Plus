@@ -32,7 +32,7 @@ export async function resolveSelector(tabId: number, selectorExpr: string): Prom
 	const selectorRegex = /^(selector|selectorHtml):(.*?)(?:\?(.*))?$/;
 	const matches = selectorExpr.match(selectorRegex);
 	if (!matches) {
-		console.error('Invalid selector format:', selectorExpr);
+		console.error('Invalid selector format');
 		return undefined;
 	}
 
@@ -47,7 +47,7 @@ export async function resolveSelector(tabId: number, selectorExpr: string): Prom
 
 		return response ? response.content : undefined;
 	} catch (error) {
-		console.error('Error extracting content by selector:', error, { selector, attribute, extractHtml });
+		console.error('Error extracting content by selector');
 		return undefined;
 	}
 }
@@ -56,7 +56,7 @@ export async function processSelector(tabId: number, match: string, currentUrl: 
 	const selectorRegex = /{{(selector|selectorHtml):(.*?)(?:\?(.*?))?(?:\|(.*?))?}}/;
 	const matches = match.match(selectorRegex);
 	if (!matches) {
-		console.error('Invalid selector format:', match);
+		console.error('Invalid selector format');
 		return match;
 	}
 
@@ -78,7 +78,7 @@ export async function processSelector(tabId: number, match: string, currentUrl: 
 
 		return filteredContent;
 	} catch (error) {
-		console.error('Error extracting content by selector:', error, { selector, attribute, extractHtml });
+		console.error('Error extracting content by selector');
 		return '';
 	}
 }

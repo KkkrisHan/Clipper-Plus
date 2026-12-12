@@ -19,6 +19,7 @@ vi.mock('./browser-polyfill', () => ({
 describe('Obsidian settings migration', () => {
 	beforeEach(() => {
 		vi.resetModules();
+		delete storage['template_obsidian-0000000000004000-0'];
 		storage.template_list = ['existing'];
 		storage.template_existing = ['{}'];
 		storage.vaults = ['My Vault'];
@@ -43,6 +44,16 @@ describe('Obsidian settings migration', () => {
 		expect(sendMessage.mock.calls.map(([message]) => message.request.type)).toEqual([
 			'GET_PENDING_SETTINGS_MIGRATION', 'COMPLETE_SETTINGS_MIGRATION',
 		]);
+	});
+
+	it.each(['index', 'item'])('repairs a missing %s before acknowledging a partial migration', async missing => {
+		const { importPendingObsidianSettings } = await import('./settings-migration');
+		await importPendingObsidianSettings();
+		const complete = structuredClone(storage);
+		if (missing === 'index') storage.template_list = ['existing'];
+		else delete storage['template_obsidian-0000000000004000-0'];
+		expect(await importPendingObsidianSettings()).toBe('imported');
+		expect(storage).toEqual(complete);
 	});
 
 	it('does not acknowledge a migration when Extension storage fails', async () => {

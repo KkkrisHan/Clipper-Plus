@@ -2,7 +2,7 @@ import browser from './browser-polyfill';
 import { sanitizeFileName } from '../utils/string-utils';
 import { generateFrontmatter as generateFrontmatterCore } from './shared';
 import { Template, Property } from '../types/types';
-import { generalSettings, incrementStat } from './storage-utils';
+import { generalSettings } from './storage-utils';
 import { copyToClipboard } from './clipboard-utils';
 import { getMessage } from './i18n';
 
@@ -14,33 +14,11 @@ export async function generateFrontmatter(properties: Property[]): Promise<strin
 	return generateFrontmatterCore(properties, typeMap);
 }
 
-function openObsidianUrl(url: string): void {
-	browser.runtime.sendMessage({
-		action: "openObsidianUrl",
-		url: url
-	}).catch((error) => {
-		console.error('Error opening Obsidian URL via background script:', error);
-		window.open(url, '_blank');
-	});
-}
-
-async function tryClipboardWrite(fileContent: string, obsidianUrl: string): Promise<void> {
-	const success = await copyToClipboard(fileContent);
-	
-	if (success) {
-		// &clipboard tells Obsidian to read data from clipboard instead of the content param.
-		// content is a fallback shown only if Obsidian can't access the clipboard (e.g. on Linux).
-		obsidianUrl += `&clipboard&content=${encodeURIComponent(getMessage('clipboardError', 'https://help.obsidian.md/web-clipper/troubleshoot'))}`;
-		openObsidianUrl(obsidianUrl);
-		console.log('Obsidian URL:', obsidianUrl);
-	} else {
-		console.error('All clipboard methods failed, falling back to URI method');
-		// Final fallback: use URI method with actual content (same as legacy mode)
-		// Note: We don't add &clipboard here since we're bypassing the clipboard entirely
-		obsidianUrl += `&content=${encodeURIComponent(fileContent)}`;
-		openObsidianUrl(obsidianUrl);
-		console.log('Obsidian URL (URI fallback):', obsidianUrl);
-	}
+// A positive response confirms only browser handoff. A missing response may
+// follow a successful navigation, so never dispatch a second URI automatically.
+async function openObsidianUrl(url: string, tabId?: number): Promise<void> {
+	const reply = await browser.runtime.sendMessage({ action: 'openObsidianUrl', url, tabId }) as { success?: boolean } | undefined;
+	if (reply?.success !== true) throw new Error('Obsidian handoff was not confirmed.');
 }
 
 export async function saveToObsidian(
@@ -49,6 +27,7 @@ export async function saveToObsidian(
 	path: string,
 	vault: string,
 	behavior: Template['behavior'],
+	tabId?: number,
 ): Promise<void> {
 	let obsidianUrl: string;
 
@@ -80,11 +59,10 @@ export async function saveToObsidian(
 		obsidianUrl += '&silent=true';
 	}
 
-	if (generalSettings.legacyMode) {
-		obsidianUrl += `&content=${encodeURIComponent(fileContent)}`;
-		console.log('Obsidian URL:', obsidianUrl);
-		openObsidianUrl(obsidianUrl);
+	if (!generalSettings.legacyMode && await copyToClipboard(fileContent, tabId)) {
+		obsidianUrl += '&clipboard&content=' + encodeURIComponent(getMessage('clipboardError', 'https://help.obsidian.md/web-clipper/troubleshoot'));
 	} else {
-		await tryClipboardWrite(fileContent, obsidianUrl);
+		obsidianUrl += '&content=' + encodeURIComponent(fileContent);
 	}
+	await openObsidianUrl(obsidianUrl, tabId);
 }

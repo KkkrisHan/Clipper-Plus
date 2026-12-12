@@ -1,5 +1,5 @@
 import { Template, Property } from '../types/types';
-import { templates, getTemplates, saveTemplateSettings, getEditingTemplateIndex } from '../managers/template-manager';
+import { getTemplates, saveTemplateSettings, getEditingTemplateIndex } from '../managers/template-manager';
 import { updateTemplateList } from '../managers/template-ui';
 import { updateVaultList } from '../managers/general-settings';
 import { generalSettings, saveSettings } from './storage-utils';
@@ -97,7 +97,7 @@ function handleTemplateReorder(draggedItemId: string, newIndex: number): void {
 		saveTemplateSettings().then(() => {
 			updateTemplateList();
 		}).catch(error => {
-			console.error('Failed to save template settings:', error);
+			console.error('Failed to save template settings');
 		});
 	}
 }
@@ -145,7 +145,7 @@ function handlePropertyReorder(draggedItemId: string, newIndex: number): void {
 		saveTemplateSettings().then(() => {
 			updateTemplateList();
 		}).catch(error => {
-			console.error('Failed to save template settings:', error);
+			console.error('Failed to save template settings');
 		});
 	}
 }

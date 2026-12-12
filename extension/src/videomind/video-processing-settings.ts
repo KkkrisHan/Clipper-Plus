@@ -1,6 +1,18 @@
 import { getMessage } from '../utils/i18n';
 import { NativeError, request, type Configuration, type DiarizationTask, type TranscriptionResourceName, type TranscriptionResources, type WhisperConfiguration } from './protocol';
 
+// Share only the pending read. Polls and subsequent focus events get fresh state.
+let pendingConfiguration: Promise<Configuration> | undefined;
+function configurationForRefresh(): Promise<Configuration> {
+ if (!pendingConfiguration) {
+  const read = request<Configuration>('GET_CONFIGURATION').finally(() => {
+   if (pendingConfiguration === read) pendingConfiguration = undefined;
+  });
+  pendingConfiguration = read;
+ }
+ return pendingConfiguration;
+}
+
 const errors: Record<string, string> = {
  CANCELLED: 'whisperModelCancelled',
  WHISPER_DOWNLOAD_FAILED: 'whisperModelDownloadFailed',
@@ -24,7 +36,7 @@ export function initializeWhisperModelSetting(): void {
  let busy = false;
 
  async function readConfiguration() {
-  const { whisper } = await request<Configuration>('GET_CONFIGURATION');
+  const { whisper } = await configurationForRefresh();
   if (!whisper) throw new NativeError('WHISPER_CONFIGURATION_UNAVAILABLE', getMessage('whisperModelUnavailable'));
   return whisper;
  }
@@ -83,6 +95,7 @@ export function initializeWhisperModelSetting(): void {
   busy = select.disabled = true;
   status.textContent = getMessage('whisperModelPreparing');
   try {
+   pendingConfiguration = undefined;
    const { task_id } = await request<{ task_id: string }>('SWITCH_WHISPER_MODEL', { model: requested });
    await followSwitch(task_id);
    status.textContent = '';
@@ -131,7 +144,7 @@ export function initializeDiarizationSetting(): void {
  }
 
  async function readConfiguration() {
-  const configuration = await request<Configuration>('GET_CONFIGURATION');
+  const configuration = await configurationForRefresh();
   showConfiguration(configuration.IsDiarization === true);
   supported = 'diarization_task' in configuration;
   if (!supported) throw new NativeError('DIARIZATION_ENGINE_OUTDATED', getMessage('diarizationEngineOutdated'));
@@ -168,9 +181,11 @@ export function initializeDiarizationSetting(): void {
  }
 
  async function setDiarization(enabled: boolean, maintenance = false) {
+  pendingConfiguration = undefined;
   const result = await request<{ IsDiarization: boolean } | { task_id: string }>(
    'SET_DIARIZATION', maintenance ? { enabled, maintenance } : { enabled },
   );
+  pendingConfiguration = undefined;
   if ('task_id' in result) return followTask(result.task_id);
   showConfiguration(result.IsDiarization);
   return false;
@@ -264,7 +279,7 @@ export function initializeTranscriptionResourcesSetting(): void {
  }
 
  async function read() {
-  const configuration = await request<Configuration>('GET_CONFIGURATION');
+  const configuration = await configurationForRefresh();
   if (!configuration.transcription) {
    throw new NativeError('TRANSCRIPTION_ENGINE_OUTDATED', getMessage('transcriptionResourcesEngineOutdated'));
   }
@@ -293,6 +308,7 @@ export function initializeTranscriptionResourcesSetting(): void {
   setBusy(true);
   status!.textContent = getMessage('transcriptionResourcesSaving');
   try {
+   pendingConfiguration = undefined;
    const { transcription } = await request<{ transcription: TranscriptionResources }>('SET_TRANSCRIPTION_RESOURCES', { [name]: value });
    // A late reply from an older update must never replace a newer committed value.
    if (token === revision) {

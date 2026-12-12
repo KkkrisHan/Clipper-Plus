@@ -144,7 +144,6 @@ document.addEventListener('DOMContentLoaded', async () => {
 	createIcons({ icons });
 });
 
-
 let highlightThemeClasses: string[] = [];
 let highlightThemeAttr: { name: string; value: string } | null = null;
 
@@ -191,7 +190,6 @@ function reapplyThemeToPageGroups() {
 	const groups = document.querySelectorAll<HTMLElement>('.highlight-page-group');
 	groups.forEach(el => applyThemeToElement(el));
 }
-
 
 async function loadData() {
 	const result = await browser.storage.local.get(['highlights', 'domains']);
@@ -276,7 +274,6 @@ async function loadData() {
 	}
 }
 
-
 function matchesSearch(entry: HighlightEntry): boolean {
 	if (!searchQuery) return true;
 	const content = entry.data.content?.toLowerCase() || '';
@@ -354,7 +351,6 @@ function sortGroups(groups: DomainGroup[]): DomainGroup[] {
 			return groups.sort((a, b) => oldestTimestamp(a) - oldestTimestamp(b));
 	}
 }
-
 
 function navigate(nav: NavSelection) {
 	currentNav = nav;
@@ -620,7 +616,6 @@ function toggleDomainExpand(domain: string) {
 		}
 	}
 }
-
 
 // Collapse group members (from a multi-block selection) into a single render
 // unit so the highlights page shows them as one card. Preserves order and
@@ -992,7 +987,6 @@ function getLatestTimestamp(url: string): dayjs.Dayjs | null {
 	return time.isValid() ? time : null;
 }
 
-
 function createPageHeader(url: string, domain: string, title?: string): HTMLElement {
 	const header = document.createElement('div');
 	header.className = 'highlight-page-header';
@@ -1161,12 +1155,10 @@ async function fetchDefuddled(url: string): Promise<DefuddleResult | null> {
 
 		return { title, site, content };
 	} catch (error) {
-		console.error('Failed to fetch page:', url, error);
+		console.error('Failed to fetch page');
 		return null;
 	}
 }
-
-
 
 function setButtonIcon(btn: HTMLElement, iconName: string) {
 	btn.textContent = '';
@@ -1189,7 +1181,7 @@ function createHighlightItem(entries: HighlightEntry[], pageUrl: string): HTMLEl
 	content.className = 'highlight-item-content';
 
 	const joined = entries.map(e => e.data.content || '').join('\n');
-	content.replaceChildren(DOMPurify.sanitize(joined, { RETURN_DOM_FRAGMENT: true }));
+	content.replaceChildren(DOMPurify.sanitize(joined, { RETURN_DOM_FRAGMENT: true }) ?? '');
 	// A grouped selection may include stored <li> fragments; wrap consecutive
 	// orphan <li>s in a <ul> so the list renders with its bullets intact.
 	wrapOrphanListItems(content);
@@ -1268,7 +1260,6 @@ function wrapOrphanListItems(root: HTMLElement): void {
 	}
 }
 
-
 function highlightTextNodes(root: HTMLElement, query: string) {
 	const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
 	const matches: { node: Text; index: number; length: number }[] = [];
@@ -1310,7 +1301,6 @@ function siteNameOrDomain(domain: string): string {
 function displayPath(path: string): string {
 	return decodeURIComponent(path).replace(/^\//, '');
 }
-
 
 async function deleteHighlight(url: string, highlightId: string) {
 	const result = await browser.storage.local.get('highlights');

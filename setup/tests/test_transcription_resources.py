@@ -50,6 +50,16 @@ class ResourceTestCase(unittest.TestCase):
 
 
 class ConfigResourceTests(ResourceTestCase):
+    def test_default_initialization_rechecks_after_concurrent_explicit_write(self):
+        from videomind.config import fresh_transcription_resources
+        write_config(self.auth, base_config(self.root, resources=False))
+        old = load_config()
+        save_transcription_resources({"cpu_threads": 17, "batch_size": 19})
+        with patch("videomind.config.load_config", side_effect=[old, load_config()]), \
+                patch("videomind.config.write_config") as write:
+            self.assertEqual(fresh_transcription_resources(), {"cpu_threads": 17, "batch_size": 19})
+            write.assert_not_called()
+
     def test_missing_fields_and_sections_receive_canonical_defaults(self):
         without_section = base_config(self.root, resources=False)
         self.assertEqual(transcription_resources(without_section), {"batch_size": 8, "cpu_threads": 8})

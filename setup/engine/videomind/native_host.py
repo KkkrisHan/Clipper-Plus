@@ -13,7 +13,7 @@ from .engine_lifecycle import (ENGINE_UNAVAILABLE, engine_identity, engine_mutex
 from .errors import AppError
 from .ipc import call_engine
 from .runtime import complete_settings_migration, pending_settings_migration
-from .whisper_models import model_options
+from .model_catalog import model_options
 
 
 def read_exact(stream, length):

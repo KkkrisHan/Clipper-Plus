@@ -1,7 +1,7 @@
 import type { Language } from './protocol';
 
-export function interfaceLanguage(): Language {
- const language = chrome.i18n.getUILanguage().toLowerCase();
+export function interfaceLanguage(preference = ''): Language {
+ const language = (preference || chrome.i18n.getUILanguage()).toLowerCase();
  if (language.startsWith('zh')) return 'zh-CN';
  if (language.startsWith('ja')) return 'ja';
  return 'en';
@@ -11,6 +11,9 @@ const en = {
  save: 'Save Markdown', cancel: 'Cancel', inspect: 'Checking video subtitles…',
  confirm: 'Subtitles are available. Do you still want to use forced transcription?',
  retryPrompt: 'Run transcription again?',
+ unsavedDraft: 'Unsaved draft. Expand to copy', discardDraft: 'Discard draft',
+ retryDeleted: 'The original clip was deleted. Start a new processing task?',
+ retryChanged: 'The clip changed. Review the saved text and choose Reprocess to replace it.',
  retry: 'Retry',
  confirmReprocess: 'Are You Sure You Want To Reprocess?', confirmYes: 'Yes', confirmNo: 'No',
  addSpeakers: 'Add speaker labels',
@@ -83,6 +86,9 @@ const zh: typeof en = {
  confirm: '检测到可用字幕。是否仍然强制使用语音转录？', yes: '是，转录音频', no: '否，使用网页剪藏',
  useOriginal: '否，使用原字幕',
  retryPrompt: '再次运行转录？',
+ unsavedDraft: '未保存的草稿，展开后可复制', discardDraft: '丢弃草稿',
+ retryDeleted: '原剪藏已删除。要开始新的处理任务吗？',
+ retryChanged: '剪藏已更改。请检查已保存的正文，确认后选择重新处理。',
  retry: '重试',
  confirmReprocess: '确定要重新处理吗？', confirmYes: '是', confirmNo: '否',
  addSpeakers: '添加说话人标记',
@@ -152,6 +158,9 @@ const ja: typeof en = {
  confirm: '字幕があります。それでも音声の文字起こしを実行しますか？', yes: 'はい、文字起こし', no: 'いいえ、Web Clipper を使う',
  useOriginal: 'いいえ、元の字幕を使う',
  retryPrompt: 'もう一度文字起こしを実行しますか？',
+ unsavedDraft: '未保存の下書き。開いてコピー', discardDraft: '下書きを破棄',
+ retryDeleted: '元のクリップは削除されました。新しい処理を開始しますか？',
+ retryChanged: '保存済みのテキストを確認し、置き換えるには再処理を選択してください。',
  retry: '再試行',
  confirmReprocess: '再処理しますか？', confirmYes: 'はい', confirmNo: 'いいえ',
  addSpeakers: '話者ラベルを付ける',

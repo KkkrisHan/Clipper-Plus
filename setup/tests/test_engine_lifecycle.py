@@ -57,7 +57,8 @@ class LifecycleTests(unittest.TestCase):
             project = root / "project"
             legacy = root / "legacy-auth.json"
             write_config(legacy)
-            with patch.dict("os.environ", {"CLIPPER_PLUS_PROJECT_ROOT": str(project)}, clear=False), \
+            with patch.dict("os.environ", {"CLIPPER_PLUS_PROJECT_ROOT": str(project),
+                                            "VIDEOMIND_CONFIG": ""}), \
                     patch("videomind.engine_lifecycle.legacy_config_path", return_value=legacy):
                 with self.assertRaises(AppError) as raised:
                     prepare_runtime_configuration()

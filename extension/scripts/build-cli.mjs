@@ -1,4 +1,6 @@
 import * as esbuild from 'esbuild';
+import { readFile } from 'node:fs/promises';
+import privateExtractor from './private-extractor.cjs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
@@ -34,6 +36,14 @@ await esbuild.build({
 	entryPoints: [path.join(root, 'src/cli.ts')],
 	bundle: true,
 	platform: 'node',
+	plugins: [{
+		name: 'private-extractor',
+		setup(build) {
+			build.onLoad({ filter: /[\\/]defuddle[\\/]dist[\\/].+\.js$/ }, async ({ path }) => ({
+				contents: privateExtractor(await readFile(path, 'utf8')),
+			}));
+		},
+	}],
 	target: 'node18',
 	format: 'cjs',
 	outfile: path.join(root, 'dist/cli.cjs'),

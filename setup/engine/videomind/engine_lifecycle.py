@@ -14,7 +14,7 @@ from .ipc import call_engine
 from .runtime import ensure_runtime, runtime_paths
 
 # Bump when shipping a different Engine build, including builds using the same protocol.
-ENGINE_BUILD = "0.1.4-stabilization.1"
+ENGINE_BUILD = "0.1.4-stabilization.2"
 ENGINE_UNAVAILABLE = {"ENGINE_NOT_READY", "IPC_CONNECTION_FAILED"}
 
 

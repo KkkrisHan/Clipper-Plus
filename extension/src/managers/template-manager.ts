@@ -1,5 +1,6 @@
-import { Template, Property, PropertyType } from '../types/types';
-import { compressToUTF16, decompressFromUTF16 } from 'lz-string';
+import { Template, PropertyType } from '../types/types';
+import { checkQuota, decodeTemplate, encodeTemplate, templateIds } from '../utils/settings-backup';
+import { withSettingsLock } from '../utils/settings-storage';
 import browser from '../utils/browser-polyfill';
 import { generalSettings } from '../utils/storage-utils';
 import { addPropertyType } from './property-types-manager';
@@ -8,10 +9,7 @@ import { getMessage } from '../utils/i18n';
 export let templates: Template[] = [];
 export let editingTemplateIndex = -1;
 
-const STORAGE_KEY_PREFIX = 'template_';
-const TEMPLATE_LIST_KEY = 'template_list';
-const CHUNK_SIZE = 8000;
-const SIZE_WARNING_THRESHOLD = 6000;
+let incompleteRead = false;
 
 export function setEditingTemplateIndex(index: number): void {
 	editingTemplateIndex = index;
@@ -19,92 +17,51 @@ export function setEditingTemplateIndex(index: number): void {
 
 export async function loadTemplates(): Promise<Template[]> {
 	try {
-		const data = await browser.storage.sync.get(['template_list']);
-		let templateIds = data.template_list as string[] || [];
-
-		templateIds = templateIds.filter(id => id != null);
-
-		if (templateIds.length > 0) {
-			const loadedTemplates = await Promise.all(templateIds.map(async (id: string) => {
-				try {
-					const result = await browser.storage.sync.get(`template_${id}`);
-					const compressedChunks = result[`template_${id}`] as string[];
-					if (compressedChunks) {
-						const decompressedData = decompressFromUTF16(compressedChunks.join(''));
-						const template = JSON.parse(decompressedData);
-						if (template && Array.isArray(template.properties)) {
-							return template;
-						}
-					}
-					console.warn(`Template ${id} is invalid or missing`);
-					return null;
-				} catch (error) {
-					console.error(`Error parsing template ${id}:`, error);
-					return null;
-				}
-			}));
-
-			templates = loadedTemplates.filter((t: Template | null): t is Template => t !== null);
-		}
-
-		if (templates.length === 0) {
-			console.log('No valid templates found, creating default template');
-			const defaultTemplate = createDefaultTemplate();
-			templates = [defaultTemplate];
-			await saveTemplateSettings();
-		}
-
-		await updateGlobalPropertyTypes(templates);
-
-		return templates;
-	} catch (error) {
-		console.error('Error loading templates:', error);
-		const defaultTemplate = createDefaultTemplate();
-		templates = [defaultTemplate];
-		await saveTemplateSettings();
-		return templates;
+		templates = await withSettingsLock(async () => {
+			const data = await browser.storage.sync.get(null);
+			const ids = templateIds(data.template_list === undefined ? [] : data.template_list);
+			const loaded: Template[] = [];
+			for (const id of ids) {
+				try { loaded.push(decodeTemplate(data['template_' + id], id)); }
+				catch { /* Keep the original index until the missing items can be recovered. */ }
+			}
+			incompleteRead = loaded.length !== ids.length;
+			if (loaded.length) return loaded;
+			const fallback = createDefaultTemplate();
+			incompleteRead ||= Object.keys(data).some(k => k.startsWith('template_') && k !== 'template_list');
+			if (!incompleteRead) await writeTemplates([fallback], data);
+			return [fallback];
+		});
+	} catch {
+		incompleteRead = true;
+		if (!templates.length) templates = [createDefaultTemplate()];
 	}
+	if (incompleteRead) console.warn('Template storage incomplete. Reopen Settings to retry.');
+	else {
+		try { await updateGlobalPropertyTypes(templates); }
+		catch { console.warn('Property initialization failed. Reopen Settings to retry.'); }
+	}
+	return templates;
+}
+
+async function writeTemplates(items: Template[], data: Record<string, unknown>): Promise<string[]> {
+	const warnings: string[] = [];
+	const updates: Record<string, unknown> = { template_list: templateIds(items.map(t => t.id)) };
+	for (const template of items) {
+		if (!template.noteNameFormat?.trim()) {
+			warnings.push('Empty note name format. Using "{{title}}".');
+			template.noteNameFormat = '{{title}}';
+		}
+		updates['template_' + template.id] = encodeTemplate(template);
+	}
+	checkQuota({ ...data, ...updates });
+	await browser.storage.sync.set(updates);
+	return warnings;
 }
 
 export async function saveTemplateSettings(): Promise<string[]> {
-	const templateIds = templates.map(t => t.id);
-	const warnings: string[] = [];
-	const templateChunks: { [key: string]: string[] } = {};
-
-	for (const template of templates) {
-		if (!template.noteNameFormat || template.noteNameFormat.trim() === '') {
-			warnings.push(`Warning: Template "${template.name}" has an empty note name format. Using default "{{title}}".`);
-			template.noteNameFormat = '{{title}}';
-		}
-
-		const [chunks, warning] = await prepareTemplateForSave(template);
-		templateChunks[STORAGE_KEY_PREFIX + template.id] = chunks;
-		if (warning) {
-			warnings.push(warning);
-		}
-	}
-
-	try {
-		await browser.storage.sync.set({ ...templateChunks, [TEMPLATE_LIST_KEY]: templateIds });
-		console.log('Template settings saved');
-		return warnings;
-	} catch (error) {
-		console.error('Error saving templates:', error);
-		throw error;
-	}
-}
-
-async function prepareTemplateForSave(template: Template): Promise<[string[], string | null]> {
-	const compressedData = compressToUTF16(JSON.stringify(template));
-	const chunks = [];
-	for (let i = 0; i < compressedData.length; i += CHUNK_SIZE) {
-		chunks.push(compressedData.slice(i, i + CHUNK_SIZE));
-	}
-
-	if (compressedData.length > SIZE_WARNING_THRESHOLD) {
-		return [chunks, `Warning: Template "${template.name}" is ${(compressedData.length / 1024).toFixed(2)}KB, which is approaching the storage limit.`];
-	}
-	return [chunks, null];
+	if (incompleteRead) throw new Error('Templates could not be fully loaded. Reopen Settings before editing.');
+	return withSettingsLock(async () => writeTemplates(templates, await browser.storage.sync.get(null)));
 }
 
 export function createDefaultTemplate(): Template {
@@ -171,30 +128,16 @@ function getUniqueTemplateName(baseName: string): string {
 
 export async function deleteTemplate(templateId: string): Promise<boolean> {
 	const index = templates.findIndex(t => t.id === templateId);
-	console.log('Deleting template:', templateId);
-	if (index !== -1) {
+	if (index === -1 || incompleteRead) return false;
+	return withSettingsLock(async () => {
+		const data = await browser.storage.sync.get('template_list');
+		const ids = templateIds(data.template_list);
+		await browser.storage.sync.set({ template_list: ids.filter(id => id !== templateId) });
 		templates.splice(index, 1);
 		setEditingTemplateIndex(-1);
-
-		try {
-			await browser.storage.sync.remove(`template_${templateId}`);
-
-			const data = await browser.storage.sync.get('template_list');
-			let templateIds = data.template_list as string[] || [];
-
-			templateIds = templateIds.filter(id => id !== templateId);
-
-			await browser.storage.sync.set({ 'template_list': templateIds });
-
-			console.log(`Template ${templateId} deleted successfully`);
-			return true;
-		} catch (error) {
-			console.log('Error deleting template:', error);
-			return false;
-		}
-	}
-	console.log('Error deleting template');
-	return false;
+		await browser.storage.sync.remove('template_' + templateId);
+		return true;
+	});
 }
 
 async function updateGlobalPropertyTypes(templates: Template[]): Promise<void> {
@@ -231,29 +174,17 @@ async function updateGlobalPropertyTypes(templates: Template[]): Promise<void> {
 }
 
 export async function rebuildTemplateList(): Promise<void> {
-	try {
-		const allItems = await browser.storage.sync.get(null);
-		
-		const templateIds = Object.keys(allItems)
+	await withSettingsLock(async () => {
+		const data = await browser.storage.sync.get(null);
+		const ids = Object.keys(data)
 			.filter(key => key.startsWith('template_') && key !== 'template_list')
-			.map(key => key.replace('template_', ''));
-
-		console.log('Found template IDs:', templateIds);
-
-		await browser.storage.sync.set({ 'template_list': templateIds });
-
-		console.log('Template list rebuilt successfully');
-
-		templates = await loadTemplates();
-
-		console.log('Templates reloaded:', templates);
-	} catch (error) {
-		console.error('Error rebuilding template list:', error);
-	}
-}
-
-export async function cleanupTemplateStorage(): Promise<void> {
-	await rebuildTemplateList();
+			.map(key => key.slice(9));
+		const updates = { template_list: templateIds(ids) };
+		checkQuota({ ...data, ...updates });
+		await browser.storage.sync.set(updates);
+	});
 	await loadTemplates();
-	console.log('Template storage cleaned up and rebuilt');
 }
+
+// Preserve the existing Settings console recovery command.
+export const cleanupTemplateStorage = rebuildTemplateList;

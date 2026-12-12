@@ -8,7 +8,7 @@ export function renderMarkdown(target: HTMLElement, markdown: string): void {
   FORBID_TAGS: ['img', 'video', 'audio', 'iframe', 'form', 'input', 'style', 'svg', 'math'],
   FORBID_ATTR: ['style', 'srcset'],
  });
- target.replaceChildren(fragment);
+ target.replaceChildren(fragment ?? '');
  target.querySelectorAll('a').forEach(link => {
   const href = link.getAttribute('href') || '';
   // No JavaScript, data, Obsidian commands, relative extension paths or remote media.

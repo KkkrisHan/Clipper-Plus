@@ -267,7 +267,7 @@ export function extractContentBySelector(
 			return extractHtml ? el.outerHTML : el.textContent?.trim() || '';
 		});
 	} catch (error) {
-		console.error('Error in extractContentBySelector:', error);
+		console.error('Error in extractContentBySelector');
 		return '';
 	}
 }

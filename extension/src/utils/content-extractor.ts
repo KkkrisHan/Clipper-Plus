@@ -2,10 +2,9 @@ import { ExtractedContent } from '../types/types';
 import type { OriginalSubtitle } from '../videomind/protocol';
 import { createMarkdownContent } from 'defuddle/full';
 import { sanitizeFileName } from './string-utils';
-import { buildVariables, addSchemaOrgDataToVariables } from './shared';
+import { buildVariables } from './shared';
 import browser from './browser-polyfill';
 import { debugLog } from './debug';
-import dayjs from 'dayjs';
 import { AnyHighlightData, TextHighlightData, HighlightData, collapseGroupsForExport } from './highlighter';
 import { generalSettings } from './storage-utils';
 import {
@@ -107,7 +106,7 @@ export async function extractPageContent(tabId: number, includeVideoSubtitles = 
 		// extension update when a zombie content script (runtime invalidated)
 		// responded to ping, preventing re-injection. Force a fresh injection
 		// so the new generation's listener takes over, then retry.
-		debugLog('Clipper', 'First extraction attempt failed, retrying...', firstError);
+		debugLog('Clipper', 'First extraction attempt failed, retrying...');
 		try {
 			await browser.runtime.sendMessage({ action: "forceInjectContentScript", tabId });
 		} catch {
@@ -116,7 +115,7 @@ export async function extractPageContent(tabId: number, includeVideoSubtitles = 
 		try {
 			return await sendExtractRequest(tabId, includeVideoSubtitles);
 		} catch (retryError) {
-			console.error('[Obsidian Clipper] Extraction failed after retry:', retryError);
+			console.error('[Obsidian Clipper] Extraction failed after retry');
 			throw new Error('Web Clipper was not able to start. Please try reloading the page.');
 		}
 	}
@@ -182,14 +181,14 @@ export async function initializePageContent(
 			extractedContent,
 		});
 
-		debugLog('Variables', 'Available variables:', currentVariables);
+		debugLog('Variables', 'Available variables:');
 
 		return {
 			noteName,
 			currentVariables
 		};
 	} catch (error: unknown) {
-		console.error('Error in initializePageContent:', error);
+		console.error('Error in initializePageContent');
 		if (error instanceof Error) {
 			throw new Error(`Unable to initialize page content: ${error.message}`);
 		} else {
@@ -273,7 +272,7 @@ function processHighlight(highlight: TextHighlightData | ElementHighlightData, t
 			processContentBasedHighlight(highlight, tempDiv);
 		}
 	} catch (error) {
-		debugLog('Highlights', 'Error processing highlight:', error);
+		debugLog('Highlights', 'Error processing highlight:');
 	}
 }
 
@@ -298,7 +297,7 @@ function processXPathHighlight(highlight: TextHighlightData | ElementHighlightDa
 	// Xpath didn't resolve (common when the highlight was created in a
 	// different mode — reader vs live — with a different DOM structure).
 	// Fall back to finding the highlight's text in the article content.
-	debugLog('Highlights', 'Xpath not found, falling back to text search:', highlight.xpath);
+	debugLog('Highlights', 'Xpath not found, falling back to text search:');
 	processContentBasedHighlight(highlight, tempDiv);
 }
 
@@ -367,12 +366,12 @@ function processContentParagraphs(sourceParagraphs: Element[], tempDiv: HTMLDivE
 	sourceParagraphs.forEach(sourceParagraph => {
 		const sourceText = stripHtml(sourceParagraph.outerHTML).trim();
 		if (!sourceText) return;
-		debugLog('Highlights', 'Looking for paragraph:', sourceText);
+		debugLog('Highlights', 'Looking for paragraph:');
 
 		// Try an exact whole-paragraph match first.
 		const exact = targets.find(t => t.text === sourceText);
 		if (exact) {
-			debugLog('Highlights', 'Found matching paragraph:', exact.el.outerHTML);
+			debugLog('Highlights', 'Found matching paragraph:');
 			wrapElementWithMark(exact.el);
 			return;
 		}
@@ -382,7 +381,7 @@ function processContentParagraphs(sourceParagraphs: Element[], tempDiv: HTMLDivE
 		// the substring inside the containing paragraph (fixes #446 / #852).
 		const container = targets.find(t => t.text.includes(sourceText));
 		if (container) {
-			debugLog('Highlights', 'Found containing paragraph for partial highlight:', container.el.outerHTML);
+			debugLog('Highlights', 'Found containing paragraph for partial highlight:');
 			processInlineContent(sourceParagraph.outerHTML, container.el, true);
 		}
 	});
@@ -410,7 +409,7 @@ function findTextNodeAtOffset(root: Node, offset: number): { node: Node; index: 
 function processInlineContent(content: string, root: HTMLElement, spanInline = false) {
 	const searchText = stripHtml(content).trim();
 	if (!searchText) return;
-	debugLog('Highlights', 'Searching for text:', searchText);
+	debugLog('Highlights', 'Searching for text:');
 
 	if (spanInline) {
 		const index = (root.textContent || '').indexOf(searchText);
@@ -427,7 +426,7 @@ function processInlineContent(content: string, root: HTMLElement, spanInline = f
 		const mark = document.createElement('mark');
 		mark.appendChild(range.extractContents());
 		range.insertNode(mark);
-		debugLog('Highlights', 'Created mark element:', mark.outerHTML);
+		debugLog('Highlights', 'Created mark element:');
 		return;
 	}
 
@@ -445,7 +444,7 @@ function processInlineContent(content: string, root: HTMLElement, spanInline = f
 
 		const mark = document.createElement('mark');
 		range.surroundContents(mark);
-		debugLog('Highlights', 'Created mark element:', mark.outerHTML);
+		debugLog('Highlights', 'Created mark element:');
 		return;
 	}
 }

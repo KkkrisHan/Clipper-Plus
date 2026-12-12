@@ -246,7 +246,7 @@ export async function compileTemplate(
 
 	// Log any errors (but don't fail - return partial output)
 	if (result.errors.length > 0) {
-		console.error('Template compilation errors:', result.errors.map(e => `Line ${e.line}: ${e.message}`).join('; '));
+		console.error('Template compilation errors');
 	}
 	if (result.warnings.length > 0) {
 		console.warn(

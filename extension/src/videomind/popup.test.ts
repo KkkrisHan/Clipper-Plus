@@ -6,7 +6,7 @@ import { compile } from 'sass';
 import type { CachedResultEntry, MarkdownEntry, OriginalSubtitle, Task, TaskStage, VideoProperty } from './protocol';
 import { setupPropertiesToggle } from '../utils/popup-properties';
 
-vi.mock('../utils/i18n', () => ({ translatePage: async () => {}, setupLanguageAndDirection: async () => {} }));
+vi.mock('../utils/i18n', () => ({ getEffectiveLanguage: async () => ({ code: selectedUiLanguage || backendUiLanguage }) }));
 vi.mock('../utils/browser-detection', () => ({ addBrowserClassToHtml: async () => {} }));
 
 const markup = readFileSync(resolve('src/popup.html'), 'utf8');
@@ -88,7 +88,7 @@ beforeEach(async () => {
 			if (startProcessing) {
 				const taskId = ++startCalls === 1 ? 'transcript' : `transcript-${startCalls}`;
 				await beforeStartReply?.();
-				if (startError?.code === 'INVALID_URL' || startError?.code === 'INVALID_REQUEST') {
+				if (startError?.code === 'VIDEO_CACHE_CHANGED' || startError?.code === 'TASK_BUSY' || startError?.code === 'INVALID_URL' || startError?.code === 'INVALID_REQUEST') {
 					return { id: req.id, status: 'error', error: startError };
 				}
 				const label = isDiarization ? '————Speaker1' : '';
@@ -554,6 +554,47 @@ describe('Video integration in the upstream popup', () => {
 			.toEqual([{ task_id: 'transcript-2', use_whisper: false }]);
 	});
 
+	it.each(['deleted', 'changed', 'newer'])('recovers a failed reprocess after cache state becomes %s', async reason => {
+		installPropertyFormFixture();
+		current = { task_id: 'failed', kind: 'transcription', source_url: activeUrl,
+			state: 'FAILED', stages: [], message: '', error: botError, result: null };
+		await open();
+		startError = { code: reason === 'newer' ? 'TASK_BUSY' : 'VIDEO_CACHE_CHANGED', message: '', retryable: true };
+		beforeStartReply = async () => {
+			if (reason === 'changed') seedResult();
+			if (reason === 'newer') current = { ...current!, task_id: 'new', state: 'DIARIZING', error: null };
+		};
+		const confirm = vi.spyOn(window, 'confirm').mockImplementation(() => { startError = null; return true; });
+		try {
+			click('process-video');
+			if (reason === 'deleted') {
+				await vi.waitFor(() => expect(editor().value).toContain('Spoken words.'));
+				expect(confirm).toHaveBeenCalledTimes(1);
+				expect(requests.filter(r => r.type === 'START_TRANSCRIPTION').slice(-1)[0]?.payload.restart)
+					.toMatchObject({ failed_task_id: 'failed', create_new: true });
+			} else {
+				if (reason === 'changed') await vi.waitFor(() => expect(editor().value).toContain('Original transcript.'));
+				else await vi.waitFor(() => expect(statusCalls).toBeGreaterThan(1));
+				expect(startCalls).toBe(1);
+				expect(confirm).not.toHaveBeenCalled();
+			}
+		} finally { confirm.mockRestore(); }
+	});
+
+	it.each(['cache', 'host', 'busy'])('restores editable page content after %s discovery failure', async reason => {
+		if (reason === 'cache') cacheLookupFails = true;
+		if (reason === 'host') vi.spyOn(chrome.runtime, 'sendMessage').mockImplementation((async ({ request }: any) =>
+			({ id:request.id, status:'error', error:{ code:'NATIVE_HOST_NOT_REGISTERED', message:'', retryable:false } })) as any);
+		if (reason === 'busy') current = { task_id:'busy', kind:'transcription', source_url:activeUrl + 'other',
+			state:'DIARIZING', stages:[], message:'', error:null, result:null };
+		await open('Original private note');
+		expect(errorAlert().hidden).toBe(false);
+		expect(editor().value).toBe('Original private note');
+		expect(editor().readOnly).toBe(false);
+		expect((document.getElementById('clip-btn') as HTMLButtonElement).disabled).toBe(false);
+		expect(startCalls).toBe(0);
+	});
+
 	it('shows a failure from the current session even in the first status response', async () => {
 		current = { task_id: 'failed-while-opening', kind: 'transcription', source_url: activeUrl,
 			state: 'FAILED', stages: [], message: '', error: botError, result: null,
@@ -704,6 +745,7 @@ describe('Video integration in the upstream popup', () => {
 	});
 
 	it('keeps the original controls and uses only compact video status controls', async () => {
+		document.getElementById('clip-btn')!.textContent = 'Copy';
 		await open();
 		await vi.waitFor(() => expect(document.getElementById('status')?.textContent).toContain('Completed'));
 		expect(document.getElementById('template-select')).not.toBeNull();
@@ -711,7 +753,7 @@ describe('Video integration in the upstream popup', () => {
 		expect(document.querySelector('.metadata-properties')).not.toBeNull();
 		expect(document.getElementById('vault-select')).not.toBeNull();
 		expect(document.getElementById('path-name-field')).not.toBeNull();
-		expect(document.getElementById('clip-btn')?.textContent).toBe('Save Markdown');
+		expect(document.getElementById('clip-btn')?.textContent).toBe('Copy');
 		expect((document.getElementById('note-content-field') as HTMLTextAreaElement).hidden).toBe(false);
 		expect((document.getElementById('cancel') as HTMLButtonElement).hidden).toBe(true);
 		expect((document.getElementById('clip-btn') as HTMLButtonElement).disabled).toBe(false);
@@ -1431,4 +1473,11 @@ describe('Video integration in the upstream popup', () => {
 			expect(document.getElementById('videomind-controls')?.querySelector('#confirmation')).toBeNull();
 		});
 	});
+});
+
+it.each([['fr','Cancel'], ['zh_TW','取消'], ['ja','キャンセル']])('keeps Settings language %s local to the view', async (preference,label) => {
+	selectedUiLanguage = preference;
+	await open();
+	expect(selectedUiLanguage).toBe(preference);
+	expect(document.getElementById('cancel')?.textContent).toBe(label);
 });

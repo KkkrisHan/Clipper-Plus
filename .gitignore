@@ -9,7 +9,6 @@ setup/.tools/
 
 # PyInstaller specifications
 *.spec
-!setup/videomind-host.spec
 
 # Test caches and coverage reports
 .pytest_cache/
@@ -28,3 +27,7 @@ setup/engine/build/
 
 # Project-local runtime data, user settings, and models
 runtime/
+
+# Windows Explorer
+Thumbs.db
+Desktop.ini

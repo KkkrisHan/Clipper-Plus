@@ -7,11 +7,10 @@ export async function processPrompt(match: string, variables: { [key: string]: s
 		const promptRegex = /{{(?:prompt:)?"(.*?)"(\|.*?)?}}/;
 		const matches = match.match(promptRegex);
 		if (!matches) {
-			console.error('Invalid prompt format:', match);
+			console.error('Invalid prompt format');
 			return match;
 		}
 	
-		const [, promptText, filters = ''] = matches;
 	
 		return match;
 	} else {

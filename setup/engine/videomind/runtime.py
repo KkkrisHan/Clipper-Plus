@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import tempfile
@@ -131,12 +132,16 @@ def copy_verified(source: Path, destination: Path) -> bool:
 
 
 def atomic_json(path: Path, value: dict) -> None:
+    _atomic_bytes(path, json.dumps(value, indent=2, ensure_ascii=False).encode("utf-8"))
+
+
+def _atomic_bytes(path: Path, encoded: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     descriptor, name = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=path.parent)
     temporary = Path(name)
     try:
-        with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as stream:
-            json.dump(value, stream, indent=2, ensure_ascii=False)
+        with os.fdopen(descriptor, "wb") as stream:
+            stream.write(encoded)
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(temporary, path)
@@ -144,40 +149,63 @@ def atomic_json(path: Path, value: dict) -> None:
         temporary.unlink(missing_ok=True)
 
 
+MAX_MIGRATION_BYTES = 750 * 1024
+
+
+def _check_migration_size(encoded):
+    if len(encoded) > MAX_MIGRATION_BYTES:
+        raise AppError("OBSIDIAN_EXPORT_TOO_LARGE",
+                       "Settings exceed the migration limit. Back up and move any pending extension-settings.json "
+                       "out of runtime/migration, then rerun Setup with a smaller export.")
+
+
+def stage_migration(paths, bundle):
+    encoded = json.dumps(bundle, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    _check_migration_size(encoded)
+    path = paths.migration / "extension-settings.json"
+    with migration_lock(paths):
+        if path.exists():
+            raise AppError("SETTINGS_MIGRATION_EXISTS", "An existing migration was preserved. Move it to a backup before restaging.")
+        _atomic_bytes(path, encoded)
+
+
 def pending_settings_migration(paths: RuntimePaths | None = None) -> dict:
-    """Read the staged Obsidian settings import without involving the Engine."""
     paths = paths or runtime_paths()
-    migration_path = paths.migration / "extension-settings.json"
-    migration = None
+    path = paths.migration / "extension-settings.json"
     try:
-        if migration_path.stat().st_size <= 750 * 1024:
-            candidate = json.loads(migration_path.read_text(encoding="utf-8"))
-            if (isinstance(candidate, dict) and candidate.get("schema") == 1
-                    and candidate.get("status") == "pending" and candidate.get("consent") is True):
-                migration = {"id": candidate.get("id"), "vaults": candidate.get("vaults", []),
-                             "templates": candidate.get("templates", [])}
+        with path.open("rb") as stream:
+            encoded = stream.read(MAX_MIGRATION_BYTES + 1)
+        _check_migration_size(encoded)
+        data = json.loads(encoded.decode("utf-8"))
+        if not isinstance(data, dict) or data.get("schema") != 1 or data.get("consent") is not True:
+            raise ValueError()
+        if data.get("status") == "complete":
+            return {"migration": None}
+        if (data.get("status") != "pending" or not isinstance(data.get("id"), str)
+                or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", data["id"])
+                or not isinstance(data.get("vaults"), list) or not all(isinstance(v, str) for v in data["vaults"])
+                or not isinstance(data.get("templates"), list) or not all(isinstance(t, dict) for t in data["templates"])):
+            raise ValueError()
+        return {"migration": {key: data[key] for key in ("id", "vaults", "templates")}}
     except FileNotFoundError:
-        pass
-    except (OSError, ValueError, TypeError):
+        return {"migration": None}
+    except (OSError, ValueError, TypeError, RecursionError):
         raise AppError("SETTINGS_MIGRATION_READ_FAILED",
-                       "The staged settings migration could not be read. Setup left the source data unchanged.", True) from None
-    return {"migration": migration}
+                       "Invalid staged settings. Back up and move runtime/migration/extension-settings.json "
+                       "before rerunning Setup.", True) from None
 
 
 def complete_settings_migration(identifier: str, paths: RuntimePaths | None = None) -> dict:
-    """Mark the staged Obsidian settings import complete in place."""
     paths = paths or runtime_paths()
-    migration_path = paths.migration / "extension-settings.json"
-    try:
-        candidate = json.loads(migration_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError, TypeError):
-        raise AppError("SETTINGS_MIGRATION_NOT_FOUND", "The staged settings migration is no longer available.") from None
-    if (not isinstance(candidate, dict) or candidate.get("id") != identifier
-            or candidate.get("status") != "pending"):
-        raise AppError("SETTINGS_MIGRATION_STALE", "The staged settings migration has changed.")
-    candidate["status"] = "complete"
-    candidate["completed_at"] = datetime.now(timezone.utc).isoformat()
-    atomic_json(migration_path, candidate)
+    with migration_lock(paths):
+        candidate = pending_settings_migration(paths)["migration"]
+        if not candidate or candidate["id"] != identifier:
+            raise AppError("SETTINGS_MIGRATION_STALE", "The staged settings migration has changed.")
+        # A small receipt fits even if the pending bundle filled the entire transfer allowance.
+        atomic_json(paths.migration / "extension-settings.json", {
+            "schema": 1, "consent": True, "id": identifier, "status": "complete",
+            "completed_at": datetime.now(timezone.utc).isoformat(),
+        })
     return {"completed": True}
 
 

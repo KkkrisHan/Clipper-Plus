@@ -1,5 +1,5 @@
 import browser from './browser-polyfill';
-import { compressToUTF16, decompressFromUTF16 } from 'lz-string';
+import { checkQuota, decodeTemplate, encodeTemplate, templateIds } from './settings-backup';
 
 interface PendingSettingsMigration {
 	id: string;
@@ -23,15 +23,6 @@ async function nativeRequest(type: 'GET_PENDING_SETTINGS_MIGRATION' | 'COMPLETE_
 	return response;
 }
 
-function chunks(template: Record<string, unknown>): string[] {
-	const compressed = compressToUTF16(JSON.stringify(template));
-	const result: string[] = [];
-	for (let offset = 0; offset < compressed.length; offset += 8000) {
-		result.push(compressed.slice(offset, offset + 8000));
-	}
-	return result;
-}
-
 /** Merge only explicitly consented Obsidian settings; never clear Extension storage. */
 export async function importPendingObsidianSettings(): Promise<'none' | 'imported' | 'skipped'> {
 	let envelope: MigrationEnvelope;
@@ -40,15 +31,23 @@ export async function importPendingObsidianSettings(): Promise<'none' | 'importe
 	} catch {
 		return 'none';
 	}
-	if (envelope.status !== 'ok') return 'none';
+	if (envelope.status !== 'ok') {
+		if (['OBSIDIAN_EXPORT_TOO_LARGE', 'SETTINGS_MIGRATION_READ_FAILED'].includes(envelope.error?.code || '')) {
+			alert('Cannot read pending settings. Back up and move runtime/migration/extension-settings.json before rerunning Setup.');
+		}
+		return 'none';
+	}
 	const migration = envelope.data?.migration;
-	if (!migration || !/^[0-9a-f-]{36}$/i.test(migration.id) || !Array.isArray(migration.vaults) ||
-		!Array.isArray(migration.templates)) return 'none';
+	if (!migration) return 'none';
+	if (!/^[0-9a-f-]{36}$/i.test(migration.id) || !Array.isArray(migration.vaults) ||
+		!migration.vaults.every(name => typeof name === 'string') || !Array.isArray(migration.templates)) {
+		alert('Invalid pending settings. The migration has been preserved for recovery.');
+		return 'none';
+	}
 
 	try {
 		const stored = await browser.storage.sync.get(null) as Record<string, unknown>;
-		const templateList = Array.isArray(stored.template_list)
-			? (stored.template_list as unknown[]).filter((id): id is string => typeof id === 'string') : [];
+		const templateList = templateIds(stored.template_list ?? []);
 		const vaults = Array.isArray(stored.vaults)
 			? (stored.vaults as unknown[]).filter((name): name is string => typeof name === 'string') : [];
 		const nextIds = [...templateList];
@@ -58,35 +57,39 @@ export async function importPendingObsidianSettings(): Promise<'none' | 'importe
 		for (const existingId of templateList) {
 			try {
 				const saved = stored[`template_${existingId}`];
-				const decoded = Array.isArray(saved)
-					? JSON.parse(decompressFromUTF16(saved.join('')) || '{}') : saved;
+				const decoded = decodeTemplate(saved, existingId);
 				if (decoded && typeof decoded.name === 'string') existingNames.add(decoded.name);
 			} catch { /* A malformed existing template is preserved untouched. */ }
 		}
-		let imported = 0;
 		migration.templates.forEach((template, index) => {
-			if (typeof template.name !== 'string' || !Array.isArray(template.properties) ||
-				typeof template.noteContentFormat !== 'string') return;
 			const id = `obsidian-${migrationKey}-${index}`;
-			if (nextIds.includes(id) || Object.prototype.hasOwnProperty.call(stored, `template_${id}`)) return;
+			if (!nextIds.includes(id)) nextIds.push(id);
+			if (Object.prototype.hasOwnProperty.call(stored, 'template_' + id)) {
+				existingNames.add(decodeTemplate(stored['template_' + id], id).name);
+				return;
+			}
 			const cloned: Record<string, unknown> = { ...template, id };
-			let name = template.name;
+			let name = decodeTemplate(cloned, id).name;
 			let suffix = 1;
 			while (existingNames.has(name)) name = `${template.name} (Obsidian ${suffix++})`;
 			cloned.name = name;
 			existingNames.add(name);
-			updates[`template_${id}`] = chunks(cloned);
-			nextIds.push(id);
-			imported += 1;
+			updates[`template_${id}`] = encodeTemplate(decodeTemplate(cloned, id));
 		});
-		const mergedVaults = [...new Set([...vaults, ...migration.vaults.filter(name => typeof name === 'string')])];
-		if (imported > 0) updates.template_list = nextIds;
+		const mergedVaults = [...new Set([...vaults, ...migration.vaults])];
+		if (nextIds.length !== templateList.length) updates.template_list = nextIds;
 		if (mergedVaults.length > vaults.length) updates.vaults = mergedVaults;
+		checkQuota({ ...stored, ...updates });
 		await browser.storage.sync.set(updates);
+		const persisted = await browser.storage.sync.get(null);
+		if (Object.keys(updates).some(key => JSON.stringify(persisted[key]) !== JSON.stringify(updates[key]))) {
+			throw new Error('Migration verification failed');
+		}
 		const completed = await nativeRequest('COMPLETE_SETTINGS_MIGRATION', { id: migration.id });
 		if (completed.status !== 'ok' || completed.data?.completed !== true) throw new Error('Migration acknowledgment failed');
-		return imported > 0 || mergedVaults.length > vaults.length ? 'imported' : 'skipped';
+		return Object.keys(updates).length ? 'imported' : 'skipped';
 	} catch (error) {
+		if (error instanceof Error && error.message.startsWith('Sync item')) alert(error.message);
 		// Keep the migration pending so a later Settings visit can retry safely.
 		console.error('[Clipper Plus] Settings migration could not be applied.',
 			error instanceof Error ? error.name : 'UnknownError');

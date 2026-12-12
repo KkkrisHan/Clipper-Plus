@@ -28,7 +28,7 @@ Local video transcription currently requires Windows, the Chrome extension, and 
 <table>
   <tr>
     <td valign="middle"><strong>Clipping videos without subtitles:</strong></td>
-    <td><img src="assets/clipperplus-demo-full.gif" width="500" alt="Clipper Plus transcribing video audio into timestamped Markdown and correcting the transcript"></td>
+    <td><img src="assets/demo-video.gif" width="500" alt="Clipper Plus transcribing video audio into timestamped Markdown and correcting the transcript"></td>
   </tr>
 </table>
 
@@ -58,9 +58,9 @@ From video to editable Markdown: transcribe video audio into timestamped Markdow
 
 ### Install from a Release
 
-1. Download **dist.zip** from the [latest Release](https://github.com/callmepingping/Clipper-Plus/releases/latest) and extract it to a folder you will keep.
-2. Open `chrome://extensions`, turn on **Developer mode**, and choose **Load unpacked**. Select the extracted `dist` folder. Copy the 32-character extension ID shown by Chrome.
-3. download **Source code (zip)** from the same Release page and extract it to a folder you will keep. Run `setup/start_engine.bat` from that source folder, and follow the instructions to set up. It installs missing Python, FFmpeg, FFprobe and pywin32 prerequisites automatically.
+1. Download **clipper-plus-0.1.4-chrome.zip** from the [latest Release](https://github.com/callmepingping/Clipper-Plus/releases/latest) and extract it to a folder you will keep.
+2. Open `chrome://extensions`, turn on **Developer mode**, and choose **Load unpacked**. Select the extracted folder containing `manifest.json` at its root. Copy the 32-character extension ID shown by Chrome.
+3. Download **Source code (zip)** from the same Release page and extract it to a folder you will keep. Run `setup/start_engine.bat` from that source folder, and follow the instructions to set up. It installs missing Python, FFmpeg, FFprobe and pywin32 prerequisites automatically.
    
 If moving the extension causes Chrome to assign a new extension ID, rerun `setup/start_engine.bat --extension-id YOUR_EXTENSION_ID`.
    

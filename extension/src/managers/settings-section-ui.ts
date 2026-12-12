@@ -1,5 +1,5 @@
+import { initializeVideoHistory } from '../videomind/history-settings';
 import { updateUrl } from '../utils/routing';
-import { generalSettings } from '../utils/storage-utils';
 import { updatePromptContextVisibility } from './interpreter-settings';
 import { initializePropertyTypesManager } from './property-types-manager';
 
@@ -22,6 +22,7 @@ export function showSettingsSection(section: SettingsSection, templateId?: strin
 		selectedSidebarItem.classList.add('active');
 	}
 
+	if (section === 'history') initializeVideoHistory();
 	updateUrl(section, templateId);
 
 	if (section === 'properties') {
@@ -36,22 +37,6 @@ export function showSettingsSection(section: SettingsSection, templateId?: strin
 	}
 
 	updatePromptContextVisibility();
-}
-
-function updateSidebarActiveState(activeSection: string): void {
-	document.querySelectorAll('#sidebar li').forEach(item => item.classList.remove('active'));
-	const activeItem = document.querySelector(`#sidebar li[data-section="${activeSection}"]`);
-	if (activeItem) activeItem.classList.add('active');
-}
-
-function updateTemplateListActiveState(templateId: string): void {
-	const templateListItems = document.querySelectorAll('#template-list li');
-	templateListItems.forEach(item => {
-		item.classList.remove('active');
-		if ((item as HTMLElement).dataset.id === templateId) {
-			item.classList.add('active');
-		}
-	});
 }
 
 export function initializeSidebar(): void {

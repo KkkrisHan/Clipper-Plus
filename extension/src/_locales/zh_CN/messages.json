@@ -1205,5 +1205,131 @@
 	},
 	"transcriptionResourcesEngineOutdated": {
 		"message": "当前运行的 Clipper Plus 引擎需要更新，才能修改转录资源。"
+	},
+	"videoHistoryMarkdownCacheAvailable": {
+		"message": "Markdown 缓存可用"
+	},
+	"videoHistorySavedMarkdownFileAvailable": {
+		"message": "已保存的 Markdown 文件可用"
+	},
+	"videoHistoryMarkdownUnavailable": {
+		"message": "Markdown 不可用"
+	},
+	"videoHistoryMarkdownIsNotAvailable": {
+		"message": "无法获取 Markdown"
+	},
+	"videoHistoryMissingSource": {
+		"message": "缓存和本地文件均不可用。请打开视频标签页，用 Clipper Plus 重新处理。"
+	},
+	"videoHistoryCouldNotLoadMarkdown": {
+		"message": "无法加载 Markdown"
+	},
+	"videoHistoryLoadFailed": {
+		"message": "无法加载已保存的 Markdown。"
+	},
+	"videoHistoryOpenVideoAndClipperPlus": {
+		"message": "打开视频和 Clipper Plus"
+	},
+	"videoHistoryOpenVideo": {
+		"message": "打开视频"
+	},
+	"videoHistoryDelete": {
+		"message": "删除"
+	},
+	"videoHistoryLoadingHistory": {
+		"message": "正在加载历史记录…"
+	},
+	"videoHistoryCouldNotLoadHistory": {
+		"message": "无法加载历史记录。"
+	},
+	"videoHistoryOpeningVideo": {
+		"message": "正在打开视频…"
+	},
+	"videoHistoryPopupOpened": {
+		"message": "已打开视频标签页和 Clipper Plus 弹窗。"
+	},
+	"videoHistoryTabActive": {
+		"message": "视频标签页已激活。请点击工具栏上的 Clipper Plus 按钮打开弹窗。"
+	},
+	"videoHistoryViewerOpened": {
+		"message": "Chrome 未能打开弹窗。已在新标签页打开历史记录查看器。"
+	},
+	"videoHistoryOpenFailed": {
+		"message": "Chrome 无法打开弹窗或历史记录查看器。请在视频标签页点击扩展图标。"
+	},
+	"videoHistoryDeleteCachePrompt": {
+		"message": "同时删除此条记录的 Markdown 缓存吗？已下载的文件将保留。"
+	},
+	"videoHistoryDeleteFailed": {
+		"message": "无法删除此条历史记录。"
+	},
+	"videoHistoryClearPrompt": {
+		"message": "清空 Clipper Plus 的所有历史记录吗？"
+	},
+	"videoHistoryClearWarning": {
+		"message": "再次确认将清空所有历史记录。要同时删除所有 Markdown 缓存吗？已下载的文件将保留。"
+	},
+	"videoHistoryClearCachePrompt": {
+		"message": "同时删除所有 Markdown 缓存吗？选择“取消”可保留缓存。"
+	},
+	"videoHistoryCouldNotClearHistory": {
+		"message": "无法清空历史记录。"
+	},
+	"videoHistorySearchTooLong": {
+		"message": "搜索内容不能超过 256 个字符。"
+	},
+	"videoHistoryFile": {
+		"message": "已从保存的 Markdown 文件恢复（$1）。"
+	},
+	"videoHistoryCache": {
+		"message": "已从 Markdown 缓存恢复（$1）。"
+	},
+	"videoHistoryCount": {
+		"message": "共 $1 条历史记录"
+	},
+	"videoHistoryConfirm": {
+		"message": "删除“$1”的历史记录吗？"
+	},
+	"videoHistoryLabelHistory": {
+		"message": "历史记录"
+	},
+	"videoHistoryLabelRefresh": {
+		"message": "刷新"
+	},
+	"videoHistoryLabelClearHistory": {
+		"message": "清空历史记录"
+	},
+	"videoHistoryLabelSearchHistory": {
+		"message": "搜索历史记录"
+	},
+	"videoHistoryLabelPrevious": {
+		"message": "上一页"
+	},
+	"videoHistoryLabelNext": {
+		"message": "下一页"
+	},
+	"videoHistoryLabelOpenVideoTab": {
+		"message": "打开视频标签页"
+	},
+	"backupCredentials": {
+		"message": "导出时将排除 API 密钥和其他凭据。请在新设备上重新输入。"
+	},
+	"backupRestoreCredentials": {
+		"message": "将忽略导入文件中的凭据。仅保留服务商 ID 和接口地址均匹配的现有密钥，其他密钥将被移除。"
+	},
+	"videoHistoryEmpty": {
+		"message": "暂无历史记录。"
+	},
+	"quickClipWaiting": {
+		"message": "快速剪藏正在等待视频处理。请完成待选操作。"
+	},
+	"quickClipStopped": {
+		"message": "快速剪藏已停止。请检查笔记并点击剪藏按钮继续。"
+	},
+	"obsidianHandoff": {
+		"message": "已发送到 Obsidian。请检查仓库以确认保存结果。"
+	},
+	"obsidianUnconfirmed": {
+		"message": "无法确认是否已发送。请先检查 Obsidian，再决定是否重试。"
 	}
 }

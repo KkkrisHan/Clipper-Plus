@@ -27,6 +27,49 @@ beforeEach(async () => {
 });
 
 describe('Clipper Plus Native bridge', () => {
+	const sender = { id:'extension-id', url:'chrome-extension://extension-id/popup.html' };
+	const url = 'https://example.org/video';
+	const edit = (n: number, editor = 'a') => ({ id: editor + n, type:'UPDATE_CACHED_RESULT', payload: {
+		url, editor_id:editor, sequence:n, cache_version:'task:0', patch:{ content:String(n) },
+	} });
+	const read = { id:'read', type:'GET_CACHED_MARKDOWN', payload:{url} };
+	const dispatch = (request: object) => new Promise<any>(reply => runtimeMessage?.({ action:'videomind', request }, sender, reply));
+
+	it('drains the latest compatible edit before another window and export, with one reply per caller', async () => {
+		let release!: () => void;
+		sendNativeMessage.mockImplementationOnce((_host, request, reply) => {
+			nativeRequests.push(request);
+			release = () => reply({ id:request.id, status:'ok', data:{} });
+		});
+		const first = dispatch(edit(1));
+		await vi.waitFor(() => expect(nativeRequests).toHaveLength(1));
+		const burst = Array.from({ length:11 }, (_,i) => dispatch(edit(i+2)));
+		const other = dispatch(edit(1,'b'));
+		const reopen = dispatch(read);
+		release();
+		const results = await Promise.all([first, ...burst, other, reopen]);
+		expect(nativeRequests.map(r => r.id)).toEqual(['a1','a12','b1','read']);
+		expect(new Set(results.map(r => r.id)).size).toBe(14);
+	});
+
+	it('replays interrupted input once and retains failed drafts until explicit discard', async () => {
+		const data: Record<string, any> = { 'clipper-edit:pending':edit(2) };
+		vi.stubGlobal('chrome', { ...chrome, storage:{session:{
+			get:async () => ({...data}), set:async (items: object) => Object.assign(data,items),
+			remove:async (key:string) => { delete data[key]; },
+		}} });
+		const { installVideoMindBridge } = await import('./background');
+		sendNativeMessage.mockImplementationOnce((_host, req, cb) => cb({ id:req.id, status:'error',
+			error:{code:'VIDEO_CACHE_CHANGED', message:'', retryable:true} }));
+		installVideoMindBridge();
+		expect((await dispatch(read)).data.unsaved[0].value).toBe('2');
+		installVideoMindBridge();
+		expect((await dispatch(read)).data.unsaved[0].value).toBe('2');
+		expect(sendNativeMessage).toHaveBeenCalledTimes(3);
+		runtimeMessage?.({ action:'videomind', discardDraft:'clipper-edit:pending' },sender,vi.fn());
+		expect(data).toEqual({});
+	});
+
 	it('saves edits in arrival order and waits before fetching the reopened cache', async () => {
 		const callbacks: Array<() => void> = [];
 		sendNativeMessage.mockImplementation((_host, request, reply) => {

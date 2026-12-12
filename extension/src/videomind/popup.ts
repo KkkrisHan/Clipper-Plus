@@ -3,7 +3,7 @@ import type { Command, ResultPatch, SafeError, TaskStage, VideoProperty, VideoRe
 import { interfaceLanguage, texts } from './i18n';
 import { isYouTubeVideo, hasTranscriptText, defuddleTranscript, readOriginalSubtitles, transcriptionInput } from './video-input';
 import type { TranscriptionInput } from './video-input';
-import { translatePage, setupLanguageAndDirection } from '../utils/i18n';
+import { getEffectiveLanguage } from '../utils/i18n';
 import type { ContentResponse } from '../utils/content-extractor';
 import { createMarkdownContent } from 'defuddle/full';
 import { initializeIcons } from '../icons/icons';
@@ -12,7 +12,9 @@ import { adjustNoteNameHeight } from '../utils/ui-utils';
 
 type EditorEntry = CachedResultEntry | MarkdownEntry;
 type EditableLeaf = VideoProperty | 'content' | 'legacy';
+type Draft = { key: string; leaf: string; value: string };
 type CachedResponse = {
+	unsaved?: Draft[];
 	entry: EditorEntry | null; language: Configuration['language']; IsDiarization: boolean;
 	active_task: Task | null;
 	source_task?: Task | null;
@@ -24,7 +26,6 @@ const awaitingSubtitleChoice = 'WAITING_FOR_SUBTITLE_CHOICE';
 const waitsForSubtitles = (current: Task | null) =>
 	current?.state === awaitingSubtitleDecision || current?.state === awaitingSubtitleChoice;
 let text = texts('en');
-let config: Configuration | null = null;
 let task: Task | null = null;
 let pending: TranscriptionInput | null = null;
 let originalTranscriptBlocks: string[] = [];
@@ -37,6 +38,10 @@ let diarizationChange: 'remove' | 'reprocess' | null = null;
 let applyingDiarizationChange = false;
 let loadReprocessInput: (() => Promise<TranscriptionInput>) | undefined;
 let cacheVersion: string | undefined;
+let editorId: string;
+let editBase: string | undefined;
+let editSequence = 0;
+let concurrentEdit = false;
 let cachedTaskId: string | undefined;
 let openingReprocess = false;
 let generation = 0;
@@ -80,11 +85,11 @@ export function markOriginalPopupReady(success = true): void {
 	originalPopupReadySignalled = true;
 	originalPopupSucceeded = success;
 	if (success) originalTemplateMarkdown ??= markdownField()?.value;
+	if (sourceUrl && (task?.state === 'FAILED' || task?.state === 'CANCELLED')) updateControls();
 	originalPopupReadyResolve(success);
 }
 
 function localize(): void {
-	document.documentElement.lang = config?.language || 'en';
 	element('cancel').textContent = text.cancel;
 	element('process-video').textContent = text.retry;
 	element('reprocess').textContent = text.reprocess;
@@ -167,13 +172,22 @@ function renderStages(stages: TaskStage[]): void {
 	container.hidden = !rows.length;
 }
 
+export function videoExportState(): 'waiting' | 'blocked' | 'ready' {
+	if (!sourceUrl) return 'ready';
+	if (startingTranscription || applyingDiarizationChange || settlingResult || (task && !terminal(task))) return 'waiting';
+	if (task?.state === 'FAILED' || task?.state === 'CANCELLED' || !element('error').hidden) return 'blocked';
+	if (!resultReady || diarizationChange || !element('confirmation').hidden) return 'waiting';
+	return 'ready';
+}
+
 function updateControls(loading = false): void {
 	const active = !!task && !terminal(task);
 	const subtitleDecision = task?.state === awaitingSubtitleDecision && !cancelling;
 	const cleaningUp = cancelling || task?.state === 'CANCELLING';
 	const subtitleChoice = task?.state === awaitingSubtitleChoice && !cleaningUp;
 	const locked = active || applyingDiarizationChange || startingTranscription || settlingResult;
-	const editable = !locked && (resultMode ? resultReady : sourcePreview);
+	const editable = !locked && (resultMode ? resultReady : sourcePreview ||
+		(originalPopupSucceeded && (task?.state === 'FAILED' || task?.state === 'CANCELLED')));
 	const progressSection = element('transcription-progress');
 	const confirmation = element('confirmation');
 	if (subtitleDecision || subtitleChoice) confirmation.hidden = false;
@@ -207,7 +221,7 @@ function updateControls(loading = false): void {
 	element<HTMLButtonElement>('cancel').disabled = cleaningUp;
 	element('process-video').hidden = task?.state !== 'FAILED';
 	element('reprocess').hidden = !resultReady || locked || !cacheVersion;
-	element<HTMLButtonElement>('clip-btn').disabled = loading || locked ||
+	element<HTMLButtonElement>('clip-btn').disabled = loading || locked || decisionOnly ||
 		(!originalPopupSucceeded && markdownField().dataset.clipperPlusMarkdown !== 'true');
 	element('diarization-confirmation').hidden = !diarizationChange || locked || task?.state === 'FAILED';
 	if (diarizationChange) {
@@ -215,6 +229,7 @@ function updateControls(loading = false): void {
 		element('diarization-confirmation-title').textContent = remove ? text.removeSpeakersPrompt : text.reprocessPrompt;
 		element('change-speakers').textContent = remove ? text.removeSpeakers : text.addSpeakers;
 	}
+	document.dispatchEvent(new Event('video-editor-state'));
 }
 
 function renderProperties(result: VideoResult): void {
@@ -239,11 +254,36 @@ function renderProperties(result: VideoResult): void {
 	initializeIcons(properties());
 }
 
+function showDrafts(drafts: Draft[]): void {
+	const container = element('unsaved-edits');
+	container.replaceChildren();
+	for (const draft of drafts) {
+		const details = document.createElement('details');
+		const summary = document.createElement('summary');
+		summary.textContent = text.unsavedDraft + ' (' + draft.leaf + ')';
+		const field = document.createElement('textarea');
+		field.readOnly = true;
+		field.value = draft.value;
+		const discard = document.createElement('button');
+		discard.textContent = text.discardDraft;
+		discard.onclick = async () => {
+			const reply = await chrome.runtime.sendMessage({ action: 'videomind', discardDraft: draft.key });
+			if (reply?.discarded) details.remove();
+		};
+		details.append(summary, field, discard);
+		container.append(details);
+	}
+}
+
 function displayCached(entry: EditorEntry, isDiarization: boolean, url: string, editError?: CachedResponse['edit_error'],
-	currentTaskId?: string): void {
+	currentTaskId?: string, drafts: Draft[] = []): void {
 	clearError();
 	sourceUrl = url;
-	cacheVersion = entry.cache_version;
+	editBase = cacheVersion = entry.cache_version;
+	editorId = crypto.randomUUID();
+	editSequence = 0;
+	concurrentEdit = false;
+	showDrafts(drafts);
 	cachedTaskId = currentTaskId;
 	resultReady = true;
 	if ('result' in entry) {
@@ -262,7 +302,6 @@ function displayCached(entry: EditorEntry, isDiarization: boolean, url: string, 
 	markdownField().dataset.videoResultField = 'true';
 	const interpreter = element('interpreter');
 	if (interpreter) interpreter.style.display = 'none';
-	if (resultMode === 'legacy') element('clip-btn').textContent = text.save;
 	saves.clear();
 	editErrors.clear();
 	if (editError) editErrors.set(editError.leaf, new NativeError(editError.error.code, editError.error.message, editError.error.retryable));
@@ -274,7 +313,15 @@ function displayCached(entry: EditorEntry, isDiarization: boolean, url: string, 
 }
 
 function saveEdit(leaf: EditableLeaf, command: Command, payload: Record<string, unknown>): void {
-	const operation = request(command, { url: sourceUrl, ...payload, ...(cacheVersion ? { cache_version: cacheVersion } : {}) }).then(() => {});
+	const editor = editorId;
+	const operation = request<{ cache_version?: string; previous_version?: string }>(command, {
+		url: sourceUrl, ...payload,
+		...(editBase ? { cache_version: editBase, editor_id: editor, sequence: ++editSequence } : {}),
+	}).then(result => {
+		if (editor !== editorId || !result.cache_version || result.cache_version === cacheVersion) return;
+		if (result.previous_version && result.previous_version !== cacheVersion) concurrentEdit = true;
+		cacheVersion = result.cache_version;
+	});
 	saves.set(leaf, operation);
 	const finish = (error?: unknown) => {
 		if (saves.get(leaf) !== operation) return;
@@ -331,8 +378,8 @@ export async function readLatestVideoResult(): Promise<EditorEntry | null> {
 	if (!resultReady || settlingResult) return null;
 	const url = sourceUrl;
 	const epoch = generation;
-	const version = cacheVersion;
 	await flushEditedMarkdown();
+	const version = cacheVersion;
 	if (!await currentTabStillMatches(url, epoch)) return null;
 	const cached = await request<CachedResponse>('GET_CACHED_MARKDOWN', { url, structured: true });
 	if (!await currentTabStillMatches(url, epoch)) return null;
@@ -507,14 +554,14 @@ function selectedOriginalTranscript(body: string): string | undefined {
 }
 
 async function runTranscription(input: TranscriptionInput, epoch: number, replaceVersion?: string,
-	retry?: { tabId: number; taskId: string }): Promise<void> {
+	retry?: { tabId: number; taskId: string; createNew?: boolean }): Promise<void> {
 	const { url, original_subtitles } = input;
 	if (!await currentTabStillMatches(url, epoch)) return;
 	setStatus(text.queued);
 	const command = original_subtitles ? 'START_SUBTITLE_PROCESSING' : 'START_TRANSCRIPTION';
 	const accepted = await request<{ task_id: string }>(command, {
 		...input, ...(replaceVersion ? { replace_cache_version: replaceVersion } : {}),
-		...(retry ? { source_tab_id: retry.tabId, restart: { failed_task_id: retry.taskId } } : {}),
+		...(retry ? { source_tab_id: retry.tabId, restart: { failed_task_id: retry.taskId, ...(retry.createNew ? { create_new: true } : {}) } } : {}),
 	});
 	measure(original_subtitles ? 'original_subtitle_task_started' : 'T5_whisper_task_started', popupOpenedAt);
 	if (!await currentTabStillMatches(url, epoch)) return;
@@ -593,13 +640,14 @@ async function applyDiarizationChange(): Promise<void> {
 	const change = diarizationChange;
 	const epoch = advanceGeneration();
 	const url = sourceUrl;
-	const version = cacheVersion;
 	applyingDiarizationChange = true;
 	clearError();
 	setStatus(change === 'remove' ? text.completed : text.queued);
 	updateControls();
 	try {
 		await flushEditedMarkdown();
+		if (concurrentEdit) throw new NativeError('VIDEO_CACHE_CHANGED', text.errors.VIDEO_CACHE_CHANGED);
+		const version = cacheVersion;
 		if (!await currentTabStillMatches(url, epoch)) return;
 		if (change === 'remove') {
 			const { entry } = await request<{ entry: EditorEntry }>('REMOVE_CACHED_SPEAKERS', { url, cache_version: version, structured: true });
@@ -674,7 +722,7 @@ async function poll(epoch: number, url: string, taskId: string, retrying = false
 			return;
 		}
 		if (cached.source_task?.state === 'FAILED') {
-			if (cached.entry) displayCached(cached.entry, cached.IsDiarization, url, cached.edit_error, cached.source_task.task_id);
+			if (cached.entry) displayCached(cached.entry, cached.IsDiarization, url, cached.edit_error, cached.source_task.task_id, cached.unsaved);
 			stopFailedTask(cached.source_task);
 			return;
 		}
@@ -683,7 +731,7 @@ async function poll(epoch: number, url: string, taskId: string, retrying = false
 		}
 		if (cached.source_task?.task_id !== latest?.task_id) displayTask(cached.source_task ?? null);
 		settlingResult = false;
-		if (cached.entry) displayCached(cached.entry, cached.IsDiarization, url, cached.edit_error, cached.source_task?.task_id);
+		if (cached.entry) displayCached(cached.entry, cached.IsDiarization, url, cached.edit_error, cached.source_task?.task_id, cached.unsaved);
 		else {
 			if (!latest) setStatus(text.ready);
 			updateControls();
@@ -759,19 +807,6 @@ function attachVideoControls(): void {
 	}, { once: true });
 }
 
-function useLanguage(language: Configuration['language']): Promise<void> {
-	config = { language, protocol_version: 2 };
-	text = texts(language);
-	localize();
-	return chrome.storage.local.set({ language: language === 'zh-CN' ? 'zh_CN' : language });
-}
-
-async function applyConfiguredLanguage(): Promise<void> {
-	await translatePage();
-	await setupLanguageAndDirection();
-	localize();
-}
-
 /** The upstream popup owns extraction and rendering; only video pages use the engine cache. */
 export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined,
 	getOriginalContent: () => Promise<ContentResponse | null>, onVideoReady: () => void = () => {},
@@ -793,10 +828,10 @@ export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined
 	const tabId = sourceTabId = tab.id;
 	sourceUrl = pageUrl;
 	if (!await currentTabStillMatches(pageUrl, epoch)) return;
-	void useLanguage(interfaceLanguage()).then(async () => {
-		await originalPopupReady;
-		if (await currentTabStillMatches(pageUrl, epoch)) await applyConfiguredLanguage();
-	}).catch(() => undefined);
+	const { code } = await getEffectiveLanguage().catch(() => ({ code: '' }));
+	if (epoch !== generation) return;
+	text = texts(interfaceLanguage(code));
+	localize();
 	showControls();
 	attachVideoControls();
 	updateControls(true);
@@ -807,6 +842,15 @@ export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined
 			throw new NativeError('VIDEO_REPROCESS_SOURCE_UNAVAILABLE', 'Could not read the original clipping.');
 		}
 		return transcriptionInput(candidate, extracted);
+	};
+
+	const restoreEditor = async (operation: number, error: unknown) => {
+		if (!await currentTabStillMatches(pageUrl, operation)) return;
+		setError(error, false);
+		const ready = await originalPopupReady;
+		if (!await currentTabStillMatches(pageUrl, operation) || (task && !terminal(task))) return;
+		sourcePreview = ready;
+		updateControls();
 	};
 
 	const prepareInput = async (operation: number) => {
@@ -860,12 +904,13 @@ export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined
 			measure('cache_lookup', cacheStarted);
 			measure('T1_history_lookup_completed', popupOpenedAt);
 			if (!await currentTabStillMatches(pageUrl, operation)) return;
+			if (!cached?.entry && cached?.unsaved) showDrafts(cached.unsaved);
 			if (cached?.active_task) {
 				resume(cached.active_task, operation);
 				return;
 			}
 			if (cached?.source_task?.state === 'FAILED') {
-				if (cached.entry) displayCached(cached.entry, cached.IsDiarization, pageUrl, cached.edit_error, cached.source_task.task_id);
+				if (cached.entry) displayCached(cached.entry, cached.IsDiarization, pageUrl, cached.edit_error, cached.source_task.task_id, cached.unsaved);
 				stopFailedTask(cached.source_task);
 				onVideoReady();
 				return;
@@ -875,7 +920,7 @@ export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined
 			if (cached?.entry) {
 				element('confirmation').hidden = true;
 				if (settled) displayTask(settled);
-				displayCached(cached.entry, cached.IsDiarization, pageUrl, cached.edit_error, cached.source_task?.task_id);
+				displayCached(cached.entry, cached.IsDiarization, pageUrl, cached.edit_error, cached.source_task?.task_id, cached.unsaved);
 				onVideoReady();
 				return;
 			}
@@ -884,10 +929,14 @@ export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined
 				displayTask(settled);
 				onVideoReady();
 			}
-			if (!await prepareInput(operation) || operation !== generation) return;
+			if (!await prepareInput(operation) || operation !== generation) {
+				if (operation === generation) await restoreEditor(operation, new NativeError('VIDEO_REPROCESS_SOURCE_UNAVAILABLE', text.failed));
+				return;
+			}
 			const hasTranscript = !!pending?.original_subtitles?.length;
 			if (current && !terminal(current)) {
-				setStatus(text.busy);
+				setError(new NativeError('TASK_BUSY', text.busy), false);
+				updateControls();
 				return;
 			}
 			if (hasTranscript || settled) {
@@ -898,7 +947,7 @@ export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined
 			}
 			if (!settled && !hasTranscript) await startProcessing(false, operation);
 		} catch (error) {
-			if (await currentTabStillMatches(pageUrl, operation)) setError(error);
+			await restoreEditor(operation, error);
 		}
 	};
 
@@ -912,10 +961,30 @@ export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined
 		element('confirmation').hidden = true;
 		displayTask(null);
 		try {
+			await flushEditedMarkdown();
 			await runTranscription(candidate, operation, undefined, { tabId, taskId: failed.task_id });
 		} catch (error) {
 			if (!await currentTabStillMatches(pageUrl, operation)) return;
 			if (error instanceof NativeError && ['TASK_BUSY', 'VIDEO_CACHE_CHANGED'].includes(error.code)) {
+				const cached = await request<CachedResponse>('GET_CACHED_MARKDOWN', { url: pageUrl, structured: true }).catch(() => null);
+				if (!await currentTabStillMatches(pageUrl, operation)) return;
+				const latest = cached?.active_task ?? cached?.source_task;
+				if (!editErrors.size && cached && latest?.task_id === failed.task_id && error.code === 'VIDEO_CACHE_CHANGED') {
+					if (cached.entry) {
+						displayCached(cached.entry, cached.IsDiarization, pageUrl, cached.edit_error, failed.task_id, cached.unsaved);
+						setError(new NativeError('RETRY_CHANGED', text.retryChanged), false);
+						return;
+					}
+					if (window.confirm(text.retryDeleted)) {
+						try {
+							await runTranscription(candidate, operation, undefined, { tabId, taskId: failed.task_id, createNew: true });
+						} catch (startFailure) {
+							displayTask(failed);
+							setError(startFailure);
+						}
+						return;
+					}
+				}
 				const snapshot = await request<TaskStatus>('GET_TASK_STATUS', { url: pageUrl, structured: true }).catch(() => null);
 				if (!await currentTabStillMatches(pageUrl, operation)) return;
 				if (snapshot?.matches_source && snapshot.task?.task_id !== failed.task_id) {
@@ -941,6 +1010,8 @@ export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined
 		const operation = generation;
 		openingReprocess = true;
 		try {
+			await flushEditedMarkdown();
+			if (concurrentEdit) throw new NativeError('VIDEO_CACHE_CHANGED', text.errors.VIDEO_CACHE_CHANGED);
 			const params = new URLSearchParams({ url: pageUrl, tab: String(tabId), version: cacheVersion });
 			if (cachedTaskId) params.set('task', cachedTaskId);
 			const page = chrome.runtime.getURL('reprocess.html');
@@ -976,7 +1047,7 @@ export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined
 			setError(error);
 			if (retry && error instanceof NativeError && error.retryable) {
 				timer = setTimeout(() => { void observe(false); }, 600);
-			}
+			} else await restoreEditor(epoch, error);
 			return;
 		}
 		if (!await currentTabStillMatches(pageUrl, epoch)) return;

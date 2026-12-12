@@ -62,6 +62,77 @@ class CompletedMarkdownStoreTests(unittest.TestCase):
     def seed(self, url=None, task_id="task-1", markdown="# 测试\n\n東京 English"):
         self.store.store_task_result(url or self.url, task_id, {"title": "视频 🎞", "markdown": markdown})
 
+    def test_editor_revision_and_late_creation_never_replace_saved_text(self):
+        self.seed()
+        version = self.store.get_markdown(self.url)["cache_version"]
+        alias = canonical_url(self.url)
+        first = self.store.update_result(alias, {"content": "one"}, version, editor="window-A", sequence=1)
+        second = self.store.update_result(self.url, {"content": "two"}, version, editor="window-A", sequence=2)
+        self.assertNotEqual(first["cache_version"], second["cache_version"])
+        replay = self.store.update_result(alias, {"content": "two"}, version, editor="window-A", sequence=2)
+        self.assertEqual(replay["cache_version"], second["cache_version"])
+        with self.assertRaises(AppError):
+            self.store.update_result(alias, {"content": "changed"}, version, editor="window-A", sequence=2)
+        self.store.update_result(alias, {"properties": {"title": "B"}}, version, editor="window-B", sequence=1)
+        for action in (
+                lambda: self.store.update_result(alias, {"content": "late"}, version, editor="window-B", sequence=2),
+                lambda: self.store.update_result(alias, {"content": "older"}, version, editor="window-A", sequence=1),
+                lambda: self.store.update_markdown(alias, "unguarded"),
+                lambda: self.store.store_task_result(alias, "late", {"markdown": "late"})):
+            with self.assertRaises(AppError) as caught:
+                action()
+            self.assertEqual(caught.exception.code, "VIDEO_CACHE_CHANGED")
+        app = Application({"whisper": {}}, cache_store=self.store)
+        for command in ("START_TRANSCRIPTION", "START_SUBTITLE_PROCESSING"):
+            payload = {"url": alias}
+            if command == "START_SUBTITLE_PROCESSING":
+                payload["original_subtitles"] = [{"text": "late", "start": 0, "end": 2}]
+            result = app.handle({"type": command, "id": "late", "payload": payload})
+            self.assertEqual(result["error"]["code"], "VIDEO_CACHE_CHANGED")
+        self.assertIsNone(app.jobs.status())
+        self.assertEqual(self.store.get_markdown(alias)["markdown"], "two")
+        self.assertEqual(self.store.get_markdown(alias)["title"], "B")
+
+    def test_initial_launch_and_timer_failure_release_slot(self):
+        for waiting in (False, True):
+            jobs = JobManager()
+            with patch("threading.Thread.start", side_effect=RuntimeError()), self.assertRaises(AppError):
+                jobs.start("transcription", lambda *_: {}, self.url, wait_for_source=waiting)
+            self.assertEqual(jobs.status()["state"], "FAILED")
+            self.assertIsNone(jobs._source_timer)
+            self.assertIsNone(jobs._waiting)
+            self.assertTrue(jobs.start("transcription", lambda *_: {}, self.url))
+
+    def test_history_checks_only_visible_saved_paths(self):
+        for i in range(6):
+            self.store.record_local_file(self.url + str(i), "Clip", str(self.root / str(i)))
+        with patch.object(Path, "is_file", return_value=False) as probe:
+            page = self.store.list_history(query="clip", limit=2, offset=2)
+        self.assertEqual(page["total"], 6)
+        self.assertEqual(probe.call_count, 2)
+
+    def test_legacy_save_failure_and_metadata_retry(self):
+        self.seed()
+        before = self.path.read_bytes()
+        app = Application({"storage": {"original_dir": str(self.root / "missing")}}, cache_store=self.store)
+        request = {"id": "export", "type": "SAVE_ORIGINAL", "payload": {
+            "source_url": self.url, "title": "Clip", "markdown": "# Draft"}}
+        self.assertEqual(app.handle(request)["error"]["code"], "OUTPUT_DIRECTORY_INVALID")
+        self.assertEqual(self.path.read_bytes(), before)
+        app.config["storage"]["original_dir"] = str(self.root)
+        existing = self.root / "Clip.md"
+        existing.write_text("original")
+        with patch.object(self.store, "_write_unlocked", side_effect=OSError("full")):
+            response = app.handle(request)
+        self.assertEqual(response["error"]["code"], "EXPORT_METADATA_FAILED")
+        self.assertEqual(self.path.read_bytes(), before)
+        saved = Path(response["data"]["path"])
+        self.assertEqual(saved.read_text(), "# Draft")
+        self.assertEqual(app.handle(request)["data"]["path"], str(saved))
+        self.assertEqual(len(list(self.root.glob("*.md"))), 2)
+        self.assertEqual(existing.read_text(), "original")
+        self.assertEqual(self.store.get_markdown(self.url)["markdown"], "# Draft")
+
     def test_task_result_is_utf8_atomic_and_survives_new_store_instance(self):
         self.seed()
         raw = self.path.read_bytes()
@@ -186,6 +257,7 @@ class CompletedMarkdownStoreTests(unittest.TestCase):
             self.assertEqual(self.path.read_bytes(), before)
         app = Application({}, cache_store=self.store)
         empty = {"properties": dict.fromkeys(original["properties"], ""), "content": ""}
+        version = self.store.get_markdown(alias)["cache_version"]
         response = app.handle({"id": "edit", "type": "UPDATE_CACHED_RESULT", "payload": {
             "url": alias, "cache_version": version, "patch": empty,
         }})
@@ -254,6 +326,7 @@ class CompletedMarkdownStoreTests(unittest.TestCase):
         version = self.store.get_markdown(self.url)["cache_version"]
         properties = {"title": "Edited title", "source": "", "created": "x" * 300_000, "description": "保留\n全文"}
         self.store.update_result(self.url, {"properties": properties})
+        version = self.store.get_markdown(self.url)["cache_version"]
         before = self.path.read_bytes()
         replacement = get_result(self.url, {"title": "Fresh page title", "description": "x" * 200_000}, {}, [])
         replacement["content"] = "x" * 750_000
@@ -262,7 +335,8 @@ class CompletedMarkdownStoreTests(unittest.TestCase):
         self.assertEqual(oversized.exception.code, "MARKDOWN_PERSISTENCE_FAILED")
         self.assertEqual(self.path.read_bytes(), before)
         properties["created"] = "2024-02-29"
-        self.store.update_result(self.url, {"properties": {"created": properties["created"]}})
+        self.store.update_result(self.url, {"properties": {"created": properties["created"]}}, version)
+        version = self.store.get_markdown(self.url)["cache_version"]
         stored = self.store.store_task_result(self.url, "task-2", {"result": replacement, "replace_cache_version": version})
         self.assertEqual(stored, {"properties": original["properties"] | properties, "content": replacement["content"]})
         self.assertEqual(self.store.get_markdown(self.url, structured=True)["result"], stored)
@@ -296,7 +370,7 @@ class CompletedMarkdownStoreTests(unittest.TestCase):
         self.assertEqual(task["state"], "FAILED", task)
         self.assertEqual(task["error"]["code"], "VIDEO_CACHE_CHANGED")
         self.assertEqual(self.store.get_markdown(self.url)["markdown"], "Edited while running.")
-        self.assertEqual(self.store.get_markdown(self.url)["cache_version"], version)
+        self.assertNotEqual(self.store.get_markdown(self.url)["cache_version"], version)
 
     def test_atomic_replace_failure_preserves_previous_cache(self):
         self.seed(markdown="# previous")
@@ -422,7 +496,8 @@ class CompletedMarkdownStoreTests(unittest.TestCase):
         version = entry["cache_version"]
         edited = "Speaker1: My edited clipping. 🎬\n\n" + entry["markdown"] + "\nMy note.————Speaker2"
         call("UPDATE_CACHED_RESULT", patch={"content": edited}, cache_version=version)
-        converted = call("REMOVE_CACHED_SPEAKERS", cache_version=version)["data"]["entry"]
+        self.assertEqual(call("REMOVE_CACHED_SPEAKERS", cache_version=version)["error"]["code"], "VIDEO_CACHE_CHANGED")
+        converted = call("REMOVE_CACHED_SPEAKERS", cache_version=self.store.get_markdown(self.url)["cache_version"])["data"]["entry"]
         expected = edited.replace("[00:00:01] [Speaker1&Speaker2] ", "[00:00:01] ")
         expected = expected.replace("[00:00:03] [unknown] Other words.\n", "[00:00:03] Other words.\n")
         self.assertNotEqual(expected, edited)
@@ -444,6 +519,7 @@ class CompletedMarkdownStoreTests(unittest.TestCase):
         self.store.store_task_result(self.url, "original", {"result": result, "IsDiarization": True, "speaker_markers": markers})
         version = self.store.get_markdown(self.url)["cache_version"]
         self.store.update_markdown(self.url, transcript.replace("Words.", "Edited words."))
+        version = self.store.get_markdown(self.url)["cache_version"]
         before = self.path.read_bytes()
         with self.assertRaises(AppError) as caught:
             self.store.remove_speakers(self.url, version)

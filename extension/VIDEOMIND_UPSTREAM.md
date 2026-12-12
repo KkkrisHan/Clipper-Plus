@@ -10,8 +10,8 @@ remain part of this independent project.
 Clipper Plus adds local video subtitle extraction and transcription. These additions
 are implemented under `src/videomind/` with a Chrome Native Messaging bridge to the
 Windows background engine. Original video Markdown is rendered in the extension and
-can be saved to the configured local directory or sent through the existing clipper
-workflow. There is no cloud AI summary feature.
+can be copied, downloaded through the browser or sent to Obsidian. Only the legacy
+SAVE_ORIGINAL command writes to the configured local directory. There is no cloud AI summary feature.
 
 The Chrome build uses `src/manifest.chrome.json`; the extension name, action title,
 and independent Clipper Plus icon are configured there. Existing Windows host IDs,

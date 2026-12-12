@@ -123,7 +123,7 @@ export function makeUrlAbsolute(element: Element, attributeName: string, baseUrl
 				element.setAttribute(attributeName, newUrl);
 			}
 		} catch (error) {
-			console.warn(`Failed to process URL: ${attributeValue}`, error);
+			console.warn('Could not process field.');
 			element.setAttribute(attributeName, attributeValue);
 		}
 	}
@@ -184,7 +184,7 @@ export function getDomain(url: string): string {
 		
 		return hostParts.slice(-2).join('.');
 	} catch (error) {
-		console.warn('Invalid URL:', url);
+		console.warn('Invalid URL');
 		return '';
 	}
 }

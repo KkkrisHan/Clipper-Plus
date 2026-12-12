@@ -1,12 +1,10 @@
 """Windows-owned host registration and optional per-user logon task."""
-import json
 import hashlib
 import locale
 import os
 from pathlib import Path
 import re
 import subprocess
-import time
 import xml.etree.ElementTree as ET
 
 from videomind.config import current_sid

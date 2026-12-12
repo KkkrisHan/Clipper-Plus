@@ -2,6 +2,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 
+vi.mock('../utils/i18n', async () => {
+ const messages = JSON.parse(readFileSync('src/_locales/en/messages.json', 'utf8'));
+ return { getMessage: (key: string) => messages[key as keyof typeof messages].message };
+});
+
 const markup = readFileSync('src/settings.html', 'utf8');
 const element = (id: string) => document.getElementById(id)!;
 const button = (id: string) => element(id) as HTMLButtonElement;

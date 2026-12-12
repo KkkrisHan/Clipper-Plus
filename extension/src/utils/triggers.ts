@@ -11,7 +11,7 @@ const memoizedInternalMatchPattern = memoize(
 				const result = regexPattern.test(url);
 				return result;
 			} catch (error) {
-				console.error(`Invalid regex pattern: ${pattern}`, error);
+				console.error('Invalid template trigger pattern');
 				return false;
 			}
 		} else {
@@ -125,7 +125,7 @@ const memoizedFindMatchingTemplate = memoizeWithExpiration(
 			const schemaOrgData = await getSchemaOrgData();
 			for (const { template, pattern } of schemaTriggers) {
 				if (matchSchemaPattern(pattern, schemaOrgData)) {
-					console.log('Schema match found:', template);
+
 					return template;
 				}
 			}

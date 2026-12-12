@@ -7,7 +7,7 @@ import browser from './browser-polyfill';
  * @param text - The text to copy to clipboard
  * @returns Promise that resolves to true if successful, false otherwise
  */
-export async function copyToClipboard(text: string): Promise<boolean> {
+export async function copyToClipboard(text: string, tabId?: number): Promise<boolean> {
 	try {
 		await navigator.clipboard.writeText(text);
 		return true;
@@ -18,17 +18,17 @@ export async function copyToClipboard(text: string): Promise<boolean> {
 	try {
 		const response = await browser.runtime.sendMessage({
 			action: 'copy-to-clipboard',
-			text: text
+			text, tabId
 		}) as { success: boolean; error?: string } | undefined;
 
-		if (response && response.success) {
+		if (response?.success === true) {
 			return true;
 		} else {
-			console.error('Content script clipboard fallback failed:', response?.error);
+			console.error('Content script clipboard fallback failed');
 			return false;
 		}
 	} catch (contentScriptError) {
-		console.error('All clipboard methods failed:', contentScriptError);
+		console.error('All clipboard methods failed');
 		return false;
 	}
 }

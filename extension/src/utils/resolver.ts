@@ -3,7 +3,6 @@
 // Variables are stored with {{name}} as the key (e.g., variables["{{title}}"])
 // This module provides consistent lookup across all template processing
 
-import browser from './browser-polyfill';
 import { sendExtractContent } from './variables/selector';
 
 /**
@@ -80,7 +79,7 @@ export async function resolveVariableAsync(name: string, context: ResolverContex
  */
 async function resolveSelectorVariable(selectorExpr: string, tabId?: number): Promise<any> {
 	if (!tabId) {
-		console.error('Cannot resolve selector without tabId:', selectorExpr);
+		console.error('Cannot resolve selector without tabId');
 		return undefined;
 	}
 
@@ -97,7 +96,7 @@ async function resolveSelectorVariable(selectorExpr: string, tabId?: number): Pr
 		const response = await sendExtractContent(tabId, selector.replace(/\\"/g, '"'), attribute, extractHtml);
 		return response ? response.content : undefined;
 	} catch (error) {
-		console.error('Error extracting content by selector:', error, { selector, attribute, extractHtml });
+		console.error('Error extracting content by selector');
 		return undefined;
 	}
 }

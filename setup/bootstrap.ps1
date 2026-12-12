@@ -65,6 +65,7 @@ function Ensure-VcRuntime([string]$DownloadDirectory) {
 
 function Test-Python([string]$Path) {
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $false }
+    $ErrorActionPreference = 'Continue' # Native probes report status through LASTEXITCODE.
     try {
         & $Path -c 'import sys; sys.exit(0 if (3,11) <= sys.version_info[:2] < (3,14) and sys.maxsize > 2**32 else 1)' 2>$null
         if ($LASTEXITCODE -ne 0) { return $false }
@@ -85,7 +86,8 @@ function Get-UsablePython {
     if ($command) { $candidates += $command.Source }
     $launcher = Get-Command py.exe -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($launcher) {
-        foreach ($line in (& $launcher.Source -0p 2>$null)) {
+        $installations = & { $ErrorActionPreference = 'Continue'; & $launcher.Source -0p 2>$null }
+        foreach ($line in $installations) {
             if ($line -match '([A-Za-z]:\\.*?python(?:\.exe)?)\s*$') { $candidates += $Matches[1] }
         }
     }
@@ -114,6 +116,7 @@ function Get-VerifiedDownload([string]$Uri, [string]$Path, [string]$Sha256) {
 
 function Test-Executable([string]$Path) {
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $false }
+    $ErrorActionPreference = 'Continue' # Native probes report status through LASTEXITCODE.
     try {
         & $Path -version *> $null
         return $LASTEXITCODE -eq 0
@@ -214,14 +217,25 @@ try {
 
     $Component = 'pywin32'
     Write-Host '[CHECK] pywin32 in the Python interpreter that runs Setup'
-    & $python -c 'import win32api, win32con, win32event, win32file, win32job, win32pipe, win32security, win32timezone' *> $null
-    if ($LASTEXITCODE -ne 0) {
-        Write-Host '[INSTALL] Installing pywin32==311 into the selected Setup Python user environment'
-        & $python -m pip install --user pywin32==311
+    # Expected absence is a status, not a traceback on PowerShell 5.1's error stream.
+    $probe = @'
+import importlib.util, sys
+if importlib.util.find_spec('win32api') is None:
+    sys.exit(10 if sys.prefix == sys.base_prefix else 11)
+import win32api, win32con, win32event, win32file, win32job, win32pipe, win32security, win32timezone
+'@
+    & $python -c $probe
+    $probeExit = $LASTEXITCODE
+    if ($probeExit -in @(10, 11)) {
+        Write-Host "[INSTALL] Installing pywin32==311 for $python"
+        $pipArgs = @('-m', 'pip', 'install', 'pywin32==311')
+        if ($probeExit -eq 10) { $pipArgs += '--user' }
+        & $python @pipArgs
         if ($LASTEXITCODE -ne 0) { throw "pip install pywin32==311 exited with code $LASTEXITCODE." }
-        & $python -c 'import win32api, win32con, win32event, win32file, win32job, win32pipe, win32security, win32timezone'
-        if ($LASTEXITCODE -ne 0) { throw 'pywin32 installed, but one or more Setup and Engine modules could not be imported.' }
+        & $python -c $probe
+        $probeExit = $LASTEXITCODE
     }
+    if ($probeExit -ne 0) { throw "pywin32 verification failed in $python (exit $probeExit). Repair this Python installation and retry." }
     $packageInfo = & $python -m pip show pywin32
     if ($LASTEXITCODE -ne 0) { throw 'Could not verify the installed pywin32 version and location.' }
     $pywin32Version = ($packageInfo | Select-String '^Version:').ToString().Substring(8).Trim()

@@ -183,11 +183,8 @@ def fresh_transcription_resources(config=None):
         return transcription_resources(config)
     section = current.get("transcription")
     section = section if isinstance(section, dict) else {}
-    missing = {name: default for name, default in TRANSCRIPTION_DEFAULTS.items() if name not in section}
-    if missing:
-        # Reuse the existing locked, atomic write path used for every other Settings update.
-        save_transcription_resources(missing)
-        current = load_config()
+    if any(name not in section for name in TRANSCRIPTION_DEFAULTS):
+        return _persist_resources({})
     return transcription_resources(current)
 
 
@@ -201,6 +198,11 @@ def save_transcription_resources(updates):
         if not _valid_transcription_value(name, value):
             raise AppError("TRANSCRIPTION_CONFIGURATION_INVALID",
                            "The transcription resource value must be a whole number between 1 and 32.")
+    return _persist_resources(updates)
+
+
+def _persist_resources(updates):
+    # Initialization supplies no explicit overrides. Recheck under the write lock.
     target = config_path()
     with migration_lock(runtime_paths()):
         config = load_config(target)

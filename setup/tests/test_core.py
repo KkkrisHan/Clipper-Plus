@@ -231,6 +231,7 @@ class ApplicationTests(unittest.TestCase):
                 "markdown": original, "original_transcript": "**0:01** · Original caption.\n",
             }):
                 with self.subTest(legacy="markdown" in metadata):
+                    app.cache_store.clear_history(delete_cache=True)
                     payload = {"url": url, "metadata": {"title": "Edited title", **metadata},
                                "original_markdown_has_subtitles": "markdown" in metadata,
                                "original_subtitles": [{"text": "Original caption.", "start": 1.5, "end": 2.7}]}
@@ -257,6 +258,7 @@ class ApplicationTests(unittest.TestCase):
             app = Application(configuration(root), cache_store=CompletedMarkdownStore(Path(root) / "completed_markdown.json"))
             for flag in ({}, {"original_markdown_has_subtitles": False}, {"original_markdown_has_subtitles": True}):
                 with self.subTest(flag=flag):
+                    app.cache_store.clear_history(delete_cache=True)
                     url = "https://example.com/v"
                     page = (f'---\nsource: "{url}"\ndescription: |-\n  ## Transcript\n  Description only.\n---\n'
                             "# Video title\n\nPage description without transcript.")

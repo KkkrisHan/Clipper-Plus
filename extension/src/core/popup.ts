@@ -1,20 +1,20 @@
-import dayjs from 'dayjs';
-import { Template, Property, PromptVariable } from '../types/types';
-import { incrementStat, addHistoryEntry, getClipHistory } from '../utils/storage-utils';
+import { claimQuickClip, matchesQuickClip } from '../utils/quick-clip';
+import { copyToClipboard } from '../utils/clipboard-utils';
+import { Template, Property } from '../types/types';
+import { incrementStat } from '../utils/storage-utils';
 import { generateFrontmatter, saveToObsidian } from '../utils/obsidian-note-creator';
 import { extractPageContent, initializePageContent, type ContentResponse } from '../utils/content-extractor';
 import { compileTemplate } from '../utils/template-compiler';
 import { initializeIcons } from '../icons/icons';
 import { findMatchingTemplate, initializeTriggers } from '../utils/triggers';
 import { getLocalStorage, setLocalStorage, loadSettings, generalSettings, Settings } from '../utils/storage-utils';
-import { escapeHtml, unescapeValue } from '../utils/string-utils';
-import { loadTemplates, createDefaultTemplate } from '../managers/template-manager';
+import { unescapeValue } from '../utils/string-utils';
+import { loadTemplates } from '../managers/template-manager';
 import browser from '../utils/browser-polyfill';
 import { addBrowserClassToHtml, detectBrowser } from '../utils/browser-detection';
 import { initializeInterpreter, handleInterpreterUI, collectPromptVariables } from '../utils/interpreter';
 import { adjustNoteNameHeight } from '../utils/ui-utils';
 import { createPopupProperty, setupPropertiesToggle } from '../utils/popup-properties';
-import { debugLog, isDebugMode } from '../utils/debug';
 import { showVariables, initializeVariablesPanel, updateVariablesPanel } from '../managers/inspect-variables';
 import { isBlankPage, isValidUrl, isRestrictedUrl } from '../utils/active-tab-manager';
 import { memoizeWithExpiration } from '../utils/memoize';
@@ -23,7 +23,7 @@ import { sanitizeFileName } from '../utils/string-utils';
 import { saveFile } from '../utils/file-utils';
 import { translatePage, getMessage, setupLanguageAndDirection } from '../utils/i18n';
 import { formatPropertyValue } from '../utils/shared';
-import { initializeVideoPopupIfNeeded, isVideoTaskFailed, markOriginalPopupReady, readLatestVideoResult, recordOriginalTemplateMarkdown } from '../videomind/popup';
+import { videoExportState, initializeVideoPopupIfNeeded, isVideoTaskFailed, markOriginalPopupReady, readLatestVideoResult, recordOriginalTemplateMarkdown } from '../videomind/popup';
 import { serializeVideoNote } from '../videomind/obsidian';
 
 interface ReaderModeResponse {
@@ -52,14 +52,6 @@ const memoizedCompileTemplate = memoizeWithExpiration(
 		keyFn: (tabId: number, template: string, variables: { [key: string]: string }, currentUrl: string) =>
 			`${tabId}-${template}-${currentUrl}`
 	}
-);
-
-// Memoize generateFrontmatter with a longer expiration
-const memoizedGenerateFrontmatter = memoizeWithExpiration(
-	async (properties: Property[]) => {
-		return generateFrontmatter(properties);
-	},
-	{ expirationMs: 5000 }
 );
 
 function getPropertiesFromDOM(): Property[] {
@@ -103,7 +95,7 @@ async function getCurrentTabInfo(): Promise<{ url: string; title?: string }> {
 			title: extractedData?.title || document.title 
 		};
 	} catch (error) {
-		console.warn('Failed to get current tab info for stats:', error);
+		console.warn('Failed to get current tab info for stats');
 		return { url: '' };
 	}
 }
@@ -167,10 +159,7 @@ async function initializeExtension(tabId: number) {
 			setPopupDimensions();
 		}, 0);
 
-		debugLog('Settings', 'General settings:', loadedSettings);
-
 		templates = await loadTemplates();
-		debugLog('Templates', 'Loaded templates:', templates);
 
 		if (templates.length === 0) {
 			console.error('No templates loaded');
@@ -181,13 +170,11 @@ async function initializeExtension(tabId: number) {
 		initializeTriggers(templates);
 
 		currentTemplate = templates[0];
-		debugLog('Templates', 'Current template set to:', currentTemplate);
 
 		lastSelectedVault = await getLocalStorage('lastSelectedVault');
 		if (!lastSelectedVault && loadedSettings.vaults.length > 0) {
 			lastSelectedVault = loadedSettings.vaults[0];
 		}
-		debugLog('Vaults', 'Last selected vault:', lastSelectedVault);
 
 		const tab = await getTabInfo(tabId);
 		if (!tab.url || isBlankPage(tab.url)) {
@@ -210,7 +197,7 @@ async function initializeExtension(tabId: number) {
 
 		return true;
 	} catch (error) {
-		console.error('Error initializing extension:', error);
+		console.error('Error initializing extension');
 		showError('failedToInitialize');
 		return false;
 	}
@@ -233,16 +220,8 @@ function setupStorageListeners() {
 }
 
 function setupMessageListeners() {
-	browser.runtime.onMessage.addListener((request: any, sender: browser.Runtime.MessageSender, sendResponse: (response?: any) => void) => {
-		if (request.action === "triggerQuickClip") {
-			handleClipObsidian().then(() => {
-				sendResponse({success: true});
-			}).catch((error) => {
-				console.error('Error in handleClipObsidian:', error);
-				sendResponse({success: false, error: error.message});
-			});
-			return true;
-		} else if (request.action === "tabUrlChanged") {
+	browser.runtime.onMessage.addListener((request: any) => {
+		if (request.action === "tabUrlChanged") {
 			if (request.tabId === currentTabId) {
 				if (currentTabId !== undefined) {
 					refreshFields(currentTabId);
@@ -250,7 +229,7 @@ function setupMessageListeners() {
 			}
 		} else if (request.action === "activeTabChanged") {
 			// Only handle active tab changes if we're in side panel mode, not iframe mode
-			if (!isIframe) {
+			if (isSidePanel && !isIframe) {
 				currentTabId = request.tabId;
 				if (request.isRestrictedUrl) {
 					showError('pageCannotBeClipped');
@@ -264,15 +243,14 @@ function setupMessageListeners() {
 					showError('onlyHttpSupported');
 				}
 			}
-		} else if (request.action === "updatePopupHighlighterUI") {
-			// This message is now handled by checkHighlighterModeState
-		} else if (request.action === "highlighterModeChanged") {
-			// This message is now handled by checkHighlighterModeState
 		}
+		return undefined;
 	});
 }
 
-document.addEventListener('DOMContentLoaded', async function() {
+document.addEventListener('DOMContentLoaded', initializePopup);
+
+export async function initializePopup() {
 	if (isIframe) {
 		document.documentElement.classList.add('is-embedded');
 	}
@@ -282,13 +260,29 @@ document.addEventListener('DOMContentLoaded', async function() {
 	try {
 		loadedSettings = await loadSettings();
 		// Get the active tab via background script to handle Firefox compatibility
-		const response = await browser.runtime.sendMessage({ action: "getActiveTab" }) as { tabId?: number; error?: string };
+		const [active] = await browser.tabs.query({ active: true, currentWindow: true });
+		const response = active?.id ? { tabId: active.id } :
+			await browser.runtime.sendMessage({ action: "getActiveTab" }) as { tabId?: number; error?: string };
 		if (!response || response.error || !response.tabId) {
 			showError(getMessage('pleaseReload'));
 			return;
 		}
 		
 		currentTabId = response.tabId;
+		if ((!isSidePanel || isIframe) && chrome.storage?.session) {
+			const tabId = currentTabId;
+			const receive = async () => {
+				const target = await claimQuickClip(tabId, isIframe);
+				if (target) {
+					shortcut = target;
+					void runShortcut();
+				}
+			};
+			chrome.storage.session.onChanged.addListener(changes => {
+				if (changes['quick-clip:' + tabId]?.newValue) void receive();
+			});
+			await receive();
+		}
 		const tab = await getTabInfo(currentTabId);
 		const currentBrowser = await detectBrowser();
 		const isMobile = currentBrowser === 'mobile-safari';
@@ -303,16 +297,16 @@ document.addEventListener('DOMContentLoaded', async function() {
 					window.close();
 					return;
 				} else if (response && response.error) {
-					console.error('Error toggling iframe:', response.error);
+					console.error('Error toggling iframe');
 					// If there's an error, we'll fall through and open the normal popup.
 				}
 			} catch (error) {
-				console.error('Error toggling iframe:', error);
+				console.error('Error toggling iframe');
 				// If there's an error, we'll fall through and open the normal popup.
 			}
 		}
 
-		if (isValidUrl(tab.url) && !isBlankPage(tab.url) && openBehavior === 'reader' && !isIframe && !isSidePanel) {
+		if (!shortcut && isValidUrl(tab.url) && !isBlankPage(tab.url) && openBehavior === 'reader' && !isIframe && !isSidePanel) {
 			try {
 				const response = await browser.runtime.sendMessage({
 					action: "toggleReaderMode",
@@ -323,7 +317,7 @@ document.addEventListener('DOMContentLoaded', async function() {
 					return;
 				}
 			} catch (error) {
-				console.error('Error toggling reader mode:', error);
+				console.error('Error toggling reader mode');
 				// If there's an error, we'll fall through and open the normal popup.
 			}
 		}
@@ -342,7 +336,7 @@ document.addEventListener('DOMContentLoaded', async function() {
 					await browser.runtime.sendMessage({ action: "openOptionsPage" });
 					setTimeout(() => window.close(), 50);
 				} catch (error) {
-					console.error('Error opening options page:', error);
+					console.error('Error opening options page');
 				}
 			});
 			initializeIcons(settingsButton);
@@ -362,7 +356,7 @@ document.addEventListener('DOMContentLoaded', async function() {
 				videoDisplayed = true;
 				revealClipper();
 			}, refreshPopup).catch(error => {
-				console.error('Error resolving video popup state:', error);
+				console.error('Error resolving video popup state');
 			})
 			: Promise.resolve();
 
@@ -403,21 +397,24 @@ document.addEventListener('DOMContentLoaded', async function() {
 					});
 				}
 
-			const extracted = await refreshFields(currentTabId, {}, () => isVideoTaskFailed()
-				? memoizedExtractPageContent(tab.id, false) : getFirstExtraction());
+				const extracted = await refreshFields(currentTabId, {}, () => isVideoTaskFailed()
+					? memoizedExtractPageContent(tab.id, false) : getFirstExtraction());
 				if (extracted) console.info('[Clipper Plus] video_init_timing', {
 					stage: 'T4_markdown_first_render', at_ms: Math.round(performance.timeOrigin + performance.now())
 				});
 				markOriginalPopupReady(extracted);
 				if (extracted || videoDisplayed) revealClipper();
-				void videoInitialization.then(() => {
-					if (!extracted) return;
-					const clipButton = document.getElementById('clip-btn') as HTMLButtonElement | null;
-					if (clipButton) clipButton.disabled = document.getElementById('action-buttons')?.classList.contains('transcribing') || false;
-				});
+				await videoInitialization;
+				initializedEditor = true;
+				const clipButton = document.getElementById('clip-btn') as HTMLButtonElement;
+				if (!document.getElementById('videomind-controls') || document.getElementById('videomind-controls')?.hidden) {
+					clipButton.disabled = !extracted;
+				}
+				document.addEventListener('video-editor-state', () => { void runShortcut(); });
+				void runShortcut();
 			} catch (error) {
 				markOriginalPopupReady(false);
-				console.error('Error initializing popup:', error);
+				console.error('Error initializing popup');
 				if (!videoDisplayed) showError(getMessage('pleaseReload'));
 			}
 		} else {
@@ -426,10 +423,10 @@ document.addEventListener('DOMContentLoaded', async function() {
 		}
 	} catch (error) {
 		markOriginalPopupReady(false);
-		console.error('Error getting active tab:', error);
+		console.error('Error getting active tab');
 		showError(getMessage('pleaseReload'));
 	}
-});
+}
 
 function setupEventListeners(tabId: number) {
 	const templateDropdown = document.getElementById('template-select') as HTMLSelectElement;
@@ -461,7 +458,7 @@ function setupEventListeners(tabId: number) {
 					await browser.runtime.sendMessage({ action: "getActiveTabAndToggleIframe" });
 					setTimeout(() => window.close(), 50);
 				} catch (error) {
-					console.error('Error toggling emedded iframe:', error);
+					console.error('Error toggling emedded iframe');
 				}
 			});
 		}
@@ -470,7 +467,6 @@ function setupEventListeners(tabId: number) {
 	const moreDropdown = document.getElementById('more-dropdown');
 	const copyContentButton = document.getElementById('copy-content');
 	const saveDownloadsButton = document.getElementById('save-downloads');
-	const shareContentButton = document.getElementById('share-content');
 
 	if (moreButton && moreDropdown) {
 		moreButton.addEventListener('click', (e) => {
@@ -486,17 +482,18 @@ function setupEventListeners(tabId: number) {
 	}
 
 	if (copyContentButton) {
-		copyContentButton.addEventListener('click', copyContent);
+		copyContentButton.addEventListener('click', () => void performAction('copyToClipboard'));
 	}
 
 	if (saveDownloadsButton) {
-		saveDownloadsButton.addEventListener('click', handleSaveToDownloads);
+		saveDownloadsButton.addEventListener('click', () => void performAction('saveFile'));
 	}
 
 	const shareButtons = document.querySelectorAll('.share-content');
 	if (shareButtons) {
 		shareButtons.forEach(button => {
 			button.addEventListener('click', () => {
+				if (!actionReady()) return;
 				void currentNote().then(({ title, markdown }) => {
 					// Call share directly from the click handler
 					let fileName = sanitizeFileName(title || 'untitled');
@@ -529,12 +526,12 @@ function setupEventListeners(tabId: number) {
 									}
 								})
 								.catch((error) => {
-									console.error('Error sharing:', error);
+									console.error('Error sharing');
 								});
 						}
 					}
 				}).catch(error => {
-					console.error('Could not load note to share:', error);
+					console.error('Could not load note to share');
 					showError('failedToSaveFile');
 				});
 			});
@@ -633,14 +630,14 @@ function clearError(): void {
 	}
 }
 
-function logError(message: string, error?: any): void {
-	console.error(message, error);
-	showError(message);
-}
-
 async function waitForInterpreter(interpretBtn: HTMLButtonElement): Promise<void> {
 	return new Promise((resolve, reject) => {
+		const started = performance.now();
 		const checkProcessing = () => {
+			if (performance.now() - started > 120000) {
+				reject(new Error(getMessage('failedToProcessInterpreter')));
+				return;
+			}
 			if (!interpretBtn.classList.contains('processing')) {
 				if (interpretBtn.classList.contains('done')) {
 					resolve();
@@ -657,7 +654,20 @@ async function waitForInterpreter(interpretBtn: HTMLButtonElement): Promise<void
 	});
 }
 
-async function refreshFields(tabId: number, { checkTemplateTriggers = true, rebuildSkeleton = true }: { checkTemplateTriggers?: boolean; rebuildSkeleton?: boolean } = {}, initialExtraction?: () => Promise<ContentResponse | null>): Promise<boolean> {
+let refreshing = 0;
+let fieldsReady = false;
+async function refreshFields(...args: Parameters<typeof renderFields>): Promise<boolean> {
+	refreshing++;
+	try {
+		fieldsReady = await renderFields(...args);
+		return fieldsReady;
+	} finally {
+		refreshing--;
+		void runShortcut();
+	}
+}
+
+async function renderFields(tabId: number, { checkTemplateTriggers = true, rebuildSkeleton = true }: { checkTemplateTriggers?: boolean; rebuildSkeleton?: boolean } = {}, initialExtraction?: () => Promise<ContentResponse | null>): Promise<boolean> {
 	if (templates.length === 0) {
 		console.warn('No templates available');
 		showError('noTemplates');
@@ -680,7 +690,7 @@ async function refreshFields(tabId: number, { checkTemplateTriggers = true, rebu
 		}
 
 		// Start content extraction (don't await yet)
-	const extractionPromise = initialExtraction ? initialExtraction() : memoizedExtractPageContent(tabId, !isVideoTaskFailed());
+		const extractionPromise = initialExtraction ? initialExtraction() : memoizedExtractPageContent(tabId, !isVideoTaskFailed());
 
 		// Match URL/regex triggers immediately (schema triggers will await extraction)
 		if (checkTemplateTriggers) {
@@ -691,7 +701,6 @@ async function refreshFields(tabId: number, { checkTemplateTriggers = true, rebu
 
 			const matchedTemplate = await findMatchingTemplate(tab.url, getSchemaOrgData);
 			if (matchedTemplate) {
-				console.log('Matched template:', matchedTemplate);
 				currentTemplate = matchedTemplate;
 				updateTemplateDropdown();
 			}
@@ -726,7 +735,7 @@ async function refreshFields(tabId: number, { checkTemplateTriggers = true, rebu
 			);
 			if (initializedContent) {
 				currentVariables = initializedContent.currentVariables;
-				console.log('Updated currentVariables:', currentVariables);
+
 				await fillTemplateFieldValues(
 					tabId,
 					currentTemplate,
@@ -743,9 +752,8 @@ async function refreshFields(tabId: number, { checkTemplateTriggers = true, rebu
 		}
 		return true;
 	} catch (error) {
-		console.error('Error refreshing fields:', error);
-		const errorMessage = error instanceof Error ? error.message : 'An unknown error occurred';
-		showError(errorMessage);
+		console.error('Error refreshing fields');
+		showError('pleaseReload');
 		return false;
 	}
 }
@@ -919,7 +927,7 @@ async function fillTemplateFieldValues(currentTabId: number, template: Template 
 					interpretBtn.disabled = true;
 				}
 			} catch (error) {
-				console.error('Error auto-processing with interpreter:', error);
+				console.error('Error auto-processing with interpreter');
 				const interpretBtn = document.getElementById('interpret-btn') as HTMLButtonElement;
 				if (interpretBtn) {
 					interpretBtn.classList.add('error');
@@ -928,38 +936,6 @@ async function fillTemplateFieldValues(currentTabId: number, template: Template 
 		}
 	}
 
-	if (isDebugMode()) {
-		const replacedTemplate = await getReplacedTemplate(template, variables, currentTabId!, currentUrl);
-		debugLog('Variables', 'Current template with replaced variables:', JSON.stringify(replacedTemplate, null, 2));
-	}
-}
-
-async function getReplacedTemplate(template: Template, variables: { [key: string]: string }, tabId: number, currentUrl: string): Promise<any> {
-	const replacedTemplate: any = {
-		schemaVersion: "0.1.0",
-		name: template.name,
-		behavior: template.behavior,
-		noteNameFormat: await compileTemplate(tabId, template.noteNameFormat, variables, currentUrl),
-		path: template.path,
-		noteContentFormat: await compileTemplate(tabId, template.noteContentFormat, variables, currentUrl),
-		properties: [],
-		triggers: template.triggers
-	};
-
-	if (template.context) {
-		replacedTemplate.context = await compileTemplate(tabId, template.context, variables, currentUrl);
-	}
-
-	for (const prop of template.properties) {
-		const replacedProp: Property = {
-			id: prop.id,
-			name: prop.name,
-			value: await compileTemplate(tabId, prop.value, variables, currentUrl)
-		};
-		replacedTemplate.properties.push(replacedProp);
-	}
-
-	return replacedTemplate;
 }
 
 function updateVaultDropdown(vaults: string[]) {
@@ -1032,7 +1008,7 @@ async function checkReaderModeState(tabId: number) {
 		setReaderButtonState(response?.isActive ?? false);
 	} catch (error) {
 		// Tab may not have content script loaded yet
-		console.error('Error checking reader mode state:', error);
+		console.error('Error checking reader mode state');
 	}
 }
 
@@ -1049,7 +1025,7 @@ async function checkHighlighterModeState(tabId: number) {
 		
 		updateHighlighterModeUI(isHighlighterMode);
 	} catch (error) {
-		console.error('Error checking highlighter mode state:', error);
+		console.error('Error checking highlighter mode state');
 		updateHighlighterModeUI(false);
 	}
 }
@@ -1073,7 +1049,7 @@ async function toggleHighlighterMode(tabId: number) {
 			throw new Error(response.error || "Failed to toggle highlighter mode.");
 		}
 	} catch (error) {
-		console.error('Error toggling highlighter mode:', error);
+		console.error('Error toggling highlighter mode');
 		showError('failedToToggleHighlighter');
 	}
 }
@@ -1111,149 +1087,122 @@ async function toggleReaderMode(tabId: number) {
 			window.close();
 		}
 	} catch (error) {
-		console.error('Error toggling reader mode:', error);
+		console.error('Error toggling reader mode');
 		showError('failedToToggleReaderMode');
 	}
 }
 
-export async function copyToClipboard(content: string) {
-	try {
-		try {
-			await navigator.clipboard.writeText(content);
-		} catch {
-			await browser.runtime.sendMessage({
-				action: 'copy-to-clipboard',
-				text: content
-			});
-		}
+type Action = Settings['saveBehavior'];
+let initializedEditor = false;
+let exporting = false;
+let shortcut: Awaited<ReturnType<typeof claimQuickClip>>;
 
-		const pathField = document.getElementById('path-name-field') as HTMLInputElement;
-		const vaultDropdown = document.getElementById('vault-select') as HTMLSelectElement;
-		const path = pathField?.value || '';
-		const vault = vaultDropdown?.value || '';
-		
-		const tabInfo = await getCurrentTabInfo();
-		await incrementStat('copyToClipboard', vault, path, tabInfo.url, tabInfo.title);
-
-		const clipButton = document.getElementById('clip-btn');
-		if (clipButton) {
-			const originalText = clipButton.textContent || getMessage('addToObsidian');
-			clipButton.textContent = getMessage('copied');
-			
-			setTimeout(() => {
-				clipButton.textContent = originalText;
-			}, 1500);
-		}
-	} catch (error) {
-		console.error('Failed to copy to clipboard:', error);
-		showError('failedToCopyText');
+function actionStatus(message: string) {
+	let status = document.getElementById('clip-status');
+	if (!status) {
+		status = document.createElement('div');
+		status.id = 'clip-status';
+		status.setAttribute('role', 'status');
+		document.getElementById('clip-btn')?.closest('.clipper-footer')?.append(status);
 	}
+	status.textContent = message;
+	status.hidden = !message;
 }
 
-async function handleSaveToDownloads() {
+function actionReady(): boolean {
+	const button = document.getElementById('clip-btn') as HTMLButtonElement | null;
+	const body = document.getElementById('note-content-field') as HTMLTextAreaElement | null;
+	return initializedEditor && !refreshing && !exporting && !!button && !button.disabled &&
+		!!body && (fieldsReady || body.dataset.clipperPlusMarkdown === 'true') &&
+		!document.querySelector('.clipper[inert]') && !document.body.classList.contains('has-error') &&
+		!document.getElementById('note-content-container')?.classList.contains('subtitle-decision');
+}
+
+async function runShortcut(): Promise<void> {
+	if (!shortcut || !initializedEditor || refreshing) return;
+	const state = videoExportState();
+	if (state === 'waiting') {
+		actionStatus(getMessage('quickClipWaiting'));
+		return;
+	}
+	const target = shortcut;
+	shortcut = undefined;
+	if (state === 'blocked' || !actionReady() || target.id !== currentTabId) {
+		actionStatus(getMessage('quickClipStopped'));
+		return;
+	}
+	await performAction(loadedSettings.saveBehavior, target);
+}
+
+async function performAction(action: Action, target?: NonNullable<typeof shortcut>): Promise<void> {
+	if (!actionReady() || !currentTemplate || !currentTabId) return;
+	const tabId = currentTabId;
+	const template = currentTemplate;
+	const body = document.getElementById('note-content-field') as HTMLTextAreaElement;
+	const interpret = document.getElementById('interpret-btn') as HTMLButtonElement;
+	const button = document.getElementById('clip-btn') as HTMLButtonElement;
+	shortcut = undefined;
+	exporting = true;
+	button.disabled = true;
+	actionStatus('');
+	let handedOff = false;
 	try {
-		const pathField = document.getElementById('path-name-field') as HTMLInputElement;
-		const vaultDropdown = document.getElementById('vault-select') as HTMLSelectElement;
-		
-		const path = pathField?.value || '';
-		const vault = vaultDropdown?.value || '';
-		
-		const { title, markdown } = await currentNote();
-
-		await saveFile({
-			content: markdown,
-			fileName: title || 'untitled',
-			mimeType: 'text/markdown',
-			tabId: currentTabId,
-			onError: (error) => showError('failedToSaveFile')
-		});
-
-		const tabInfo = await getCurrentTabInfo();
-		await incrementStat('saveFile', vault, path, tabInfo.url, tabInfo.title);
-
-		const moreDropdown = document.getElementById('more-dropdown');
-		if (moreDropdown) {
-			moreDropdown.classList.remove('show');
+		if (body.dataset.clipperPlusMarkdown !== 'true' && generalSettings.interpreterEnabled && interpret &&
+			collectPromptVariables(template).length && (action === 'addToObsidian' || target || interpret.classList.contains('processing'))) {
+			if (!interpret.classList.contains('processing') && !interpret.classList.contains('done')) interpret.click();
+			await waitForInterpreter(interpret);
 		}
-	} catch (error) {
-		console.error('Failed to save file:', error);
-		showError('failedToSaveFile');
+		const { title, markdown } = await currentNote();
+		if (!markdown.trim() || (target && (!body.value.trim() || !await matchesQuickClip(target))) ||
+			currentTabId !== tabId || template !== currentTemplate || refreshing ||
+			document.getElementById('action-buttons')?.classList.contains('transcribing')) {
+			actionStatus(getMessage('quickClipStopped'));
+			return;
+		}
+		const vault = (document.getElementById('vault-select') as HTMLSelectElement)?.value || template.vault || '';
+		const daily = template.behavior.endsWith('-daily');
+		const path = daily ? '' : (document.getElementById('path-name-field') as HTMLInputElement)?.value || '';
+		if (action === 'copyToClipboard') {
+			if (!await copyToClipboard(markdown, tabId)) throw new Error('Copy failed.');
+			actionStatus(getMessage('copied'));
+		} else if (action === 'saveFile') {
+			await saveFile({ content: markdown, fileName: sanitizeFileName(title) || 'untitled', tabId });
+		} else {
+			await saveToObsidian(markdown, daily ? '' : title, path, vault, template.behavior, tabId);
+			handedOff = true;
+			actionStatus(getMessage('obsidianHandoff'));
+		}
+		document.getElementById('more-dropdown')?.classList.remove('show');
+		// A bookkeeping failure must never trigger another external handoff.
+		try {
+			const info = await getCurrentTabInfo();
+			await incrementStat(action, vault, path, info.url, info.title);
+			if (handedOff) {
+				lastSelectedVault = vault;
+				await setLocalStorage('lastSelectedVault', vault);
+			}
+		} catch { console.warn('Clip accepted. Could not update local history.'); }
+		if (handedOff && !isSidePanel) window.close();
+	} catch {
+		actionStatus(getMessage(action === 'copyToClipboard' ? 'failedToCopyText' :
+			action === 'saveFile' ? 'failedToSaveFile' : 'obsidianUnconfirmed'));
+	} finally {
+		exporting = false;
+		button.disabled = document.getElementById('action-buttons')?.classList.contains('transcribing') || false;
 	}
 }
 
 function determineMainAction() {
-	const mainButton = document.getElementById('clip-btn');
-	const moreDropdown = document.getElementById('more-dropdown');
-	const secondaryActions = moreDropdown?.querySelector('.secondary-actions');
+	const mainButton = document.getElementById('clip-btn') as HTMLButtonElement;
+	const secondaryActions = document.querySelector('#more-dropdown .secondary-actions');
 	if (!mainButton || !secondaryActions) return;
-
-	secondaryActions.textContent = '';
-
-	switch (loadedSettings.saveBehavior) {
-		case 'copyToClipboard':
-			mainButton.textContent = getMessage('copyToClipboard');
-			mainButton.onclick = () => copyContent();
-			addSecondaryAction(secondaryActions, 'addToObsidian', () => handleClipObsidian());
-			addSecondaryAction(secondaryActions, 'saveFile', handleSaveToDownloads);
-			break;
-		case 'saveFile':
-			mainButton.textContent = getMessage('saveFile');
-			mainButton.onclick = () => handleSaveToDownloads();
-			addSecondaryAction(secondaryActions, 'addToObsidian', () => handleClipObsidian());
-			addSecondaryAction(secondaryActions, 'copyToClipboard', copyContent);
-			break;
-		default: // 'addToObsidian'
-			mainButton.textContent = getMessage('addToObsidian');
-			mainButton.onclick = () => handleClipObsidian();
-			addSecondaryAction(secondaryActions, 'copyToClipboard', copyContent);
-			addSecondaryAction(secondaryActions, 'saveFile', handleSaveToDownloads);
-	}
-}
-
-async function handleClipObsidian(): Promise<void> {
-	if (!currentTemplate) return;
-
-	const vaultDropdown = document.getElementById('vault-select') as HTMLSelectElement;
-	const noteContentField = document.getElementById('note-content-field') as HTMLTextAreaElement;
-	const pathField = document.getElementById('path-name-field') as HTMLInputElement;
-	const interpretBtn = document.getElementById('interpret-btn') as HTMLButtonElement;
-
-	if (!vaultDropdown || !noteContentField) {
-		showError('Some required fields are missing. Please try reloading the extension.');
-		return;
-	}
-
-	try {
-		if (noteContentField.dataset.clipperPlusMarkdown !== 'true' && generalSettings.interpreterEnabled && interpretBtn && collectPromptVariables(currentTemplate).length > 0) {
-			if (interpretBtn.classList.contains('processing')) {
-				await waitForInterpreter(interpretBtn);
-			} else if (!interpretBtn.classList.contains('done')) {
-				interpretBtn.click();
-				await waitForInterpreter(interpretBtn);
-			}
-		}
-
-		const { title, markdown } = await currentNote();
-
-		const selectedVault = vaultDropdown.value || currentTemplate.vault || '';
-		const isDailyNote = currentTemplate.behavior === 'append-daily' || currentTemplate.behavior === 'prepend-daily';
-		const noteName = isDailyNote ? '' : title;
-		const path = isDailyNote ? '' : pathField?.value || '';
-
-		await saveToObsidian(markdown, noteName, path, selectedVault, currentTemplate.behavior);
-		const tabInfo = await getCurrentTabInfo();
-		await incrementStat('addToObsidian', selectedVault, path, tabInfo.url, tabInfo.title);
-
-		lastSelectedVault = selectedVault;
-		await setLocalStorage('lastSelectedVault', lastSelectedVault);
-
-		if (!isSidePanel) {
-			setTimeout(() => window.close(), 500);
-		}
-	} catch (error) {
-		console.error('Error in handleClipObsidian:', error);
-		showError('failedToSaveFile');
-		throw error;
+	secondaryActions.replaceChildren();
+	const actions: Action[] = ['addToObsidian', 'copyToClipboard', 'saveFile'];
+	const primary = loadedSettings.saveBehavior;
+	mainButton.textContent = getMessage(primary);
+	mainButton.onclick = () => void performAction(primary);
+	for (const action of actions) {
+		if (action !== primary) addSecondaryAction(secondaryActions, action, () => void performAction(action));
 	}
 }
 
@@ -1301,16 +1250,6 @@ async function currentNote(): Promise<{ title: string; markdown: string }> {
 	const body = noteContentField.value;
 	const frontmatter = await generateFrontmatter(getPropertiesFromDOM());
 	return { title: noteNameField?.value || '', markdown: frontmatter + body };
-}
-
-async function copyContent() {
-	try {
-		const { markdown } = await currentNote();
-		await copyToClipboard(markdown);
-	} catch (error) {
-		console.error('Could not load note to copy:', error);
-		showError('failedToCopyText');
-	}
 }
 
 window.addEventListener('resize', debouncedSetPopupDimensions);

@@ -16,6 +16,28 @@ export function base64EncodeUnicode(str: string): string {
 	return btoa(utf8Bytes);
 }
 
+export async function downloadFile(url: string, filename: string): Promise<void> {
+	const id = await chrome.downloads.download({ url, filename, conflictAction: 'uniquify' });
+	if (!Number.isInteger(id)) throw new Error('Download refused.');
+	await new Promise<void>((resolve, reject) => {
+		const finish = (success: boolean) => {
+			chrome.downloads.onChanged.removeListener(changed);
+			if (success) resolve();
+			else reject(new Error('Download interrupted.'));
+		};
+		const changed = (event: chrome.downloads.DownloadDelta) => {
+			if (event.id !== id) return;
+			if (event.state?.current === 'complete') finish(true);
+			else if (event.error || event.state?.current === 'interrupted') finish(false);
+		};
+		chrome.downloads.onChanged.addListener(changed);
+		// A small file may have completed before the listener was installed.
+		void chrome.downloads.search({ id }).then(([item]) => {
+			if (item?.state !== 'in_progress') finish(item?.state === 'complete');
+		}, () => finish(false));
+	});
+}
+
 export async function saveFile({
 	content,
 	fileName,
@@ -36,24 +58,10 @@ export async function saveFile({
 			const file = new File([blob], fileName, { type: 'application/json' });
 			const dataUri = `data:${mimeType};charset=utf-8,${encodeURIComponent(content)}`;
 
-			// Use share API if there is no tab ID, e.g. in settings pages
-			if (!tabId) {				
-				if (navigator.share) {
-					try {
-						await navigator.share({
-							files: [file],
-							text: fileName
-						});
-					} catch (error) {
-						console.error('Error sharing:', error);
-						// Fallback to opening in a new tab if sharing fails
-						window.open(dataUri);
-					}
-				} else {
-					// Fallback for older iOS versions
-					window.open(dataUri);
-				}
-				throw new Error('Tab ID is required for saving files in Safari');
+			if (!tabId) {
+				if (navigator.share) await navigator.share({ files: [file], text: fileName });
+				else if (!window.open(dataUri)) throw new Error('Could not open download.');
+				return;
 			}
 
 			await browser.scripting.executeScript({
@@ -68,6 +76,13 @@ export async function saveFile({
 				},
 				args: [fileName, dataUri]
 			});
+		} else if (typeof chrome !== 'undefined' && typeof chrome.downloads?.download === 'function') {
+			const url = URL.createObjectURL(new Blob([content], { type: mimeType + ';charset=utf-8' }));
+			try { await downloadFile(url, fileName); }
+			finally { URL.revokeObjectURL(url); }
+		} else if (browserType === 'chrome' && mimeType === 'text/markdown') {
+			const reply = await browser.runtime.sendMessage({ action: 'downloadMarkdown', content, fileName }) as { success?: boolean };
+			if (reply?.success !== true) throw new Error('Download failed.');
 		} else {
 			const blob = new Blob([content], { type: `${mimeType};charset=utf-8` });
 			const url = URL.createObjectURL(blob);
@@ -80,9 +95,10 @@ export async function saveFile({
 			URL.revokeObjectURL(url);
 		}
 	} catch (error) {
-		console.error('Failed to save file:', error);
+		console.error('Failed to save file');
 		if (onError) {
 			onError(error as Error);
 		}
+		throw error;
 	}
 } 
