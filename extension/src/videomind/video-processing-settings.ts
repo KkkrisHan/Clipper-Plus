@@ -1,5 +1,5 @@
 import { getMessage } from '../utils/i18n';
-import { NativeError, request, type Configuration, type DiarizationTask, type WhisperConfiguration } from './protocol';
+import { NativeError, request, type Configuration, type DiarizationTask, type TranscriptionResourceName, type TranscriptionResources, type WhisperConfiguration } from './protocol';
 
 const errors: Record<string, string> = {
  CANCELLED: 'whisperModelCancelled',
@@ -8,6 +8,11 @@ const errors: Record<string, string> = {
  WHISPER_CONFIGURATION_WRITE_FAILED: 'whisperModelSaveFailed',
  WHISPER_CONFIGURATION_CHANGED: 'whisperModelChanged',
  TASK_BUSY: 'whisperModelBusy',
+};
+
+const resourceErrors: Record<string, string> = {
+ TRANSCRIPTION_CONFIGURATION_INVALID: 'transcriptionResourcesInvalid',
+ TRANSCRIPTION_CONFIGURATION_WRITE_FAILED: 'transcriptionResourcesSaveFailed',
 };
 
 export function initializeWhisperModelSetting(): void {
@@ -215,4 +220,123 @@ export function initializeDiarizationSetting(): void {
  });
  window.addEventListener('focus', () => void refresh());
  void refresh();
+}
+
+export function initializeTranscriptionResourcesSetting(): void {
+ const status = document.getElementById('transcription-resources-status');
+ const fields = (['batch_size', 'cpu_threads'] as const).map(name => ({
+  name,
+  input: document.querySelector<HTMLInputElement>(`#transcription-${name.replace('_', '-')}`),
+  display: document.getElementById(`transcription-${name.replace('_', '-')}-display`),
+ })).filter(field => field.input && field.display);
+ if (!status || fields.length !== 2) return;
+
+ // auth.json stays the only persistent copy; this map mirrors the last committed read.
+ const persisted = new Map<TranscriptionResourceName, number>();
+ let busy = false;
+ let supported = false;
+ let revision = 0;
+
+ const field = (name: TranscriptionResourceName) => fields.find(item => item.name === name)!;
+
+ function show(name: TranscriptionResourceName, value: number) {
+  const target = field(name);
+  target.input!.value = String(value);
+  target.display!.textContent = String(value);
+ }
+
+ function showConfiguration(resources: TranscriptionResources) {
+  for (const { name } of fields) {
+   persisted.set(name, resources[name]);
+   show(name, resources[name]);
+  }
+ }
+
+ function showError(error: unknown) {
+  const key = error instanceof NativeError ? resourceErrors[error.code] : undefined;
+  status!.textContent = key ? getMessage(key)
+   : error instanceof NativeError ? error.message : getMessage('transcriptionResourcesUnavailable');
+ }
+
+ function setBusy(value: boolean) {
+  busy = value;
+  for (const { input } of fields) input!.disabled = value || !supported;
+ }
+
+ async function read() {
+  const configuration = await request<Configuration>('GET_CONFIGURATION');
+  if (!configuration.transcription) {
+   throw new NativeError('TRANSCRIPTION_ENGINE_OUTDATED', getMessage('transcriptionResourcesEngineOutdated'));
+  }
+  supported = true;
+  return configuration.transcription;
+ }
+
+ async function commit(name: TranscriptionResourceName, raw: string) {
+  const committed = persisted.get(name);
+  const value = Number(raw);
+  if (busy || committed === undefined) {
+   if (committed !== undefined) show(name, committed);
+   return;
+  }
+  if (!Number.isInteger(value) || value < 1 || value > 32) {
+   show(name, committed);
+   status!.textContent = getMessage('transcriptionResourcesInvalid');
+   return;
+  }
+  // An unchanged slider never causes a write.
+  if (value === committed) {
+   show(name, value);
+   return;
+  }
+  const token = ++revision;
+  setBusy(true);
+  status!.textContent = getMessage('transcriptionResourcesSaving');
+  try {
+   const { transcription } = await request<{ transcription: TranscriptionResources }>('SET_TRANSCRIPTION_RESOURCES', { [name]: value });
+   // A late reply from an older update must never replace a newer committed value.
+   if (token === revision) {
+    showConfiguration(transcription);
+    status!.textContent = getMessage('transcriptionResourcesSaved');
+   }
+  } catch (error) {
+   if (token === revision) {
+    show(name, committed);
+    showError(error);
+   }
+  } finally {
+   if (token === revision) setBusy(false);
+  }
+ }
+
+ for (const { name, input } of fields) {
+  input!.addEventListener('input', () => {
+   field(name).display!.textContent = input!.value;
+  });
+  input!.addEventListener('change', () => void commit(name, input!.value));
+ }
+
+ // A focus refresh keeps another Settings tab's committed values visible without ever writing.
+ window.addEventListener('focus', () => {
+  if (busy) return;
+  const token = ++revision;
+  void read().then(resources => {
+   if (token === revision && !busy) {
+    showConfiguration(resources);
+    status!.textContent = '';
+   }
+  }).catch(error => {
+   if (token === revision) showError(error);
+  });
+ });
+ void (async () => {
+  try {
+   showConfiguration(await read());
+   status!.textContent = '';
+  } catch (error) {
+   showError(error);
+  } finally {
+   setBusy(false);
+  }
+ })();
 }

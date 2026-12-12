@@ -1,6 +1,6 @@
 export type Language = 'en' | 'zh-CN' | 'ja';
 export const PROTOCOL_VERSION = 2;
-export const commands = ['GET_CONFIGURATION', 'SWITCH_WHISPER_MODEL', 'SET_DIARIZATION', 'START_TRANSCRIPTION', 'START_SUBTITLE_PROCESSING',
+export const commands = ['GET_CONFIGURATION', 'SWITCH_WHISPER_MODEL', 'SET_DIARIZATION', 'SET_TRANSCRIPTION_RESOURCES', 'START_TRANSCRIPTION', 'START_SUBTITLE_PROCESSING',
  'GET_TASK_STATUS', 'CANCEL_TASK', 'RESOLVE_VIDEO_SOURCE', 'RESOLVE_SUBTITLE_CHOICE', 'RESOLVE_SUBTITLE_ALIGNMENT', 'SAVE_ORIGINAL', 'GET_CACHED_MARKDOWN',
  'GET_HISTORY_MARKDOWN', 'UPDATE_CACHED_MARKDOWN', 'UPDATE_CACHED_RESULT', 'DELETE_CACHED_MARKDOWN', 'REMOVE_CACHED_SPEAKERS',
  'GET_HISTORY', 'DELETE_HISTORY', 'CLEAR_HISTORY', 'GET_PENDING_SETTINGS_MIGRATION',
@@ -20,9 +20,12 @@ export interface DiarizationTask {
  error: SafeError | null;
  result: { needs_install: true } | null;
 }
+export type TranscriptionResourceName = 'batch_size' | 'cpu_threads';
+export type TranscriptionResources = Record<TranscriptionResourceName, number>;
 export interface Configuration {
  language: Language; protocol_version: number; whisper?: WhisperConfiguration; IsDiarization?: boolean;
  diarization_task?: DiarizationTask | null;
+ transcription?: TranscriptionResources;
 }
 export interface Result { markdown: string; title: string; IsDiarization?: boolean }
 export interface OriginalSubtitle { text: string; start?: number; end?: number }

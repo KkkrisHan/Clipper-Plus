@@ -8,7 +8,8 @@ from threading import Lock
 from types import GeneratorType
 
 from .clip_text import _digest
-from .config import load_config, save_whisper_model, save_diarization
+from .config import (TRANSCRIPTION_LIMITS, fresh_transcription_resources, load_config, save_diarization,
+                     save_transcription_resources, save_whisper_model)
 from .contracts import PROTOCOL_VERSION, COMMANDS, encode_message, required_text, validate_request
 from .diarization_setup import run_diarization_setup
 from .errors import AppError
@@ -120,12 +121,18 @@ class Application:
                 data = {"language": "en", "protocol_version": PROTOCOL_VERSION,
                         "whisper": {"model": model, "options": model_options(model), "switch": model_switch}}
                 data["IsDiarization"] = config.get("IsDiarization", False)
+                data["transcription"] = fresh_transcription_resources(config)
                 data["diarization_task"] = (
                     {key: diarization_task[key] for key in ("task_id", "state", "kind", "error", "result")}
                     if diarization_task is not None else None
                 )
             elif command == "SET_DIARIZATION":
                 status, data = self._set_diarization(payload)
+            elif command == "SET_TRANSCRIPTION_RESOURCES":
+                if set(payload) - set(TRANSCRIPTION_LIMITS) or not payload:
+                    raise AppError("INVALID_REQUEST", "Invalid transcription resource update.")
+                updates = {name: payload[name] for name in TRANSCRIPTION_LIMITS if name in payload}
+                data = {"transcription": save_transcription_resources(updates)}
             elif command == "SWITCH_WHISPER_MODEL":
                 model = required_text(payload, "model", 32)
                 if model not in MODELS:

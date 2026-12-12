@@ -7,6 +7,16 @@ from pathlib import Path
 from .errors import AppError
 from .runtime import atomic_json, migration_lock, runtime_paths
 
+# Whisper inference resources live in auth.json; these are the initial values only.
+TRANSCRIPTION_DEFAULTS = {"batch_size": 8, "cpu_threads": 8}
+TRANSCRIPTION_LIMITS = {"batch_size": (1, 32), "cpu_threads": (1, 32)}
+
+
+def _valid_transcription_value(name, value):
+    low, high = TRANSCRIPTION_LIMITS[name]
+    # type() rejects booleans, which are otherwise accepted as integers.
+    return type(value) is int and low <= value <= high
+
 
 def current_sid():
     # Setup must obtain the identity before pywin32 has been installed in its venv.
@@ -91,6 +101,13 @@ def validate_config(value):
         invalid()
     if whisper.get("language", "auto") not in {"auto", "zh", "en", "ja"}:
         invalid()
+    transcription = value.get("transcription")
+    if transcription is not None:
+        if not isinstance(transcription, dict):
+            invalid()
+        for name in TRANSCRIPTION_LIMITS:
+            if name in transcription and not _valid_transcription_value(name, transcription[name]):
+                invalid()
     service = value.get("service", {})
     if not isinstance(service, dict):
         invalid()
@@ -134,6 +151,74 @@ def save_diarization(enabled):
             if error.code != "WHISPER_CONFIGURATION_WRITE_FAILED":
                 raise
             raise AppError("DIARIZATION_CONFIGURATION_WRITE_FAILED", "Could not save the speaker diarization setting.", True) from None
+
+
+def apply_transcription_defaults(config):
+    """Add only the absent resource parameters; an existing value is never reset."""
+    section = config.get("transcription")
+    if not isinstance(section, dict):
+        section = {}
+    for name, default in TRANSCRIPTION_DEFAULTS.items():
+        section.setdefault(name, default)
+    config["transcription"] = section
+    return config
+
+
+def transcription_resources(config=None):
+    """Read the canonical Whisper resource parameters from auth.json."""
+    source = load_config() if config is None else validate_config(config)
+    section = source.get("transcription")
+    if not isinstance(section, dict):
+        section = {}
+    return {name: section.get(name, default) for name, default in TRANSCRIPTION_DEFAULTS.items()}
+
+
+def fresh_transcription_resources(config=None):
+    """Read auth.json for API responses, filling only absent resource fields in place."""
+    try:
+        current = load_config()
+    except AppError as error:
+        if error.code != "SETUP_REQUIRED" or config is None:
+            raise
+        return transcription_resources(config)
+    section = current.get("transcription")
+    section = section if isinstance(section, dict) else {}
+    missing = {name: default for name, default in TRANSCRIPTION_DEFAULTS.items() if name not in section}
+    if missing:
+        # Reuse the existing locked, atomic write path used for every other Settings update.
+        save_transcription_resources(missing)
+        current = load_config()
+    return transcription_resources(current)
+
+
+def save_transcription_resources(updates):
+    """Persist validated resource parameters under the shared lock, keeping every other field."""
+    if not isinstance(updates, dict) or not updates:
+        raise AppError("INVALID_REQUEST", "Choose a transcription resource to update.")
+    if any(name not in TRANSCRIPTION_LIMITS for name in updates):
+        raise AppError("INVALID_REQUEST", "Unknown transcription resource.")
+    for name, value in updates.items():
+        if not _valid_transcription_value(name, value):
+            raise AppError("TRANSCRIPTION_CONFIGURATION_INVALID",
+                           "The transcription resource value must be a whole number between 1 and 32.")
+    target = config_path()
+    with migration_lock(runtime_paths()):
+        config = load_config(target)
+        before = config.get("transcription")
+        before = dict(before) if isinstance(before, dict) else {}
+        apply_transcription_defaults(config)
+        section = config["transcription"]
+        changed = {name: value for name, value in updates.items() if before.get(name) != value}
+        if changed or before != section:
+            section.update(changed)
+            try:
+                write_config(target, config)
+            except AppError as error:
+                if error.code != "WHISPER_CONFIGURATION_WRITE_FAILED":
+                    raise
+                raise AppError("TRANSCRIPTION_CONFIGURATION_WRITE_FAILED",
+                               "Could not save the transcription resource settings.", True) from None
+        return transcription_resources(config)
 
 
 def load_config(path=None):

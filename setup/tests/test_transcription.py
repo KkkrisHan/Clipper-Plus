@@ -422,14 +422,16 @@ class PipelineTests(unittest.TestCase):
                 pipeline.transcribe.return_value = (iter(upstream), types.SimpleNamespace(duration=4))
                 connection = Mock()
                 with patch.dict("sys.modules", {"faster_whisper": library}), \
-                        patch("videomind.whisper_models._cached_snapshot", return_value=None):
+                        patch("videomind.whisper_models._cached_snapshot", return_value=None), \
+                        patch("videomind.transcription.transcription_resources",
+                              return_value={"batch_size": 12, "cpu_threads": 6}):
                     segments = transcription._whisper_worker("audio.webm", {"model": "small", "language": configured},
                                                       connection)
                 library.WhisperModel.assert_called_once_with("small", device="cpu", compute_type="int8",
-                                                             cpu_threads=8, local_files_only=False)
+                                                             cpu_threads=6, local_files_only=False)
                 library.BatchedInferencePipeline.assert_called_once_with(library.WhisperModel.return_value)
                 pipeline.transcribe.assert_called_once_with("audio.webm", language=None, task="transcribe",
-                                                           multilingual=True, batch_size=8, beam_size=5,
+                                                           multilingual=True, batch_size=12, beam_size=5,
                                                            vad_filter=True, word_timestamps=True)
                 self.assertEqual(segments[0], {"start": .2, "end": 2, "text": "Real words", "words": [
                     {"start": .2, "end": .8, "text": " Real"}, {"start": .8, "end": 2, "text": " words"},
@@ -447,7 +449,9 @@ class PipelineTests(unittest.TestCase):
         library = Mock()
         library.BatchedInferencePipeline.return_value.transcribe.return_value = (
             fail(), types.SimpleNamespace(duration=60))
-        with patch.dict("sys.modules", {"faster_whisper": library}), self.assertRaises(AppError) as caught:
+        with patch.dict("sys.modules", {"faster_whisper": library}), \
+                patch("videomind.transcription.transcription_resources",
+                      return_value={"batch_size": 8, "cpu_threads": 8}), self.assertRaises(AppError) as caught:
             transcription._whisper_worker("audio.m4a", {}, Mock())
         self.assertEqual(caught.exception.code, "TRANSCRIPTION_FAILED")
         self.assertNotIn("private inference detail", str(caught.exception))
@@ -465,7 +469,9 @@ class PipelineTests(unittest.TestCase):
     def test_whisper_model_failure_is_safe(self):
         library = Mock()
         library.WhisperModel.side_effect = RuntimeError("secret download error")
-        with patch.dict("sys.modules", {"faster_whisper": library}):
+        with patch.dict("sys.modules", {"faster_whisper": library}), \
+                patch("videomind.transcription.transcription_resources",
+                      return_value={"batch_size": 8, "cpu_threads": 8}):
             with self.assertRaises(AppError) as caught:
                 transcription._whisper_worker("audio.mp3", {}, Mock())
         self.assertEqual(caught.exception.code, "WHISPER_MODEL_FAILED")

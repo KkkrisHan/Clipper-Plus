@@ -35,7 +35,7 @@ class PreparationTests(unittest.TestCase):
                 self.assertEqual(whisper_models._prepare("base", local_only=False), 0)
                 download.assert_called_once()
                 self.assertTrue(download.call_args.kwargs["local_files_only"])
-                load.assert_called_once_with(directory, local_files_only=False)
+                load.assert_called_once_with(directory, cpu_threads=8, local_files_only=False)
                 download.reset_mock()
                 (snapshot / "model.bin").write_bytes(b"")
 
@@ -58,7 +58,7 @@ class PreparationTests(unittest.TestCase):
                 (snapshot / name).write_bytes(b"fixture")
             with patch("huggingface_hub.snapshot_download", return_value=directory) as download, \
                     patch("faster_whisper.WhisperModel") as constructor:
-                whisper_models.load_model("base")
+                whisper_models.load_model("base", cpu_threads=8)
                 download.assert_called_once()
                 self.assertTrue(download.call_args.kwargs["local_files_only"])
                 constructor.assert_called_once_with(directory, device="cpu", compute_type="int8",
@@ -69,7 +69,7 @@ class PreparationTests(unittest.TestCase):
             load.return_value.feature_extractor.mel_filters.shape = (80,)
             load.return_value.model.n_mels = 80
             self.assertEqual(whisper_models._prepare("custom-model", local_only=False), 0)
-            load.assert_called_once_with("custom-model", local_files_only=False)
+            load.assert_called_once_with("custom-model", cpu_threads=8, local_files_only=False)
 
     def test_large_v3_requires_matching_preprocessor(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -124,7 +124,8 @@ class ConfigurationSwitchTests(unittest.TestCase):
         self.addCleanup(environment.stop)
         atomic_json(self.paths.auth, {"version": 1, "language": "en",
             "storage": {"original_dir": str(self.paths.originals)},
-            "whisper": {"model": "base", "device": "cpu", "compute_type": "int8", "language": "ja"}})
+            "whisper": {"model": "base", "device": "cpu", "compute_type": "int8", "language": "ja"},
+            "transcription": {"batch_size": 8, "cpu_threads": 8}})
 
     def call(self, app, command, **payload):
         return app.handle({"id": "model-test", "type": command, "payload": payload})

@@ -9,7 +9,7 @@ import venv
 
 from videomind.errors import AppError
 
-YTDLP_VERSION = "2026.11.23"
+YTDLP_VERSION = "2026.12.06"
 BASE_INSTALL_SPACE = 3 * 1024**3
 MODEL_SPACE = {"tiny": 80, "base": 160, "small": 512, "medium": 1600, "large-v3": 3200}
 MIB = 1024**2

@@ -19,8 +19,8 @@ import zipfile
 SETUP = Path(__file__).resolve().parent
 sys.path.insert(0, str(SETUP / "engine"))
 
-from videomind.config import (current_sid, legacy_config_path,
-                              load_config, write_config)
+from videomind.config import (TRANSCRIPTION_DEFAULTS, apply_transcription_defaults, current_sid,
+                              legacy_config_path, load_config, write_config)
 from videomind.completed_store import CompletedMarkdownStore
 from videomind.engine_lifecycle import engine_maintenance, ensure_engine_ready
 from videomind.errors import AppError
@@ -479,6 +479,7 @@ def install(extension_id_override=None):
         config = {"version": 2, "storage": {"original_dir": str(paths.originals)},
                   "IsDiarization": False,
                   "whisper": {"model": DEFAULT_MODEL, "device": "cpu", "compute_type": "int8", "language": "auto"},
+                  "transcription": dict(TRANSCRIPTION_DEFAULTS),
                   "service": {"pipe_name": f"VideoMind-{current_sid()}", "extension_id": extension_id}}
     else:
         config = deepcopy(config)
@@ -489,6 +490,8 @@ def install(extension_id_override=None):
         config.setdefault("storage", {}).pop("summary_dir", None)
         config.setdefault("service", {})
         config["service"]["extension_id"] = select_extension_id(config, extension_id_override)
+        # Migration only adds absent resource parameters; a chosen value is preserved.
+        apply_transcription_defaults(config)
     legacy_original_dir = config.get("storage", {}).get("original_dir")
 
     print(f"Project Runtime: {paths.root}")
@@ -523,7 +526,7 @@ def install(extension_id_override=None):
         versions = verify_ytdlp_install(python, deno[0])
         print(f"[OK] Dependencies: yt-dlp {versions[0]}, yt-dlp-ejs {versions[1]}, Deno {deno[1]}.")
         prepare_model(python, selected_model)
-        if _select_option("Install speaker diarization?", {"Yes": "Yes", "No": "No"}, "Yes") == "Yes":
+        if _select_option("Use speaker diarization?", {"Yes": "Yes", "No": "No"}, "Yes") == "Yes":
             run([python, SETUP / "load_diarization.py", paths.root / "diarization"])
             config["IsDiarization"] = True
         else:

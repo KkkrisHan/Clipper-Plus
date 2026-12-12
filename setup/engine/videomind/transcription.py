@@ -1,6 +1,7 @@
 """Whisper model loading and batch inference for a downloaded audio file."""
 import math
 
+from .config import transcription_resources
 from .errors import AppError, _log_exception, _safe_error
 from .whisper_models import DEFAULT_MODEL, load_model
 
@@ -9,7 +10,9 @@ def _whisper_worker(audio, config, connection):
     try:
         from av.error import FFmpegError
         from faster_whisper import BatchedInferencePipeline
-        model = load_model(config.get("model", DEFAULT_MODEL))
+        # The worker reads auth.json itself so a running task never keeps a stale submission-time value.
+        resources = transcription_resources()
+        model = load_model(config.get("model", DEFAULT_MODEL), cpu_threads=resources["cpu_threads"])
         pipeline = BatchedInferencePipeline(model)
     except Exception as exc:
         _log_exception("whisper_model_load", exc)
@@ -17,7 +20,8 @@ def _whisper_worker(audio, config, connection):
     try:
         # Word times preserve each sentence's first-word timestamp when Whisper groups multiple sentences.
         segments, info = pipeline.transcribe(audio, language=None, task="transcribe", multilingual=True,
-                                             batch_size=8, beam_size=5, vad_filter=True, word_timestamps=True)
+                                             batch_size=resources["batch_size"], beam_size=5, vad_filter=True,
+                                             word_timestamps=True)
         output = []
         duration = float(getattr(info, "duration", 0) or 0)
         last = -1

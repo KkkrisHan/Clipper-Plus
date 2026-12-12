@@ -28,14 +28,27 @@ def model_options(current):
     return options
 
 
-def load_model(model, *, local_files_only=False):
+def load_model(model, *, cpu_threads, local_files_only=False):
     from faster_whisper import WhisperModel
 
     if model in MODELS:
         cached = _cached_snapshot(model)
         if cached is not None and _complete(cached, model):
             model = str(cached)
-    return WhisperModel(model, device="cpu", compute_type="int8", cpu_threads=8, local_files_only=local_files_only)
+    # cpu_threads is a CPU execution parameter only; the device and compute type stay as configured for this runtime.
+    return WhisperModel(model, device="cpu", compute_type="int8", cpu_threads=cpu_threads,
+                        local_files_only=local_files_only)
+
+
+def _configured_cpu_threads():
+    """Setup validates the model with the same canonical configuration the runtime reads."""
+    from .config import TRANSCRIPTION_DEFAULTS, transcription_resources
+
+    try:
+        return transcription_resources()["cpu_threads"]
+    except AppError:
+        # Setup prepares the model before the first auth.json has been written.
+        return TRANSCRIPTION_DEFAULTS["cpu_threads"]
 
 
 def _snapshot(model, local_only, *, force_download=False):
@@ -90,7 +103,7 @@ def _prepare(model, local_only):
             print("Using the cached model files.", flush=True)
         model_path = str(cached)
     print(f"Validating Whisper model {model} (CPU / INT8)...", flush=True)
-    loaded = load_model(model_path, local_files_only=local_only)
+    loaded = load_model(model_path, cpu_threads=_configured_cpu_threads(), local_files_only=local_only)
     mel_inputs = loaded.feature_extractor.mel_filters.shape[0]
     if mel_inputs != getattr(loaded.model, "n_mels", mel_inputs):
         raise ValueError("The Whisper preprocessor does not match the model.")

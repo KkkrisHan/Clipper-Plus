@@ -1136,5 +1136,35 @@
 	},
 	"diarizationRetryUninstall": {
 		"message": "重試解除安裝"
+	},
+	"transcriptionBatchSize": {
+		"message": "批次大小"
+	},
+	"transcriptionBatchSizeDescription": {
+		"message": "同時轉錄的音訊片段數量。數值越大越快，但佔用更多記憶體。"
+	},
+	"transcriptionCpuThreads": {
+		"message": "CPU 執行緒數"
+	},
+	"transcriptionCpuThreadsDescription": {
+		"message": "Whisper 使用的 CPU 執行緒數。在多核心處理器上數值越大越快。"
+	},
+	"transcriptionResourcesSaving": {
+		"message": "正在儲存…"
+	},
+	"transcriptionResourcesSaved": {
+		"message": "已儲存。"
+	},
+	"transcriptionResourcesInvalid": {
+		"message": "請選擇 1 到 32 之間的整數。"
+	},
+	"transcriptionResourcesSaveFailed": {
+		"message": "無法儲存轉錄資源設定。"
+	},
+	"transcriptionResourcesUnavailable": {
+		"message": "無法讀取轉錄資源設定。請檢查本機引擎是否可用並已更新。"
+	},
+	"transcriptionResourcesEngineOutdated": {
+		"message": "目前執行的 Clipper Plus 引擎需要更新，才能變更轉錄資源。"
 	}
 }

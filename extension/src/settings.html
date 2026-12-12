@@ -112,6 +112,27 @@
 									</div>
 									<div class="setting-item mod-horizontal">
 										<div class="setting-item-info">
+											<label for="transcription-batch-size" data-i18n="transcriptionBatchSize">Batch size</label>
+											<div class="setting-item-description" data-i18n="transcriptionBatchSizeDescription">Number of audio segments transcribed together. Higher values are faster but use more memory.</div>
+										</div>
+										<div class="setting-item-control">
+											<input type="range" id="transcription-batch-size" min="1" max="32" step="1" value="8" aria-describedby="transcription-resources-status" disabled />
+											<span id="transcription-batch-size-display" class="slider-value">8</span>
+										</div>
+									</div>
+									<div class="setting-item mod-horizontal">
+										<div class="setting-item-info">
+											<label for="transcription-cpu-threads" data-i18n="transcriptionCpuThreads">CPU threads</label>
+											<div class="setting-item-description" data-i18n="transcriptionCpuThreadsDescription">CPU threads used by Whisper. Higher values are faster on multi-core processors.</div>
+											<div id="transcription-resources-status" class="setting-item-description" role="status"></div>
+										</div>
+										<div class="setting-item-control">
+											<input type="range" id="transcription-cpu-threads" min="1" max="32" step="1" value="8" aria-describedby="transcription-resources-status" disabled />
+											<span id="transcription-cpu-threads-display" class="slider-value">8</span>
+										</div>
+									</div>
+									<div class="setting-item mod-horizontal">
+										<div class="setting-item-info">
 											<label for="whisper-model-select" data-i18n="whisperModel">Whisper Model</label>
 											<div id="whisper-model-status" class="setting-item-description" role="status"></div>
 										</div>

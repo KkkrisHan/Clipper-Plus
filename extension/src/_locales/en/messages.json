@@ -1175,5 +1175,35 @@
 	},
 	"diarizationRetryUninstall": {
 		"message": "Retry uninstall"
+	},
+	"transcriptionBatchSize": {
+		"message": "Batch size"
+	},
+	"transcriptionBatchSizeDescription": {
+		"message": "Number of audio segments transcribed together. Higher values are faster but use more memory."
+	},
+	"transcriptionCpuThreads": {
+		"message": "CPU threads"
+	},
+	"transcriptionCpuThreadsDescription": {
+		"message": "CPU threads used by Whisper. Higher values are faster on multi-core processors."
+	},
+	"transcriptionResourcesSaving": {
+		"message": "Saving…"
+	},
+	"transcriptionResourcesSaved": {
+		"message": "Saved."
+	},
+	"transcriptionResourcesInvalid": {
+		"message": "Choose a whole number between 1 and 32."
+	},
+	"transcriptionResourcesSaveFailed": {
+		"message": "Could not save the transcription resource settings."
+	},
+	"transcriptionResourcesUnavailable": {
+		"message": "Could not read the transcription resource settings. Check that the local engine is available and up to date."
+	},
+	"transcriptionResourcesEngineOutdated": {
+		"message": "The running Clipper Plus engine must be updated before changing transcription resources."
 	}
 }

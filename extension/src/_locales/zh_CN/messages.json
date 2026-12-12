@@ -1175,5 +1175,35 @@
 	},
 	"diarizationRetryUninstall": {
 		"message": "重试卸载"
+	},
+	"transcriptionBatchSize": {
+		"message": "批处理大小"
+	},
+	"transcriptionBatchSizeDescription": {
+		"message": "同时转录的音频片段数量。数值越大越快，但占用更多内存。"
+	},
+	"transcriptionCpuThreads": {
+		"message": "CPU 线程数"
+	},
+	"transcriptionCpuThreadsDescription": {
+		"message": "Whisper 使用的 CPU 线程数。在多核处理器上数值越大越快。"
+	},
+	"transcriptionResourcesSaving": {
+		"message": "正在保存…"
+	},
+	"transcriptionResourcesSaved": {
+		"message": "已保存。"
+	},
+	"transcriptionResourcesInvalid": {
+		"message": "请选择 1 到 32 之间的整数。"
+	},
+	"transcriptionResourcesSaveFailed": {
+		"message": "无法保存转录资源设置。"
+	},
+	"transcriptionResourcesUnavailable": {
+		"message": "无法读取转录资源设置。请检查本地引擎是否可用并已更新。"
+	},
+	"transcriptionResourcesEngineOutdated": {
+		"message": "当前运行的 Clipper Plus 引擎需要更新，才能修改转录资源。"
 	}
 }
