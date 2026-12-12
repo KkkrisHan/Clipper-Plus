@@ -1,8 +1,6 @@
-import json
 import logging
 import sys
 from copy import deepcopy
-from datetime import datetime, timezone
 from pathlib import Path
 from threading import Lock
 from types import GeneratorType
@@ -16,7 +14,7 @@ from .errors import AppError
 from .jobs import JobManager, TERMINAL, WAITING_FOR_SUBTITLE_CHOICE, WAITING_FOR_SUBTITLE_DECISION, WAITING_FOR_VIDEO_SOURCE
 from .storage import save_markdown
 from .completed_store import CompletedMarkdownStore, MAX_MARKDOWN_BYTES, canonical_url, check_replacement, result_digest
-from .runtime import atomic_json, runtime_paths
+from .runtime import complete_settings_migration, pending_settings_migration, runtime_paths
 from .workflow import process_video_steps, validate_original_subtitles
 from .downloader import _validate_url
 from .whisper_models import MODELS, model_options, prepare_model
@@ -324,35 +322,9 @@ class Application:
                     raise AppError("INVALID_REQUEST", "Invalid cache deletion option.")
                 data = {"deleted_count": self.cache_store.clear_history(delete_cache)}
             elif command == "GET_PENDING_SETTINGS_MIGRATION":
-                migration_path = runtime_paths().migration / "extension-settings.json"
-                migration = None
-                try:
-                    if migration_path.stat().st_size <= 750 * 1024:
-                        candidate = json.loads(migration_path.read_text(encoding="utf-8"))
-                        if (isinstance(candidate, dict) and candidate.get("schema") == 1 and
-                                candidate.get("status") == "pending" and candidate.get("consent") is True):
-                            migration = {"id": candidate.get("id"), "vaults": candidate.get("vaults", []),
-                                         "templates": candidate.get("templates", [])}
-                except FileNotFoundError:
-                    pass
-                except (OSError, ValueError, TypeError):
-                    raise AppError("SETTINGS_MIGRATION_READ_FAILED",
-                                   "The staged settings migration could not be read. Setup left the source data unchanged.", True) from None
-                data = {"migration": migration}
+                data = pending_settings_migration()
             elif command == "COMPLETE_SETTINGS_MIGRATION":
-                migration_id = required_text(payload, "id", 128)
-                migration_path = runtime_paths().migration / "extension-settings.json"
-                try:
-                    candidate = json.loads(migration_path.read_text(encoding="utf-8"))
-                except (OSError, ValueError, TypeError):
-                    raise AppError("SETTINGS_MIGRATION_NOT_FOUND", "The staged settings migration is no longer available.") from None
-                if (not isinstance(candidate, dict) or candidate.get("id") != migration_id or
-                        candidate.get("status") != "pending"):
-                    raise AppError("SETTINGS_MIGRATION_STALE", "The staged settings migration has changed.")
-                candidate["status"] = "complete"
-                candidate["completed_at"] = datetime.now(timezone.utc).isoformat()
-                atomic_json(migration_path, candidate)
-                data = {"completed": True}
+                data = complete_settings_migration(required_text(payload, "id", 128))
             response = {"id": identifier, "status": status, "data": data}
             encode_message(response)
             return response

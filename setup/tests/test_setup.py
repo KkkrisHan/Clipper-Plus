@@ -151,10 +151,10 @@ class WhisperMenuTests(unittest.TestCase):
         options = {"Yes": "Yes", "No": "No"}
         for keys, expected in ((["\r"], "Yes"), (["\xe0", "P", "\r"], "No")):
             with self.subTest(expected=expected), patch("sys.stdout", io.StringIO()) as output:
-                self.assertEqual(setup._select_option("Install speaker diarization?", options, "Yes",
+                self.assertEqual(setup._select_option("Use speaker diarization?", options, "Yes",
                                                       iter(keys).__next__), expected)
                 display = output.getvalue()
-                self.assertEqual(display.count("Install speaker diarization?\n > Yes\n   No\n"), 1)
+                self.assertEqual(display.count("Use speaker diarization?\n > Yes\n   No\n"), 1)
                 self.assertIn(f"Selected: {expected}\n", display)
 
 
@@ -223,7 +223,7 @@ class LegacyExtensionMigrationTests(unittest.TestCase):
                 self.assertFalse(paths.auth.exists())
                 self.assertEqual(json.loads(legacy.read_text(encoding="utf-8"))["whisper"]["model"], "base")
                 self.assertEqual(setup.install(), 0)
-            diarization.assert_called_once_with("Install speaker diarization?", {"Yes": "Yes", "No": "No"}, "Yes")
+            diarization.assert_called_once_with("Use speaker diarization?", {"Yes": "Yes", "No": "No"}, "Yes")
             self.assertEqual(events, [("select", "base"), ("dependencies", None), ("prepare", "medium")] * 2)
             config = json.loads(paths.auth.read_text(encoding="utf-8"))
             self.assertEqual(config["version"], 2)
@@ -367,11 +367,11 @@ class EnvironmentTests(unittest.TestCase):
             builder.return_value.create.assert_called_once_with(environment)
 
     def test_ytdlp_version_check_accepts_releases_after_recommended_version(self):
-        self.assertGreater(ytdlp_version_key("2026.12.01"), ytdlp_version_key(YTDLP_VERSION))
+        self.assertGreater(ytdlp_version_key("2026.12.07"), ytdlp_version_key(YTDLP_VERSION))
         with tempfile.TemporaryDirectory() as root:
             python = Path(root) / "python.exe"
             python.touch()
-            packages = {"faster-whisper": "1.2.1", "yt-dlp": "2026.12.01",
+            packages = {"faster-whisper": "1.2.1", "yt-dlp": "2026.12.07",
                         "yt-dlp-ejs": "0.8.0", "av": "18.1.1", "pywin32": "311",
                         "pyinstaller": "6.22.3"}
             modules = {"faster_whisper": True, "yt_dlp": True, "yt_dlp_ejs": True,
@@ -383,7 +383,7 @@ class EnvironmentTests(unittest.TestCase):
             with patch("environment.subprocess.run", side_effect=[probe, pip_check]):
                 result = inspect_python_dependencies(python)
         self.assertEqual(result["missing"], [])
-        self.assertEqual(result["versions"]["yt-dlp"], "2026.12.01")
+        self.assertEqual(result["versions"]["yt-dlp"], "2026.12.07")
 
     def test_ytdlp_version_check_repairs_releases_before_recommended_version(self):
         with tempfile.TemporaryDirectory() as root:
@@ -442,7 +442,7 @@ class EnvironmentTests(unittest.TestCase):
     def test_higher_ytdlp_user_choices_preserve_or_install_recommended_version(self):
         python = Path("python.exe")
         with patch.object(setup, "ask", return_value="1"), patch.object(setup, "run") as run:
-            self.assertTrue(setup.configure_ytdlp_version(python, Path("C:/Clipper/setup"), "2026.12.01"))
+            self.assertTrue(setup.configure_ytdlp_version(python, Path("C:/Clipper/setup"), "2026.12.07"))
         run.assert_not_called()
 
         with tempfile.TemporaryDirectory() as root:
@@ -451,7 +451,7 @@ class EnvironmentTests(unittest.TestCase):
             for choice, commands in (("2", 2), ("3", 1)):
                 with self.subTest(choice=choice), patch.object(setup, "ask", return_value=choice), \
                         patch.object(setup, "run") as run:
-                    self.assertFalse(setup.configure_ytdlp_version(python, setup_dir, "2026.12.01"))
+                    self.assertFalse(setup.configure_ytdlp_version(python, setup_dir, "2026.12.07"))
                     self.assertEqual(run.call_count, commands)
                     if choice == "2":
                         self.assertEqual(run.call_args_list[0].args[0][-3:], ["uninstall", "-y", "yt-dlp"])

@@ -5,11 +5,15 @@ from pathlib import Path
 import struct
 import sys
 
-from .config import load_config
-from .contracts import MAX_MESSAGE_BYTES, decode_message, encode_message, validate_request
-from .engine_lifecycle import ENGINE_UNAVAILABLE, engine_identity, ensure_engine_ready, prepare_runtime_configuration
+from .config import fresh_transcription_resources, load_config
+from .contracts import (MAX_MESSAGE_BYTES, PROTOCOL_VERSION, decode_message, encode_message,
+                        required_text, validate_request)
+from .engine_lifecycle import (ENGINE_UNAVAILABLE, engine_identity, engine_mutex_name,
+                               ensure_engine_ready, prepare_runtime_configuration)
 from .errors import AppError
 from .ipc import call_engine
+from .runtime import complete_settings_migration, pending_settings_migration
+from .whisper_models import model_options
 
 
 def read_exact(stream, length):
@@ -38,6 +42,45 @@ def write_message(stream, value):
     raw = encode_message(value)
     stream.write(struct.pack("<I", len(raw)) + raw)
     stream.flush()
+
+
+def _engine_running():
+    """Return whether a background Engine already owns the per-user mutex."""
+    if os.name != "nt":
+        return False
+    import win32api
+    import win32event
+
+    mutex = win32event.CreateMutex(None, False, engine_mutex_name())
+    try:
+        return win32api.GetLastError() == 183
+    finally:
+        mutex.Close()
+
+
+def _configuration_response(config, identifier):
+    """Build the same GET_CONFIGURATION payload the Engine returns from auth.json."""
+    model = config["whisper"]["model"]
+    return {"id": identifier, "status": "ok", "data": {
+        "language": "en", "protocol_version": PROTOCOL_VERSION,
+        "whisper": {"model": model, "options": model_options(model), "switch": None},
+        "IsDiarization": config.get("IsDiarization", False),
+        "transcription": fresh_transcription_resources(config),
+        "diarization_task": None,
+    }}
+
+
+LOCAL_SETTINGS_COMMANDS = {"GET_CONFIGURATION", "GET_PENDING_SETTINGS_MIGRATION",
+                           "COMPLETE_SETTINGS_MIGRATION"}
+
+
+def _local_response(command, config, payload, identifier):
+    if command == "GET_CONFIGURATION":
+        return _configuration_response(config, identifier)
+    if command == "GET_PENDING_SETTINGS_MIGRATION":
+        return {"id": identifier, "status": "ok", "data": pending_settings_migration()}
+    return {"id": identifier, "status": "ok",
+            "data": complete_settings_migration(required_text(payload, "id", 128))}
 
 
 def bridge(input_stream, output_stream, handler=call_engine):
@@ -95,12 +138,32 @@ def main(argv=None):
 
     def forward(request):
         config_file = prepare_runtime_configuration()
+        # Keep every config read/write in this bridge on the same canonical file.
+        os.environ["VIDEOMIND_CONFIG"] = str(config_file)
         config = load_config(config_file)
         extension_id = config.get("service", {}).get("extension_id", "")
         if not extension_id or args.origin != f"chrome-extension://{extension_id}/":
             raise AppError("NATIVE_ORIGIN_DENIED", "This extension is not registered with Clipper Plus Setup.")
-        command, _ = validate_request(request)
+        command, payload = validate_request(request)
+        # Settings reads only local files. Never start or wait for the Engine,
+        # whose startup and job state belong to unrelated processing work.
+        if command in LOCAL_SETTINGS_COMMANDS and not _engine_running():
+            local_response = _local_response(command, config, payload, request["id"])
+            encode_message(local_response)
+            return local_response
         request = request | {"type": f"ENGINE_FORWARD:{command}", "engine_identity": engine_identity(config_file)}
+        if command in LOCAL_SETTINGS_COMMANDS:
+            try:
+                response = call_engine(request, connect_timeout=0.15)
+            except AppError as error:
+                if error.code not in ENGINE_UNAVAILABLE:
+                    raise
+            else:
+                if response.get("error", {}).get("code") not in ENGINE_UNAVAILABLE:
+                    return response
+            local_response = _local_response(command, config, payload, request["id"])
+            encode_message(local_response)
+            return local_response
         if command == "GET_TASK_STATUS":
             try:
                 response = call_engine(request, connect_timeout=0.15, response_timeout=5.0)

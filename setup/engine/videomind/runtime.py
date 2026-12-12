@@ -1,6 +1,7 @@
 """Canonical project-local runtime paths and safe legacy data migration."""
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import datetime, timezone
 import hashlib
 import json
 import os
@@ -141,6 +142,43 @@ def atomic_json(path: Path, value: dict) -> None:
         os.replace(temporary, path)
     finally:
         temporary.unlink(missing_ok=True)
+
+
+def pending_settings_migration(paths: RuntimePaths | None = None) -> dict:
+    """Read the staged Obsidian settings import without involving the Engine."""
+    paths = paths or runtime_paths()
+    migration_path = paths.migration / "extension-settings.json"
+    migration = None
+    try:
+        if migration_path.stat().st_size <= 750 * 1024:
+            candidate = json.loads(migration_path.read_text(encoding="utf-8"))
+            if (isinstance(candidate, dict) and candidate.get("schema") == 1
+                    and candidate.get("status") == "pending" and candidate.get("consent") is True):
+                migration = {"id": candidate.get("id"), "vaults": candidate.get("vaults", []),
+                             "templates": candidate.get("templates", [])}
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError, TypeError):
+        raise AppError("SETTINGS_MIGRATION_READ_FAILED",
+                       "The staged settings migration could not be read. Setup left the source data unchanged.", True) from None
+    return {"migration": migration}
+
+
+def complete_settings_migration(identifier: str, paths: RuntimePaths | None = None) -> dict:
+    """Mark the staged Obsidian settings import complete in place."""
+    paths = paths or runtime_paths()
+    migration_path = paths.migration / "extension-settings.json"
+    try:
+        candidate = json.loads(migration_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        raise AppError("SETTINGS_MIGRATION_NOT_FOUND", "The staged settings migration is no longer available.") from None
+    if (not isinstance(candidate, dict) or candidate.get("id") != identifier
+            or candidate.get("status") != "pending"):
+        raise AppError("SETTINGS_MIGRATION_STALE", "The staged settings migration has changed.")
+    candidate["status"] = "complete"
+    candidate["completed_at"] = datetime.now(timezone.utc).isoformat()
+    atomic_json(migration_path, candidate)
+    return {"completed": True}
 
 
 def migrate_legacy_data(paths: RuntimePaths, legacy_root: str | Path | None = None,
