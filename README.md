@@ -64,6 +64,14 @@ From video to editable Markdown: transcribe video audio into timestamped Markdow
 
 If moving the extension changes its ID, rerun `setup/start_engine.bat --extension-id YOUR_EXTENSION_ID` with the new ID.
    
+### Uninstall on Windows
+
+Finish active jobs, close the browser and back up anything you want to keep. Run `uninstall.bat` from the source folder. Check the displayed path before typing **Y**. This permanently deletes **the entire folder**, including `.git`, local changes, history, models and any other files inside it. A separate prompt covers a verified Python registration from a previous, deleted copy.
+
+The uninstaller uses Windows PowerShell 5.1 and the built-in .NET Framework. It keeps browser profiles, external notes, system runtimes and user-site packages. Remove the browser extension separately in your browser. Open a new terminal after PATH changes.
+
+See `%TEMP%\ClipperPlus-Uninstall\` for the audit log. If Windows integrations cannot be verified, resolve the reported issue and retry from the same account. For permission errors use an administrator terminal under that account. If files stay locked during final deletion, close the locking application and rerun the specific helper printed in the log.
+
 ## How it works
 
 ```text
@@ -116,6 +124,8 @@ Run `npm run build` for all three targets or use the individual commands below. 
 | Safari | `npm run build:safari` | `src/manifest.safari.json` | `dist_safari/` | `npm run dev:safari` |
 
 Each output contains `manifest.json`. Release archives go to `builds/clipper-plus-<version>-<target>.zip`. Watch mode writes to `dev_<target>/` and `npm run dev` defaults to Chromium. Load `dist_chromium/` unpacked in Chrome or Edge. The target name does not imply testing on every Chromium-based browser.
+
+Run the uninstaller tests from the project root with `powershell.exe -NoProfile -ExecutionPolicy Bypass -File setup\tests\uninstall.tests.ps1`. They use disposable projects and a temporary HKCU test key.
 
 The Python tests use the standard library's `unittest` runner after the Setup environment is available:
 
