@@ -4,15 +4,18 @@ import argparse
 import math
 import os
 from pathlib import Path
+import sys
 from time import perf_counter
 
-from setup.load_diarization import load_diarization
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(PROJECT_ROOT / "setup"))
+from load_diarization import load_diarization
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("audio", nargs="?", type=Path,
-                        default=Path(__file__).resolve().parents[1] / "discussion_two_speakers.wav")
+                        default=PROJECT_ROOT / "discussion_two_speakers.wav")
     args = parser.parse_args()
     if not args.audio.is_file():
         parser.error(f"Audio file not found: {args.audio}")
