@@ -46,7 +46,7 @@ await esbuild.build({
 	}],
 	target: 'node18',
 	format: 'cjs',
-	outfile: path.join(root, 'dist/cli.cjs'),
+	outfile: path.join(root, 'lib/cli.cjs'),
 	banner: {
 		js: polyfillBanner,
 	},
@@ -64,4 +64,4 @@ await esbuild.build({
 	logLevel: 'info',
 });
 
-console.log('CLI built successfully → dist/cli.cjs');
+console.log('CLI built successfully → lib/cli.cjs');

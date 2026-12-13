@@ -9,7 +9,7 @@
 <h1 align="center">Clipper Plus</h1>
 <p align="center"><strong>剪藏网页，把视频语音变成可编辑的 Markdown。</strong></p>
 <p align="center">
-  <img src="https://img.shields.io/badge/Chrome-Manifest%20V3-7048E8?style=flat-square" alt="Chrome Manifest V3">
+  <img src="https://img.shields.io/badge/Chrome%20%26%20Edge-Manifest%20V3-7048E8?style=flat-square" alt="Chrome 和 Edge Manifest V3">
   <img src="https://img.shields.io/badge/本地引擎-Windows%2010%2F11-7048E8?style=flat-square" alt="Windows 10 和 11 本地引擎">
   <a href="LICENSE"><img src="https://img.shields.io/badge/许可证-MIT-7048E8?style=flat-square" alt="MIT 许可证"></a>
 </p>
@@ -23,7 +23,7 @@
 
 Clipper Plus 基于 [Obsidian Web Clipper](https://github.com/obsidianmd/obsidian-clipper)，增加了对无字幕视频的剪藏功能。原有剪藏器负责普通网页、模板、阅读模式、高亮，以及保存到 Obsidian 或下载 Markdown。在视频页上，扩展可以使用从网页提取到的字幕文本，当视频无字幕时，独立的 Windows 引擎将自动用 faster-whisper 转写音频。
 
-本地视频转录功能目前需要 Windows 系统、Chrome 扩展及配套的本地引擎。普通网页剪藏功能无需安装本地引擎。
+Chrome 和 Edge 共用同一个 Chromium 扩展包。本地视频转写需要配套的 Windows 引擎，普通网页剪藏无需安装引擎。
 
 <table>
   <tr>
@@ -52,22 +52,22 @@ Clipper Plus 基于 [Obsidian Web Clipper](https://github.com/obsidianmd/obsidia
 
 ### 环境要求
 
-- Windows 10 或 11，以及 Google Chrome。
+- Windows 10 或 11，以及 Google Chrome 或 Microsoft Edge。
 - 至少 3 GiB 可用磁盘空间，供 Setup 检查和安装。
 - Windows 自带的 PowerShell 5.1。
 
 ### 从 Release 安装
 
-1. 从[最新 Release](https://github.com/callmepingping/Clipper-Plus/releases/latest) 下载 **clipper-plus-0.1.4-chrome.zip**，解压到一个固定目录。
-2. 打开 `chrome://extensions`，启用**开发者模式**，点击**加载已解压的扩展程序**，选择解压后直接包含 `manifest.json` 的文件夹。复制 Chrome 显示的 32 位扩展 ID。
-3. 从同一 Release 页面下载 **Source code (zip)**，解压到一个固定目录。运行该源码目录中的 `setup/start_engine.bat`，根据指引设置。脚本会自动准备缺失的 Python、FFmpeg、FFprobe 和 pywin32。
+1. Chrome 和 Edge 用户都从[最新 Release](https://github.com/callmepingping/Clipper-Plus/releases/latest) 下载 **clipper-plus-0.1.4-chromium.zip**，解压到一个固定目录。
+2. 在 Chrome 中打开 `chrome://extensions/`，或在 Edge 中打开 `edge://extensions/`。启用**开发者模式**，点击**加载已解压的扩展程序**，选择解压后直接包含 `manifest.json` 的文件夹。复制浏览器显示的 32 位扩展 ID。
+3. 如需本地转写，从同一 Release 页面下载 **Source code (zip)**，解压到一个固定目录。在源码目录中，Chrome 用户运行 `setup/start_engine.bat`，Edge 用户运行 `setup/start_engine.bat --extension-id 当前扩展ID`。Setup 会自动检测 Chrome 中加载的扩展，并准备缺失的 Python、FFmpeg、FFprobe 和 pywin32。
 
-如果移动扩展导致 Chrome 分配了新的扩展 ID，重新运行 `setup/start_engine.bat --extension-id 当前扩展ID`。
+如果移动扩展后 ID 发生变化，请使用新的 ID 重新运行 `setup/start_engine.bat --extension-id 当前扩展ID`。
 
 ## 工作原理
 
 ```text
-网页 ──> Chrome 扩展 ──> 网页正文 / 已有字幕
+网页 ──> 浏览器扩展 ──> 网页正文 / 已有字幕
                   │
                   └──> Native Messaging Host
                                │
@@ -77,7 +77,7 @@ Clipper Plus 基于 [Obsidian Web Clipper](https://github.com/obsidianmd/obsidia
                                       └── 本地 Markdown 缓存与历史记录
 ```
 
-Native Messaging Host 通过当前用户的 Windows 命名管道，把短请求交给独立后台引擎。关闭弹窗或 Chrome 不会停止正在运行的引擎任务。任务进度只在引擎运行期间保留；已完成的 Markdown 和历史记录存放在本地 `runtime/` 目录。Setup 会创建该目录。
+Native Messaging Host 通过当前用户的 Windows 命名管道，把短请求交给独立后台引擎。关闭弹窗或浏览器不会停止正在运行的引擎任务。任务进度只在引擎运行期间保留。已完成的 Markdown 和历史记录存放在本地 `runtime/` 目录。Setup 会创建该目录。
 
 ### 数据与当前限制
 
@@ -102,8 +102,18 @@ cd extension
 npm ci
 npm run typecheck
 npm run test:videomind
-npm run build:chrome
+npm run build
 ```
+
+`npm run build` 会构建全部三个目标，也可以用下表中的命令单独构建。路径均相对于 `extension/`。
+
+| 浏览器 | 构建命令 | 清单源文件 | 输出目录 | 监听命令 |
+| --- | --- | --- | --- | --- |
+| Chrome 和 Edge | `npm run build:chromium` | `src/manifest.chromium.json` | `dist_chromium/` | `npm run dev:chromium` |
+| Firefox | `npm run build:firefox` | `src/manifest.firefox.json` | `dist_firefox/` | `npm run dev:firefox` |
+| Safari | `npm run build:safari` | `src/manifest.safari.json` | `dist_safari/` | `npm run dev:safari` |
+
+每个输出目录的根目录都包含 `manifest.json`，发布包保存在 `builds/clipper-plus-<版本号>-<目标名>.zip`。监听模式输出到 `dev_<目标名>/`，`npm run dev` 默认监听 Chromium。Chrome 和 Edge 都可加载 `dist_chromium/`。Chromium 是构建目标名，不代表已测试所有基于 Chromium 的浏览器。
 
 Setup 环境准备好后，可用 Python 标准库的 `unittest` 运行测试：
 

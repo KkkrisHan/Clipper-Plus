@@ -9,7 +9,7 @@
 <h1 align="center">Clipper Plus</h1>
 <p align="center"><strong>Clip web pages and turn video speech into editable Markdown.</strong></p>
 <p align="center">
-  <img src="https://img.shields.io/badge/Chrome-Manifest%20V3-7048E8?style=flat-square" alt="Chrome Manifest V3">
+  <img src="https://img.shields.io/badge/Chrome%20%26%20Edge-Manifest%20V3-7048E8?style=flat-square" alt="Chrome and Edge Manifest V3">
   <img src="https://img.shields.io/badge/Local%20engine-Windows%2010%2F11-7048E8?style=flat-square" alt="Windows 10 and 11 local engine">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-7048E8?style=flat-square" alt="MIT License"></a>
 </p>
@@ -23,7 +23,7 @@
 
 Clipper Plus extends [Obsidian Web Clipper](https://github.com/obsidianmd/obsidian-clipper) with an unsubtitled video transcription workflow. The familiar clipper handles ordinary web pages, templates, Reader, highlights, and saving to Obsidian or Markdown. On a video page, it can produce subtitle text extracted from the page whether the video contains subtitles or not.
 
-Local video transcription currently requires Windows, the Chrome extension, and the companion local engine. Standard web clipping works without the local engine.
+Chrome and Edge share the Chromium extension. Local video transcription requires the companion Windows engine. Standard web clipping works without it.
 
 <table>
   <tr>
@@ -52,22 +52,22 @@ From video to editable Markdown: transcribe video audio into timestamped Markdow
 
 ### Requirements
 
-- Windows 10 or 11 and Google Chrome.
+- Windows 10 or 11 and Google Chrome or Microsoft Edge.
 - At least 3 GiB of free disk space for Setup.
 - Windows PowerShell 5.1 (included with Windows).
 
 ### Install from a Release
 
-1. Download **clipper-plus-0.1.4-chrome.zip** from the [latest Release](https://github.com/callmepingping/Clipper-Plus/releases/latest) and extract it to a folder you will keep.
-2. Open `chrome://extensions`, turn on **Developer mode**, and choose **Load unpacked**. Select the extracted folder containing `manifest.json` at its root. Copy the 32-character extension ID shown by Chrome.
-3. Download **Source code (zip)** from the same Release page and extract it to a folder you will keep. Run `setup/start_engine.bat` from that source folder, and follow the instructions to set up. It installs missing Python, FFmpeg, FFprobe and pywin32 prerequisites automatically.
-   
-If moving the extension causes Chrome to assign a new extension ID, rerun `setup/start_engine.bat --extension-id YOUR_EXTENSION_ID`.
+1. For Chrome or Edge, download **clipper-plus-0.1.4-chromium.zip** from the [latest Release](https://github.com/callmepingping/Clipper-Plus/releases/latest) and extract it to a folder you will keep.
+2. Open `chrome://extensions/` in Chrome or `edge://extensions/` in Edge. Turn on **Developer mode** and choose **Load unpacked**. Select the extracted folder containing `manifest.json` at its root. Copy the 32-character extension ID.
+3. For local transcription, download **Source code (zip)** from the same Release page and extract it to a folder you will keep. From that source folder, run `setup/start_engine.bat` for Chrome or `setup/start_engine.bat --extension-id YOUR_EXTENSION_ID` for Edge. Setup detects Chrome extensions and installs missing Python, FFmpeg, FFprobe and pywin32 prerequisites automatically.
+
+If moving the extension changes its ID, rerun `setup/start_engine.bat --extension-id YOUR_EXTENSION_ID` with the new ID.
    
 ## How it works
 
 ```text
-Web page ──> Chrome extension ──> extracted content / subtitles
+Web page ──> Browser extension ──> extracted content / subtitles
                          │
                          └──> Native Messaging host
                                       │
@@ -77,9 +77,9 @@ Web page ──> Chrome extension ──> extracted content / subtitles
                                              └── local Markdown cache + history
 ```
 
-The Native Messaging host passes short requests to an independent engine over a per-user Windows named pipe. Closing the popup or Chrome does not stop an already running engine task. Task progress is transient; completed Markdown and history are stored under the local `runtime/` directory. Setup creates that directory, and Git ignores it.
+The Native Messaging host passes short requests to an independent engine over a per-user Windows named pipe. Closing the popup or browser does not stop an already running engine task. Task progress is transient. Completed Markdown and history are stored under the local `runtime/` directory. Setup creates that directory, and Git ignores it.
 
-If History reports that its cache exceeds 128 MiB, let any active video or model operation finish and close Chrome. From the project folder, run `.\setup\start_engine.bat --archive-oversized-cache`. Setup stops an idle Engine and archives the original JSON in `runtime/cache/`. The next clip starts a fresh History and cache. The archived JSON retains all prior entries, and exported Markdown files stay in place.
+If History reports that its cache exceeds 128 MiB, let any active video or model operation finish and close the browser. From the project folder, run `.\setup\start_engine.bat --archive-oversized-cache`. Setup stops an idle Engine and archives the original JSON in `runtime/cache/`. The next clip starts a fresh History and cache. The archived JSON retains all prior entries, and exported Markdown files stay in place.
 
 ### Data and current limits
 
@@ -104,8 +104,18 @@ cd extension
 npm ci
 npm run typecheck
 npm run test:videomind
-npm run build:chrome
+npm run build
 ```
+
+Run `npm run build` for all three targets or use the individual commands below. Paths are relative to `extension/`.
+
+| Browser | Build | Source manifest | Output | Watch |
+| --- | --- | --- | --- | --- |
+| Chrome and Edge | `npm run build:chromium` | `src/manifest.chromium.json` | `dist_chromium/` | `npm run dev:chromium` |
+| Firefox | `npm run build:firefox` | `src/manifest.firefox.json` | `dist_firefox/` | `npm run dev:firefox` |
+| Safari | `npm run build:safari` | `src/manifest.safari.json` | `dist_safari/` | `npm run dev:safari` |
+
+Each output contains `manifest.json`. Release archives go to `builds/clipper-plus-<version>-<target>.zip`. Watch mode writes to `dev_<target>/` and `npm run dev` defaults to Chromium. Load `dist_chromium/` unpacked in Chrome or Edge. The target name does not imply testing on every Chromium-based browser.
 
 The Python tests use the standard library's `unittest` runner after the Setup environment is available:
 

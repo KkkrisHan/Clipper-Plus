@@ -3,30 +3,30 @@
 	"version": "0.1.4",
 	"description": "Clipper Plus: an enhanced web clipper with video transcription, based on Obsidian Web Clipper.",
 	"bin": {
-		"obsidian-clipper": "./dist/cli.cjs"
+		"obsidian-clipper": "./lib/cli.cjs"
 	},
 	"files": [
-		"dist"
+		"lib"
 	],
 	"exports": {
-		".": "./dist/cli.cjs",
-		"./api": "./dist/api.mjs"
+		".": "./lib/cli.cjs",
+		"./api": "./lib/api.mjs"
 	},
 	"scripts": {
 		"typecheck": "tsc --noEmit",
 		"test:videomind": "vitest run src/videomind",
 		"defuddle-dev": "node scripts/set-defuddle-dev.js",
 		"defuddle-prod": "node scripts/set-defuddle-prod.js",
-		"dev:chrome": "webpack --watch --env BROWSER=chrome --mode development",
+		"dev:chromium": "webpack --watch --env BROWSER=chromium --mode development",
 		"dev:firefox": "webpack --watch --env BROWSER=firefox --mode development",
 		"dev:safari": "webpack --watch --env BROWSER=safari --mode development",
-		"build:chrome": "webpack --env BROWSER=chrome --mode production",
+		"build:chromium": "webpack --env BROWSER=chromium --mode production",
 		"build:firefox": "webpack --env BROWSER=firefox --mode production",
 		"build:safari": "webpack --env BROWSER=safari --mode production",
-		"build": "npm run build:chrome && npm run build:firefox && npm run build:safari",
+		"build": "npm run build:chromium && npm run build:firefox && npm run build:safari",
 		"build:cli": "node scripts/build-cli.mjs",
 		"build:api": "node scripts/build-api.mjs",
-		"dev": "npm run dev:chrome",
+		"dev": "npm run dev:chromium",
 		"test": "vitest run",
 		"test:watch": "vitest",
 		"update-locales": "ts-node --project scripts/tsconfig.json scripts/update-locales.ts",

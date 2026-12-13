@@ -19,10 +19,9 @@ ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 
 JSON_FILES=(
 	"package.json"
-	"src/manifest.chrome.json"
+	"src/manifest.chromium.json"
 	"src/manifest.firefox.json"
 	"src/manifest.safari.json"
-	"dev/manifest.json"
 )
 
 PBXPROJ="xcode/Obsidian Web Clipper/Obsidian Web Clipper.xcodeproj/project.pbxproj"

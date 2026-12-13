@@ -13,11 +13,11 @@ Windows background engine. Original video Markdown is rendered in the extension 
 can be copied, downloaded through the browser or sent to Obsidian. Only the legacy
 SAVE_ORIGINAL command writes to the configured local directory. There is no cloud AI summary feature.
 
-The Chrome build uses `src/manifest.chrome.json`; the extension name, action title,
-and independent Clipper Plus icon are configured there. Existing Windows host IDs,
-task and pipe names, data directory, and extension ID remain stable to support
-upgrades from VideoMind installations.
+Chrome and Edge share the Chromium build. Its manifest, `src/manifest.chromium.json`,
+defines the extension name, action title, and independent Clipper Plus icon.
+Existing Windows host IDs, task and pipe names, and the data directory remain
+stable to support upgrades from VideoMind installations.
 
-Build: `npm ci && npm run build:chrome`. Load `dist/` unpacked in Chrome and use the
-extension ID during Setup. The Native Messaging host identifier remains
-`com.videomind.host` for compatibility.
+Run `npm ci` and `npm run build:chromium`. Load `dist_chromium/` unpacked in Chrome
+or Edge and use the ID shown by that browser during Setup. The Native Messaging
+host identifier remains `com.videomind.host` for compatibility.

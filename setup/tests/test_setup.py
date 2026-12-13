@@ -89,7 +89,7 @@ class ExtensionIdSelectionTests(unittest.TestCase):
     def test_detects_current_unpacked_extension_and_ignores_stale_record(self):
         with tempfile.TemporaryDirectory() as root:
             root = Path(root)
-            folder = root / "dist"
+            folder = root / "dist_chromium"
             folder.mkdir()
             (folder / "manifest.json").write_text(json.dumps({
                 "name": "Clipper Plus", "manifest_version": 3, "permissions": ["nativeMessaging"],
@@ -103,7 +103,7 @@ class ExtensionIdSelectionTests(unittest.TestCase):
             self.assertEqual(setup.discover_chrome_extensions(root / "User Data"), {"b" * 32: folder})
 
     def test_existing_installation_uses_detected_extension_instead_of_stale_id(self):
-        with patch.object(setup, "discover_chrome_extensions", return_value={"b" * 32: Path("dist")}), \
+        with patch.object(setup, "discover_chrome_extensions", return_value={"b" * 32: Path("dist_chromium")}), \
                 patch.object(setup, "ask", side_effect=lambda _label, default="": default) as ask:
             selected = setup.select_extension_id(valid_config())
         self.assertEqual(selected, "b" * 32)
@@ -290,7 +290,7 @@ class LegacyExtensionMigrationTests(unittest.TestCase):
                     patch.object(setup, "legacy_config_path", return_value=legacy), \
                     patch.object(setup, "inspect_system", return_value=checks), \
                     patch.object(setup, "detect_installation", return_value="Partial Installation"), \
-                    patch.object(setup, "discover_chrome_extensions", return_value={"b" * 32: project / "dist"}), \
+                    patch.object(setup, "discover_chrome_extensions", return_value={"b" * 32: project / "dist_chromium"}), \
                     patch.object(setup, "ask", side_effect=answer), \
                     patch.object(setup, "engine_maintenance", return_value=nullcontext()), \
                     patch.object(setup, "query_logon_task", return_value={"exists": False}), \

@@ -8,17 +8,23 @@ coverage/
 .nyc_output/
 
 # Dev
-dev/
+dev_chromium/
 dev_firefox/
 dev_safari/
 
 # Prod
-dist/
+dist_chromium/
 dist_firefox/
 dist_safari/
+/lib/
+dist-ts/
 builds/
 changelogs/
 assets/shared
+
+# Older unpacked installations may still use these directories.
+/dist/
+/dev/
 
 # Xcode
 *.xcuserstate

@@ -20,22 +20,21 @@ function removeDSStore(dir) {
 }
 
 module.exports = (env, argv) => {
-	const isFirefox = env.BROWSER === 'firefox';
-	const isSafari = env.BROWSER === 'safari';
+	const browserName = env.BROWSER;
+	const targets = ['chromium', 'firefox', 'safari'];
+	if (!targets.includes(browserName)) {
+		throw new Error(`Invalid BROWSER "${browserName}". Expected one of: ${targets.join(', ')}.`);
+	}
 	const isProduction = argv.mode === 'production';
-
-	const getOutputDir = () => {
-		if (isProduction) {
-			return isFirefox ? 'dist_firefox' : (isSafari ? 'dist_safari' : 'dist');
-		} else {
-			return isFirefox ? 'dev_firefox' : (isSafari ? 'dev_safari' : 'dev');
+	const outputDir = `${isProduction ? 'dist' : 'dev'}_${browserName}`;
+	const outputPath = env.OUTPUT_DIR ? path.resolve(env.OUTPUT_DIR) : path.resolve(__dirname, outputDir);
+	if (env.OUTPUT_DIR) {
+		const folder = path.relative(__dirname, outputPath).split(path.sep)[0].toLowerCase();
+		if (!isProduction || browserName !== 'chromium' ||
+			targets.some(target => folder === `dist_${target}` || folder === `dev_${target}`)) {
+			throw new Error('OUTPUT_DIR requires a separate directory for a Chromium production build.');
 		}
-	};
-
-	const outputDir = getOutputDir();
-	const outputPath = isProduction && !isFirefox && !isSafari && env.OUTPUT_DIR
-		? path.resolve(env.OUTPUT_DIR) : path.resolve(__dirname, outputDir);
-	const browserName = isFirefox ? 'firefox' : (isSafari ? 'safari' : 'chrome');
+	}
 
 	const mainConfig = {
 		mode: argv.mode,
@@ -56,6 +55,7 @@ module.exports = (env, argv) => {
 		},
 		output: {
 			path: outputPath,
+			clean: !env.OUTPUT_DIR,
 			filename: '[name].js',
 			module: false,
 		},
@@ -146,11 +146,7 @@ module.exports = (env, argv) => {
 		plugins: [
 			new CopyPlugin({
 				patterns: [
-					{ 
-						from: isFirefox ? "src/manifest.firefox.json" : 
-							  (isSafari ? "src/manifest.safari.json" : "src/manifest.chrome.json"), 
-						to: "manifest.json" 
-					},
+					{ from: `src/manifest.${browserName}.json`, to: "manifest.json" },
 					{ from: "src/popup.html", to: "popup.html" },
 					{ from: "src/reprocess.html", to: "reprocess.html" },
 					{ from: "src/side-panel.html", to: "side-panel.html" },
