@@ -126,36 +126,122 @@ class ExtensionIdSelectionTests(unittest.TestCase):
 
 
 class WhisperMenuTests(unittest.TestCase):
+    def setUp(self):
+        self.output = io.StringIO()
+        self.enterContext(patch("sys.stdout", self.output))
+        self.enterContext(patch("sys.stdin", io.StringIO()))
+
+    def console(self):
+        # Cursor on the last row after the help line, as in a scrolled console.
+        screen = MagicMock()
+        screen.GetConsoleScreenBufferInfo.return_value = {
+            "Window": types.SimpleNamespace(Left=0, Right=79, Top=0, Bottom=23),
+            "Size": types.SimpleNamespace(X=80),
+            "CursorPosition": types.SimpleNamespace(Y=23),
+        }
+        console = types.SimpleNamespace(STD_INPUT_HANDLE=-10, STD_OUTPUT_HANDLE=-11,
+                                        GetStdHandle={-10: MagicMock(), -11: screen}.get,
+                                        PyCOORDType=lambda x, y: (x, y), error=OSError)
+        self.enterContext(patch.dict(sys.modules, {"win32console": console, "msvcrt": MagicMock()}))
+        self.enterContext(patch.object(sys.stdin, "isatty", return_value=True))
+        self.enterContext(patch.object(self.output, "isatty", return_value=True))
+        cells = {}
+
+        def read(count, position):
+            x, y = position
+            self.assertEqual((count, x), (1, 1))
+            return cells.get(y, self.output.getvalue().splitlines()[y - 23][x])
+
+        def write(char, position):
+            x, y = position
+            self.assertEqual(x, 1)
+            cells[y] = char
+            return 1
+
+        screen.ReadConsoleOutputCharacter.side_effect = read
+        screen.WriteConsoleOutputCharacter.side_effect = write
+        return screen
+
     def test_fresh_default_and_arrow_navigation(self):
-        keys = iter(("\xe0", "P", "\x00", "H", "\xe0", "H", "\r"))
-        output = io.StringIO()
-        with patch("sys.stdout", output):
-            self.assertEqual(setup.select_whisper_model(setup.DEFAULT_MODEL, lambda: next(keys)), "base")
-        display = output.getvalue()
-        self.assertIn(" > small", display)
-        self.assertIn("\033[3A\r\033[1C>\033[3B\r", display)
-        self.assertIn("\033[5A\r\033[1C>\033[5B\r", display)
-        self.assertIn("Selected: base", display)
+        screen = self.console()
+        keys = iter("x\xe0K\xe0P\x00H\xe0H\xe0H\xe0H\xe0P\r")
+        seen = []
+
+        def read_key():
+            key = next(keys)
+            if key in {"\xe0", "\x00", "\r"}:
+                markers = [screen.ReadConsoleOutputCharacter(1, (1, y)) for y in range(17, 22)]
+                self.assertEqual(markers.count(">"), 1)
+                seen.append(list(setup.MODELS)[markers.index(">")])
+            return key
+
+        self.assertEqual(setup.select_whisper_model(setup.DEFAULT_MODEL, read_key), "tiny")
+        self.assertEqual(seen, ["small", "small", "medium", "small", "base", "tiny", "large-v3", "tiny"])
+        display = self.output.getvalue()
+        self.assertEqual(display.count("Select a Whisper model:"), 1)
+        self.assertIn("Selected: tiny", display)
+        self.assertNotIn("\x1b", display)
 
     def test_existing_and_legacy_model_are_selected_by_default(self):
-        for model in ("medium", "distil-large-v3"):
-            with self.subTest(model=model), patch("sys.stdout", io.StringIO()) as output:
+        self.console()
+        for model in ("small", "medium", "distil-large-v3"):
+            with self.subTest(model=model):
                 self.assertEqual(setup.select_whisper_model(model, lambda: "\r"), model)
-                self.assertIn(f"> {model}", output.getvalue())
+                self.assertIn(f"> {model}", self.output.getvalue())
 
-    def test_escape_cancels_selection(self):
-        with patch("sys.stdout", io.StringIO()), self.assertRaises(KeyboardInterrupt):
-            setup.select_whisper_model("small", lambda: "\x1b")
+    def test_escape_and_interrupt_cancel_selection(self):
+        self.console()
+        for key in ("\x1b", "\x03"):
+            with self.subTest(key=key), self.assertRaises(KeyboardInterrupt):
+                setup.select_whisper_model("small", lambda: key)
+        self.assertNotIn("Selected:", self.output.getvalue())
 
     def test_diarization_menu_defaults_to_yes_and_updates_in_place(self):
+        screen = self.console()
         options = {"Yes": "Yes", "No": "No"}
-        for keys, expected in ((["\r"], "Yes"), (["\xe0", "P", "\r"], "No")):
-            with self.subTest(expected=expected), patch("sys.stdout", io.StringIO()) as output:
+        for keys, expected in (("\r", "Yes"), ("\xe0P\r", "No")):
+            with self.subTest(expected=expected):
                 self.assertEqual(setup._select_option("Use speaker diarization?", options, "Yes",
                                                       iter(keys).__next__), expected)
-                display = output.getvalue()
-                self.assertEqual(display.count("Use speaker diarization?\n > Yes\n   No\n"), 1)
-                self.assertIn(f"Selected: {expected}\n", display)
+                self.assertIn(f"Selected: {expected}\n", self.output.getvalue())
+        self.assertEqual(screen.ReadConsoleOutputCharacter(1, (1, 20)), " ")
+        self.assertEqual(screen.ReadConsoleOutputCharacter(1, (1, 21)), ">")
+        self.assertEqual(self.output.getvalue().count("Use speaker diarization?"), 2)
+        self.assertNotIn("\x1b", self.output.getvalue())
+
+    def test_redirected_streams_use_numbers_retry_invalid_input_and_keep_defaults(self):
+        for stdin_tty, stdout_tty in ((False, True), (True, False), (False, False)):
+            with self.subTest(stdin=stdin_tty, stdout=stdout_tty), \
+                    patch("sys.stdin", io.StringIO("x\n0\n6\n2\n\n")), \
+                    patch.object(sys.stdin, "isatty", return_value=stdin_tty), \
+                    patch.object(self.output, "isatty", return_value=stdout_tty):
+                self.assertEqual(setup.select_whisper_model("small"), "base")
+                self.assertEqual(setup.select_whisper_model("custom"), "custom")
+        self.assertIn("1=tiny, 2=base, 3=small", self.output.getvalue())
+        self.assertNotIn("arrow keys", self.output.getvalue())
+        self.assertNotIn("\x1b", self.output.getvalue())
+
+    def test_eof_does_not_confirm_the_default(self):
+        with self.assertRaises(AppError) as error:
+            setup.select_whisper_model("small")
+        self.assertEqual(error.exception.code, "CONSOLE_REQUIRED")
+
+    def test_unavailable_screen_or_narrow_window_uses_number_prompt(self):
+        screen = self.console()
+        screen.GetConsoleScreenBufferInfo.return_value["Window"].Right = 35
+        with patch("builtins.input", return_value="4"):
+            self.assertEqual(setup.select_whisper_model("small"), "medium")
+            screen.GetConsoleScreenBufferInfo.side_effect = OSError()
+            self.assertEqual(setup.select_whisper_model("small"), "medium")
+        screen.WriteConsoleOutputCharacter.assert_not_called()
+
+    def test_changed_screen_falls_back_without_overwriting_other_rows(self):
+        screen = self.console()
+        screen.ReadConsoleOutputCharacter.side_effect = lambda *_: "?"
+        with patch("builtins.input", return_value="2"):
+            self.assertEqual(setup.select_whisper_model("small", iter("\xe0P").__next__), "base")
+        screen.WriteConsoleOutputCharacter.assert_not_called()
+        self.assertEqual(self.output.getvalue().count("Select a Whisper model:"), 1)
 
 
 class LegacyExtensionMigrationTests(unittest.TestCase):

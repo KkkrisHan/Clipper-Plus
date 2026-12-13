@@ -2,7 +2,7 @@
 	"manifest_version": 3,
 	"name": "Clipper Plus",
 	"version": "0.1.4",
-	"description": "Save web pages and videos as Markdown with highlights, subtitles and optional local video transcription.",
+	"description": "Save web pages and videos as Markdown with highlights, subtitles, optional local transcription, and speaker diarization.",
 	"permissions": [
 		"activeTab",
 		"clipboardWrite",

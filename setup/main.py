@@ -40,9 +40,11 @@ def run(command):
 
 
 def ask(label, default=""):
-    response = input(f"{label}{f' [{default}]' if default else ''}: ").strip()
+    try:
+        response = input(f"{label}{f' [{default}]' if default else ''}: ").strip()
+    except (EOFError, OSError):
+        raise AppError("CONSOLE_REQUIRED", "No input received. Run Setup in a console or supply a response on stdin.") from None
     return response or default
-
 
 
 def select_whisper_model(current, read_key=None):
@@ -54,58 +56,89 @@ def select_whisper_model(current, read_key=None):
     return _select_option("Select a Whisper model:", options, current, read_key)
 
 
-def _select_option(prompt, options, current, read_key=None):
-    if read_key is None:
-        import msvcrt
-        if not sys.stdin.isatty():
-            raise AppError("CONSOLE_REQUIRED", "Run Setup in an interactive Windows console to select an option.")
-        read_key = msvcrt.getwch
+def _select_number(choices, selected):
+    numbers = {str(index): choice for index, choice in enumerate(choices, 1)}
+    legend = ", ".join(f"{number}={choice}" for number, choice in numbers.items())
+    print(f"Choose by number: {legend}")
+    while True:
+        answer = ask("Enter a number", str(selected + 1))
+        if answer in numbers:
+            return numbers[answer]
+        print(f"Enter a number from 1 to {len(choices)}.")
 
-    choices = list(options)
-    selected = choices.index(current)
 
-    print(f"\n{prompt}")
-    for index, label in enumerate(options.values()):
-        print(f" {'>' if index == selected else ' '} {label}")
-
-    print("Use Up/Down arrow keys to select. Press Enter to confirm.", flush=True)
-
-    def update_pointer(index, pointer):
-        offset = len(options) - index + 1
-        return f"\033[{offset}A\r\033[1C{pointer}\033[{offset}B\r"
-
+def _choose_from_menu(choices, selected, lines, read_key):
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        return _select_number(choices, selected)
     try:
-        sys.stdout.write("\033[?25l")
-        sys.stdout.flush()
+        import msvcrt
+        import win32console
+    except ImportError:
+        return _select_number(choices, selected)
 
+    help_text = "Use Up/Down arrow keys to select. Press Enter to confirm."
+    try:
+        keyboard = win32console.GetStdHandle(win32console.STD_INPUT_HANDLE)
+        screen = win32console.GetStdHandle(win32console.STD_OUTPUT_HANDLE)
+        if keyboard is None or screen is None:
+            return _select_number(choices, selected)
+        keyboard.GetConsoleMode()
+        window = screen.GetConsoleScreenBufferInfo()["Window"]
+        # Leave a spare column to prevent wrapping, and a row for the cursor.
+        if (window.Right - window.Left < max(map(len, [*lines, help_text]))
+                or window.Bottom - window.Top < len(lines) + 2):
+            return _select_number(choices, selected)
+
+        print(help_text, flush=True)
+        # Anchor after printing so scrolling at the bottom of the buffer is accounted for.
+        info = screen.GetConsoleScreenBufferInfo()
+        top = info["CursorPosition"].Y - len(lines) - 1
+        if top < 0:
+            return _select_number(choices, selected)
+
+        def marker(index):
+            return win32console.PyCOORDType(1, top + index)
+
+        read_key = read_key or msvcrt.getwch
         while True:
             key = read_key()
-
             if key == "\r":
-                sys.stdout.write(update_pointer(selected, " "))
-                print(f"Selected: {choices[selected]}", flush=True)
                 return choices[selected]
-
             if key in {"\x1b", "\x03"}:
                 raise KeyboardInterrupt
+            if key not in {"\x00", "\xe0"}:
+                continue
+            direction = {"H": -1, "P": 1}.get(read_key())
+            if not direction:
+                continue
 
-            if key in {"\x00", "\xe0"}:
-                direction = {"H": -1, "P": 1}.get(read_key())
+            target = (selected + direction) % len(choices)
+            # A resize or wrapped custom model name can invalidate the saved rows.
+            current = screen.GetConsoleScreenBufferInfo()
+            if (current["Size"].X != info["Size"].X
+                    or current["CursorPosition"].Y != info["CursorPosition"].Y
+                    or screen.ReadConsoleOutputCharacter(1, marker(selected)) != ">"
+                    or screen.ReadConsoleOutputCharacter(1, marker(target)) != " "):
+                break
+            if screen.WriteConsoleOutputCharacter(" ", marker(selected)) != 1:
+                break
+            if screen.WriteConsoleOutputCharacter(">", marker(target)) != 1:
+                break
+            selected = target
+    except (OSError, win32console.error):
+        # A console can disappear or lack screen-buffer access despite isatty().
+        pass
+    return _select_number(choices, selected)
 
-                if direction:
-                    previous = selected
-                    selected = (selected + direction) % len(options)
 
-                    sys.stdout.write(
-                        update_pointer(previous, " ")
-                        + update_pointer(selected, ">")
-                    )
-                    sys.stdout.flush()
-
-    finally:
-        sys.stdout.write("\033[?25h")
-        sys.stdout.flush()
-
+def _select_option(prompt, options, current, read_key=None):
+    choices = list(options)
+    selected = choices.index(current)
+    lines = [f" {'>' if index == selected else ' '} {label}" for index, label in enumerate(options.values())]
+    print(f"\n{prompt}", *lines, sep="\n", flush=True)
+    choice = _choose_from_menu(choices, selected, lines, read_key)
+    print(f"Selected: {choice}", flush=True)
+    return choice
 
 
 def discover_chrome_extensions(user_data=None):
