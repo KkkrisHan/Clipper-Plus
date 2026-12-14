@@ -244,6 +244,10 @@ try {
     $issues.Clear()
     $records = @($core,$external,$other,$path,$multi,$native)
     Check (@(Get-PythonPlans $records).Count -eq 0 -and !$issues.Count) 'orphaned PythonCore without installer'
+    $startup = New-Record 'Software\Microsoft\Windows\CurrentVersion\Run' @{VideoMind=$engine;Other='keep'}
+    Update-Registrations ($records + $startup) $true -StartupOnly
+    Check (!$native.Data.ContainsKey('') -and !$startup.Data.ContainsKey('VideoMind') -and $startup.Data.Other -eq 'keep' -and
+        $core.Data.Count -eq 3 -and $path.Data.Path.Contains('%CLIPPER_TEST_PATH%')) 'early startup removal leaves Python and PATH intact'
     Update-Registrations $records $true
     Check ($path.Data.Path -ceq ('C:\other;;'+$root+'2;C:\end;') -and $path.Types.Path -eq 'ExpandString') 'mixed raw PATH'
     Check ($multi.Data.ContainsKey('Path') -and $multi.Data.Path -eq '') 'empty PATH retained'
@@ -280,15 +284,162 @@ try {
     } finally { $locked.Dispose() }
     $null = [ClipperTree]::Walk($root,$identity,$true)
     Check (![IO.Directory]::Exists($root) -and [IO.File]::Exists("$base\outside\global-pip.txt")) 'retry removes broken venv and junction only'
+    # This executable only holds a disposable path or contends for a test mutex.
+    $lockerExe = "$base\locker.exe"
+    Add-Type -OutputAssembly $lockerExe -OutputType ConsoleApplication -TypeDefinition @'
+using System;
+using System.IO;
+using System.Threading;
+class Locker {
+    static int Main(string[] args) {
+        if (args[0] == "startup") {
+            using (var gate = new Mutex(false, args[1])) return gate.WaitOne(200) ? 1 : 0;
+        }
+        FileStream stream = null;
+        if (Directory.Exists(args[0])) Environment.CurrentDirectory = args[0];
+        else stream = File.Open(args[0], FileMode.Open, FileAccess.Read, (FileShare)int.Parse(args[2]));
+        using (var ready = EventWaitHandle.OpenExisting(args[1])) ready.Set();
+        using (var release = EventWaitHandle.OpenExisting(args[1] + "-release")) release.WaitOne(60000);
+        if (stream != null) stream.Dispose();
+        return 0;
+    }
+}
+'@
+    function Start-Locker($path, $share=3, $exe=$lockerExe) {
+        $name = [guid]::NewGuid().ToString()
+        $ready = [Threading.EventWaitHandle]::new($false,'ManualReset',$name)
+        $release = [Threading.EventWaitHandle]::new($false,'ManualReset',"$name-release")
+        try {
+            $child = Start-Process -FilePath $exe -WindowStyle Hidden -PassThru -WorkingDirectory $base -ArgumentList ('"'+$path+'" '+$name+' '+$share)
+            $child | Add-Member NoteProperty Release $release
+            if (!$ready.WaitOne(10000)) { Stop-Locker $child; throw 'Fixture did not start' }
+            return $child
+        } finally { $ready.Dispose() }
+    }
+    function Stop-Locker($child) {
+        $null = $child.Release.Set()
+        if (!$child.WaitForExit(5000)) { $child.Kill(); $child.WaitForExit() }
+        $child.Release.Dispose()
+        $child.Dispose()
+    }
+    function Find-Lock {
+        $locks = [Collections.Generic.List[ClipperTree+Failure]]::new()
+        $failures = [ClipperTree]::Walk($root,$identity,$true,$false,$locks)
+        if ($locks.Count -ne 1 -or $locks[0].Operation -ne 'CreateFile') { throw "Unexpected deletion result: $failures" }
+        return $locks[0]
+    }
+
+    & {
+        $sid = [guid]::NewGuid().ToString()
+        $gate = Enter-StartupLock
+        try {
+            $contender = Start-Process -FilePath $lockerExe -WindowStyle Hidden -PassThru -Wait -ArgumentList "startup Local\VideoMind-EngineStart-$sid"
+            Check ($contender.ExitCode -eq 0) 'engine launch waits behind the uninstall mutex'
+        } finally { $gate.ReleaseMutex(); $gate.Dispose() }
+    }
+    $null = [IO.Directory]::CreateDirectory("$root\runtime")
+    $identity = [ClipperTree]::Identity($root)
+    $child = Start-Locker "$root\runtime"
+    try {
+        $lock = Find-Lock
+        Check ($lock.Path.EndsWith('\runtime') -and (Test-StillBlocked $lock $child)) 'subdirectory owner and incompatible delete share'
+        $item = Get-CimInstance Win32_Process -Filter "ProcessId=$($child.Id)" | Select-Object ProcessId,SessionId,ExecutablePath,CreationDate
+        $item.CreationDate = $item.CreationDate.AddSeconds(-1)
+        $changed = $false
+        try { Get-CheckedProcess $item } catch { $changed = $_.Exception.Message -match 'identity changed' }
+        Check ($changed -and !$child.HasExited) 'changed creation time blocks PID reuse'
+        & {
+            function Read-Host { 'N' }
+            Check (!(Resolve-FileLock $lock @{}) -and !$child.HasExited) 'refused graceful close preserves the application'
+        }
+        & {
+            function Read-Host($prompt) { if ($prompt -like 'Force*') { 'N' } else { 'Y' } }
+            Check (!(Resolve-FileLock $lock @{}) -and !$child.HasExited) 'graceful consent does not authorize force'
+        }
+        & {
+            function Read-Host {
+                $null = $child.Release.Set()
+                $null = $child.WaitForExit(3000)
+                'Y'
+            }
+            Check ((Resolve-FileLock $lock @{}) -and $child.ExitCode -eq 0) 'exit during prompt is not force-stopped'
+        }
+    } finally { Stop-Locker $child }
+    $file = "$root\shared.dat"
+    [IO.File]::WriteAllText($file,'fixture')
+    $child = Start-Locker $file
+    try {
+        $reader = Start-Locker $file 7
+        try {
+            $lock = Find-Lock
+            $owners = $lock.Inspect($root,$identity)
+            Check ($owners -contains $child.Id -and $owners -contains $reader.Id) 'multiple owners identified on the same file'
+            & {
+                function Read-Host { throw 'Ambiguous handles must not authorize a stop' }
+                Check (!(Resolve-FileLock $lock @{}) -and !$reader.HasExited) 'compatible reader is not blamed'
+                $unknown = [pscustomobject]@{Path=$file;DeleteBlocked=$true}
+                $unknown | Add-Member ScriptMethod Inspect { ,([int[]]@()) }
+                Check (!(Resolve-FileLock $unknown @{})) 'unavailable owner list requires manual resolution'
+            }
+            $null = $child.Release.Set()
+            $null = $child.WaitForExit(3000)
+            Check (!(Test-StillBlocked $lock $reader)) 'manual unlock leaves only a compatible reader'
+            $null = [ClipperTree]::Walk($root,$identity,$true)
+            Check (![IO.Directory]::Exists($root) -and !$reader.HasExited) 'delete-sharing reader survives successful removal'
+        } finally { Stop-Locker $reader }
+    } finally { Stop-Locker $child }
+    $null = [IO.Directory]::CreateDirectory($root)
+    $identity = [ClipperTree]::Identity($root)
+    $child = Start-Locker $root
+    try {
+        $lock = Find-Lock
+        Check ($lock.Path.EndsWith($root) -and (Test-StillBlocked $lock $child)) 'project root lock detected'
+        & {
+            function Invoke-CimMethod { throw 'Access denied fixture' }
+            function Read-Host { throw 'Cannot prompt for an unverifiable process' }
+            Check (!(Resolve-FileLock $lock @{}) -and !$child.HasExited) 'process access denied fails closed'
+        }
+        & {
+            # Simulate the shell using only the fixture process and no desktop windows.
+            $shell = [ClipperTree]::ShellPid()
+            $state = @{restored=$false;requested=$false}
+            function Get-CimInstance { @{Name='explorer.exe';ExecutablePath="$env:SystemRoot\explorer.exe";ProcessId=$shell} }
+            function Get-CheckedProcess { [Diagnostics.Process]::GetProcessById($child.Id) }
+            function Test-StillBlocked { $true }
+            function Read-Host($prompt) {
+                if ($prompt -like 'Restart Windows Explorer*') { $state.requested=$true; return 'Y' }
+                throw 'Force prompt interrupted'
+            }
+            function Restore-Explorer { $state.restored=$true }
+            $fake = [pscustomobject]@{Path=$root;DeleteBlocked=$true}
+            $fake | Add-Member ScriptMethod Inspect { ,([int[]]@($shell)) }
+            try { Resolve-FileLock $fake @{} } catch { if ($_.Exception.Message -ne 'Force prompt interrupted') { throw } }
+            Check ($state.requested -and $state.restored -and !$child.HasExited) 'Explorer recovery runs even when close fails'
+        }
+        & {
+            function Read-Host($prompt) {
+                if (!$prompt.Contains("PID $($child.Id) ")) { throw 'Unexpected target' }
+                'Y'
+            }
+            Check ((Resolve-FileLock $lock @{}) -and $child.HasExited) 'separate force authorization stops the isolated blocker'
+        }
+    } finally { Stop-Locker $child }
+    $null = [ClipperTree]::Walk($root,$identity,$true)
+
     # Use the real batch file, supervisor, worker and helper, with only OS integrations replaced.
     $mocks = @'
 function Get-RegistryRecords { }
-function Update-LogonTask { }
-function Stop-ProjectProcesses { }
+function Update-LogonTask($clean) { if ($clean) { $script:startupRemoved = $true } }
+function Stop-ProjectProcesses {
+    if (!$script:startupRemoved) { throw 'Unexpected process stop before startup removal' }
+    $contender = [Threading.Mutex]::OpenExisting("Local\VideoMind-EngineStart-$sid")
+    try { if ($contender.WaitOne(0)) { throw 'Engine could restart during cleanup' } }
+    finally { $contender.Dispose() }
+}
 function Invoke-PythonRemoval { throw 'Unexpected real installer' }
 function Set-RegistryEntry { throw 'Unexpected registry write' }
 '@
-    foreach ($mode in 'empty','complete','locked','denied') {
+    foreach ($mode in 'empty','complete','host','locked','denied') {
         $null = [IO.Directory]::CreateDirectory("$root\setup")
         Copy-Item -LiteralPath "$repo\uninstall.bat" -Destination $root
         foreach ($file in 'uninstall-registry.ps1','uninstall-python.ps1','uninstall-files.cs') {
@@ -306,21 +457,46 @@ function Set-RegistryEntry { throw 'Unexpected registry write' }
         $code = [IO.File]::ReadAllText("$repo\setup\uninstall.ps1")
         $marker = 'if ($MyInvocation.InvocationName'
         if (!$code.Contains($marker)) { throw 'Missing mock insertion point' }
-        [IO.File]::WriteAllText("$root\setup\uninstall.ps1",$code.Replace($marker,$mocks+[Environment]::NewLine+$marker))
+        $code = $code.Replace($marker,$mocks+[Environment]::NewLine+$marker)
+        $code = $code.Replace('Local\VideoMind-EngineStart-',('Local\ClipperTest-' + [guid]::NewGuid()))
+        [IO.File]::WriteAllText("$root\setup\uninstall.ps1",$code)
         $env:TEMP = $base
         $env:TMP = $base
+        if ($mode -eq 'host') {
+            $hostDir = "$root\runtime\host\videomind-host"
+            $null = [IO.Directory]::CreateDirectory($hostDir)
+            Copy-Item -LiteralPath $lockerExe -Destination "$hostDir\videomind-host.exe"
+            $child = Start-Locker $root 3 "$hostDir\videomind-host.exe"
+        }
         if ($mode -eq 'locked') { $lock = [IO.File]::Open("$root\busy.dat",'CreateNew','Write','None') }
         try {
             'Y' | & "$root\uninstall.bat"
             $exitCode = $LASTEXITCODE
-        } finally { if ($mode -eq 'locked') { $lock.Dispose() } }
+            if ($mode -eq 'host') { Check $child.HasExited 'helper automatically stops a verified host' }
+        } finally {
+            if ($mode -eq 'locked') { $lock.Dispose() }
+            if ($mode -eq 'host') { Stop-Locker $child }
+        }
         $audit = Get-ChildItem -LiteralPath "$base\ClipperPlus-Uninstall" -Filter '*.log' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
         $log = [IO.File]::ReadAllText($audit.FullName)
         if ($mode -eq 'denied') {
             Check ($exitCode -ne 0 -and [IO.File]::Exists("$root\uninstall.bat") -and $log -notmatch '\[OK\]') 'failed audit retains launcher and returns error'
         } elseif ($mode -eq 'locked') {
             $helper = [IO.Path]::ChangeExtension($audit.FullName,'ps1')
-            Check ($exitCode -ne 0 -and [IO.File]::Exists($helper) -and $log -match 'RETRY 6.*busy.dat' -and $log -notmatch '\[OK\]') 'helper reports persistent lock and survives'
+            Check ($exitCode -ne 0 -and [IO.File]::Exists($helper) -and $log -match 'CreateFile .*busy.dat \(32\)' -and
+                $log -match "powershell.exe PID $PID " -and $log -match 'Associated Handles' -and $log -match '\[RESUME\]' -and $log -notmatch '\[OK\]') 'helper reports persistent lock and survives'
+            $lock = [IO.File]::Open("$root\busy.dat",'Open','Write','None')
+            try {
+                @('Y') * 5 | & $ps -NoProfile -ExecutionPolicy Bypass -File $helper
+                Check ($LASTEXITCODE -eq 1 -and [IO.File]::ReadAllText($audit.FullName) -match 'RETRY 6.*busy.dat') 'manual retry is bounded'
+            } finally { $lock.Dispose() }
+            [IO.Directory]::Move($root,"$base\original")
+            $null = [IO.Directory]::CreateDirectory($root)
+            [IO.File]::WriteAllText("$root\keep.txt",'unrelated')
+            & $ps -NoProfile -ExecutionPolicy Bypass -File $helper
+            Check ($LASTEXITCODE -eq 1 -and [IO.File]::Exists("$root\keep.txt")) 'resume refuses a replacement root'
+            [IO.Directory]::Move($root,"$base\replacement")
+            [IO.Directory]::Move("$base\original",$root)
             & $ps -NoProfile -ExecutionPolicy Bypass -File $helper
             Check ($LASTEXITCODE -eq 0 -and ![IO.File]::Exists($helper) -and ![IO.Directory]::Exists($root)) 'preserved helper retries after unlock'
         } else {

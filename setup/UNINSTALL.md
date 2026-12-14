@@ -13,6 +13,19 @@
 
 The report for each run lives under `%TEMP%\ClipperPlus-Uninstall\`. Unresolved ownership, permission failures or failed verification prevent the final directory deletion. Earlier successful changes are not rolled back. If deletion has begun and a file stays locked, some files may already be gone. The log lists remaining errors and the surviving helper for retry.
 
+## File locks and recovery
+
+After confirmation and the ownership audit, the supervisor takes the same per-user, per-session startup mutex as Setup, Native Host and the logon launcher. It holds that mutex across the worker and deletion helper. The worker removes and verifies the owned host registration, Run entries and logon task before stopping project processes. A standalone retry takes the mutex itself. Avoid launching the executables directly or rerunning Setup during removal.
+
+For error 32 the log names the failing API and path. The helper rechecks the protected path and probes [delete access](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew) with all sharing allowed. This distinguishes a denied delete request from a conflict with the stricter sharing used to pin the tree. On supported filesystems, [POSIX disposition](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntddk/ns-ntddk-_file_disposition_information_ex) lets compatible readers finish without keeping the name in the directory.
+
+[Restart Manager](https://learn.microsoft.com/en-us/windows/win32/api/restartmanager/nf-restartmanager-rmgetlist) rejects registered directory paths. The helper instead queries a metadata handle with NtQueryInformationFile for both files and directories. Microsoft reserves [FileProcessIdsUsingFileInformation](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/ne-wdm-_file_information_class) for system use. Results depend on Windows and the filesystem, can change and do not include each handle's share flags. An empty list never proves the path is free.
+
+- Verified project processes stop automatically. Other applications qualify for a close request only when delete access still fails and a single owner is reported. The helper checks the process handle, start time, path, account, session, critical status and protection level. It never closes another process's handles.
+- Save work first. A graceful close and a forced stop require separate confirmations. For the desktop shell, the first prompt explicitly offers an Explorer restart. The helper checks that the shell returns, starting Explorer if necessary. Separate Explorer windows can be closed manually.
+- With several possible owners, unknown ownership, access restrictions or declined consent, close the relevant applications or tabs yourself. Move terminals outside the project. In Resource Monitor, search **CPU > Associated Handles** for the affected path. Choose **Y** to retry or **N** to stop. After at most six passes the helper exits with an error if the directory remains.
+- Use the exact **[RESUME]** command from the log under the same Windows account. The helper rechecks the directory identity and retries only final deletion. Successful removal deletes the helper and retains the log.
+
 ## Windows coverage
 
 The scan covers both registry views for relevant software keys in HKCU, HKLM and other loaded user profiles under HKU. It reads the HKCU and HKLM backing keys for HKCR to avoid editing a merged registration twice. Shared environment and current-user Windows Installer data are inspected once.
@@ -43,10 +56,10 @@ The reported Python 3.13.17 failure occurs when a previous installation remains 
 
 | Check | Result |
 | --- | --- |
-| Windows PowerShell 5.1.26100.10248 | All four PowerShell files parsed. 50 checks passed using a disposable HKCU key, mock records and temporary projects. |
+| Windows PowerShell 5.1.26100.10248 | 105 uninstall checks passed with a disposable HKCU key, mock records, isolated lock holders and temporary projects. Explorer restart used a stand-in. |
 | Python unittest discovery | 284 passed outside the sandbox after sandboxed Windows pipe failures. |
 | Extension Vitest and TypeScript | 429 tests in 32 files passed. Type checking passed. |
 | Builds | CLI, API, Chromium, Firefox and Safari passed. Webpack reported bundle-size warnings. |
 | Live read-only check | Detected the current host, logon task and both engine processes. No Python removal was selected. The signed cached installer matched its registered ID and rejected a different ID. |
 
-The launcher was cancelled on the development checkout. Real directory removal ran only on temporary fixtures. Task deletion, process termination and the official Python uninstall still require a disposable Windows test. Install with no external Python, uninstall, verify the log and reinstall into a similarly named second folder. Repeat after deleting the first Python directory while retaining registration state. Also repeat with an independent same-version Python and check its interpreter, packages and PATH afterward.
+Real directory removal and process termination ran only on disposable fixtures. Live Explorer restart, task deletion and the official Python uninstall still require a disposable Windows test. Install with no external Python, uninstall, verify the log and reinstall into a similarly named second folder. Repeat after deleting the first Python directory while retaining registration state. Also repeat with an independent same-version Python and check its interpreter, packages and PATH afterward.

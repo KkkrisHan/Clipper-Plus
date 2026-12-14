@@ -122,9 +122,10 @@ function Set-RegistryEntry($record, $name, $replacement, $prune) {
     } finally { $base.Dispose() }
 }
 
-function Update-Registrations($records, [bool]$clean) {
+function Update-Registrations($records, [bool]$clean, [switch]$StartupOnly) {
     $seen = @{}
     foreach ($r in $records) {
+        if ($StartupOnly -and $r.Branch -notmatch '\\(NativeMessagingHosts\\[^\\]+|Run|RunOnce)$') { continue }
         $isCore = $r.Branch.StartsWith("$coreKey\",'OrdinalIgnoreCase')
         $environment = $r.Branch -in 'Environment',$machineEnv
         $isHost = $r.Branch -eq $nativeKey
@@ -144,6 +145,7 @@ function Update-Registrations($records, [bool]$clean) {
             )
             if (!$owned -and !(Test-Reference $text)) { continue }
             $dedup = "$($r.Hive)\$($r.Path)|$name|$(@($value) -join [char]0)"
+            if ($StartupOnly) { $dedup += "|$($r.View)" }
             if ($seen[$dedup]) { continue }
             $seen[$dedup] = $true
             Write-Audit "[FOUND] $label"

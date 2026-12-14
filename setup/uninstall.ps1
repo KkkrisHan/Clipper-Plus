@@ -120,31 +120,154 @@ function Test-ProjectProcess($process, $engineIds = @()) {
         ($process.CommandLine -replace '^(?:"[^"]+"|\S+)\s*','') -match [regex]::Escape("$root\runtime\"))
 }
 
+function Enter-StartupLock {
+    # Same per-session mutex as engine_lifecycle._start_lock (Setup, logon and Native Host).
+    $gate = [Threading.Mutex]::new($false,"Local\VideoMind-EngineStart-$sid")
+    try {
+        if (!$gate.WaitOne(30000)) { throw 'Engine startup or setup is still busy. Retry later.' }
+    } catch [Threading.AbandonedMutexException] {
+        # WaitOne transferred ownership.
+    } catch { $gate.Dispose(); throw }
+    return $gate
+}
+
+function Get-CheckedProcess($item) {
+    if (!$item.ExecutablePath -or !$item.CreationDate -or $item.ProcessId -in 0,4,$PID -or
+        $item.SessionId -ne [Diagnostics.Process]::GetCurrentProcess().SessionId -or !$item.SessionId) {
+        throw 'Protected or unverifiable process'
+    }
+    try { $p = [Diagnostics.Process]::GetProcessById($item.ProcessId) }
+    catch [ArgumentException] { return }
+    try {
+        # Hold the same process through the prompt and exit check. CIM truncates to microseconds.
+        $null = $p.Handle
+        if ($p.Path -ne $item.ExecutablePath -or [Math]::Abs(($p.StartTime - $item.CreationDate).Ticks) -ge 10) {
+            throw 'Process identity changed'
+        }
+        if (![ClipperTree]::CanStop($p.Handle) -or
+            ($p.Path.StartsWith("$env:SystemRoot\",'OrdinalIgnoreCase') -and $p.Path -ne "$env:SystemRoot\explorer.exe") -or
+            (Invoke-CimMethod -InputObject $item -MethodName GetOwnerSid).Sid -ne $sid) {
+            throw 'Protected, critical or other-user process'
+        }
+        return $p
+    } catch {
+        try { if (!$p.HasExited) { throw } } finally { $p.Dispose() }
+    }
+}
+
+function Stop-CheckedProcess($p) {
+    if ($p.HasExited) { return }
+    if (![ClipperTree]::CanStop($p.Handle)) { throw "Cannot safely stop PID $($p.Id)" }
+    try { $p.Kill() } catch { if (!$p.HasExited) { throw } }
+    if (!$p.WaitForExit(10000)) { throw "Process did not exit: PID $($p.Id)" }
+    Write-Audit "[CLEAN] Stopped $($p.Id)"
+}
+
 function Stop-ProjectProcesses([bool]$clean) {
     $filter = "Name='python.exe' OR Name='pythonw.exe' OR Name='ffmpeg.exe' OR Name='ffprobe.exe' OR Name='deno.exe' OR Name='videomind-host.exe'"
     $items = @(Get-CimInstance Win32_Process -Filter $filter)
-    $engineIds = @($items | Where-Object { $_.Name -match '^pythonw?\.exe$' -and (Test-ProjectProcess $_) } | ForEach-Object { $_.ProcessId })
+    $engines = @($items | Where-Object { $_.Name -match '^pythonw?\.exe$' -and (Test-ProjectProcess $_) })
     foreach ($item in $items) {
+        # A reused parent PID cannot establish ownership of an older tool process.
+        $engineIds = @(foreach ($engine in $engines) {
+            if ($engine.SessionId -eq $item.SessionId -and $engine.CreationDate -and $engine.CreationDate -le $item.CreationDate) {
+                $engine.ProcessId
+            }
+        })
         if (!(Test-ProjectProcess $item $engineIds)) {
-            if (Test-InRoot $item.ExecutablePath) { Add-Issue "Close unverified process $($item.ExecutablePath) PID $($item.ProcessId) before retrying." }
+            if (!$clean -and (Test-InRoot $item.ExecutablePath)) { Add-Issue "Close unverified process $($item.ExecutablePath) PID $($item.ProcessId) before retrying." }
             continue
         }
         $label = "$($item.ExecutablePath) PID $($item.ProcessId)"
         if (!$clean) { Add-Issue "Process remains: $label"; continue }
-        $p = Get-Process -Id $item.ProcessId -ErrorAction SilentlyContinue
-        if (!$p) { continue }
         try {
-            # Pin the process handle before checking for PID reuse.
-            $null = $p.Handle
-            if ($p.Path -ne $item.ExecutablePath -or [Math]::Abs(($p.StartTime - $item.CreationDate).TotalMilliseconds) -gt 2) {
-                throw "Process identity changed: $label"
+            $p = Get-CheckedProcess $item
+            if ($p) {
+                try { Stop-CheckedProcess $p } finally { $p.Dispose() }
+                Write-Audit "[CLEAN] Verified exit of $label"
             }
-            $p.Kill()
-            if (!$p.WaitForExit(10000)) { throw "Process did not exit: $label" }
-            Write-Audit "[CLEAN] Stopped $label"
-        } catch { if (!$p.HasExited) { throw "Cannot stop $label - $($_.Exception.Message)" } }
-        finally { $p.Dispose() }
+        } catch { throw "Cannot stop $label - $($_.Exception.Message)" }
     }
+}
+
+function Test-StillBlocked($lock, $p, $project = $false) {
+    if ($p.HasExited) { return $false }
+    $owners = $lock.Inspect($root,$identity)
+    return $lock.DeleteBlocked -and ($project -or $owners.Count -eq 1) -and $owners -contains $p.Id -and !$p.HasExited
+}
+
+function Restore-Explorer {
+    # Windows may already have restarted the shell.
+    for ($i = 0; $i -lt 40; $i++) {
+        if ([ClipperTree]::ShellPid()) { Write-Audit '[CHECK] Explorer shell is running'; return }
+        if ($i -eq 8) { Start-Process -FilePath "$env:SystemRoot\explorer.exe" -WorkingDirectory $env:SystemRoot }
+        Start-Sleep -Milliseconds 250
+    }
+    throw 'Explorer did not return. Use Task Manager > Run new task > explorer.exe.'
+}
+
+function Resolve-FileLock($lock, $asked) {
+    $owners = $lock.Inspect($root,$identity)
+    if ($null -eq $owners) {
+        Write-Audit "[CHECK] Delete access available for $($lock.Path)"
+        return $true
+    }
+    if (!$owners.Count) {
+        Write-Audit "[LOCKED] Owner unknown for $($lock.Path)"
+        return $false
+    }
+    $single = $lock.DeleteBlocked -and $owners.Count -eq 1
+    $retry = $false
+    foreach ($ownerId in $owners) {
+        try { $item = Get-CimInstance Win32_Process -Filter "ProcessId=$ownerId" }
+        catch { Write-Audit "[KEEP] Cannot inspect PID $ownerId for $($lock.Path) - $($_.Exception.Message)"; continue }
+        if (!$item) { Write-Audit "[CHECK] PID $ownerId exited"; $retry = $true; continue }
+        $label = "$($item.Name) PID $ownerId [$($item.ExecutablePath)]"
+        $project = Test-ProjectProcess $item
+        $explorer = $item.ExecutablePath -eq "$env:SystemRoot\explorer.exe"
+        $kind = if ($project) { 'Clipper Plus' } elseif ($explorer) { 'Explorer' } else { 'Application' }
+        $evidence = if ($single) { 'sole reported owner' } else { 'possible owner, may share delete access' }
+        Write-Audit "[LOCKED] $kind $label - $($lock.Path) ($evidence)"
+        if ((!$single -and !$project) -or $asked[$ownerId]) { continue }
+        $asked[$ownerId] = $true
+        try { $p = Get-CheckedProcess $item }
+        catch { Write-Audit "[KEEP] $label - $($_.Exception.Message)"; continue }
+        if (!$p) { $retry = $true; continue }
+        $restore = $false
+        try {
+            if (!(Test-StillBlocked $lock $p $project)) { $retry = $true; continue }
+            if (!$project) {
+                if ($explorer -and [ClipperTree]::ShellPid() -ne $ownerId) {
+                    Write-Audit '[KEEP] Close the separate Explorer window manually.'
+                    return $false
+                }
+                $action = if ($explorer) { 'Restart Windows Explorer' } else { 'Request graceful close of' }
+                Write-Audit '[WARN] Closing applications may lose unsaved work. Save your work first.'
+                if ((Read-Host "$action ${label}? (Y/N)") -ne 'Y') {
+                    Write-Audit "[KEEP] Close declined for $label"
+                    return $false
+                }
+                if (!(Test-StillBlocked $lock $p)) { return $true }
+                if (![ClipperTree]::CanStop($p.Handle)) { throw "Cannot safely close $label" }
+                $restore = $explorer
+                Write-Audit "[CLEAN] Requested close of $label"
+                if ($p.CloseMainWindow() -and $p.WaitForExit(5000)) { return $true }
+                if (!(Test-StillBlocked $lock $p)) { return $true }
+                Write-Audit "[WARN] $label is still blocking deletion. Force stopping can discard unsaved work."
+                if ((Read-Host "Force stop ${label}? (Y/N)") -ne 'Y') {
+                    Write-Audit "[KEEP] Force stop declined for $label"
+                    return $false
+                }
+                if (!(Test-StillBlocked $lock $p)) { return $true }
+            }
+            Stop-CheckedProcess $p
+            $retry = $true
+        } finally {
+            $p.Dispose()
+            if ($restore) { Restore-Explorer }
+        }
+    }
+    return $retry
 }
 
 function Invoke-Deletion {
@@ -154,11 +277,19 @@ function Invoke-Deletion {
         catch [ArgumentException] { $parent = $null }
         if ($parent -and $parent.StartTime.ToUniversalTime().Ticks -eq $started) { $parent.WaitForExit() }
         Assert-Project $root
+        if ([Security.Principal.WindowsIdentity]::GetCurrent().User.Value -ne $sid) { throw 'Resume under the original Windows account.' }
         Add-Type -TypeDefinition $treeSource
+        # A manually resumed helper has no supervisor holding the startup mutex.
+        $ready = $null
+        if ([Threading.EventWaitHandle]::TryOpenExisting($readyName,[ref]$ready)) {
+            try { if (!$ready.WaitOne(0)) { throw 'Startup lock was not acquired.' } }
+            finally { $ready.Dispose() }
+        } else { $gate = Enter-StartupLock }
         Write-Audit "[CLEAN] Removing project directory $root"
         for ($attempt = 1; $attempt -le 6; $attempt++) {
             if ([ClipperTree]::Identity($root) -ne $identity) { throw "Replaced project directory $root" }
-            $errors = [ClipperTree]::Walk($root,$identity,$true)
+            $locks = [Collections.Generic.List[ClipperTree+Failure]]::new()
+            $errors = [ClipperTree]::Walk($root,$identity,$true,$false,$locks)
             if (!(Test-Path -LiteralPath $root)) {
                 if ($errors.Count) { throw ($errors -join [Environment]::NewLine) }
                 [IO.File]::Delete($PSCommandPath)
@@ -166,18 +297,31 @@ function Invoke-Deletion {
                 exit 0
             }
             foreach ($failure in $errors) { Write-Audit "[RETRY $attempt] $failure" }
-            Start-Sleep -Seconds 2
+            if ($attempt -eq 6) { break }
+            $asked = @{}
+            $retry = $false
+            foreach ($lock in $locks) {
+                if (Resolve-FileLock $lock $asked) { $retry = $true }
+            }
+            if (!$retry) {
+                Write-Audit '[ACTION] Close folder windows and apps using the listed paths. Check Resource Monitor > CPU > Associated Handles. Move terminals outside the project.'
+                if ((Read-Host 'Retry after manual cleanup? (Y/N)') -ne 'Y') { break }
+            }
+            Write-Audit '[CHECK] Rechecking directory access'
         }
-        throw "Close applications locking files under $root, then retry $PSCommandPath"
+        throw 'Project directory still present.'
     } catch {
         Write-Audit "[ERROR] Directory removal failed for $root - $($_.Exception.Message)"
+        Write-Audit "[RESUME] After resolving the issue, run powershell.exe -NoProfile -ExecutionPolicy Bypass -File ""$PSCommandPath"""
         exit 1
+    } finally {
+        if ($gate) { $gate.ReleaseMutex(); $gate.Dispose() }
     }
 }
 
 function Start-Deletion($identity) {
     $helper = [IO.Path]::ChangeExtension($report,'ps1')
-    $variables = @{ root=$root; identity=$identity; report=$report; parentId=$PID
+    $variables = @{ root=$root; identity=$identity; sid=$sid; report=$report; parentId=$PID; readyName=$readyName
         started=[Diagnostics.Process]::GetCurrentProcess().StartTime.ToUniversalTime().Ticks }
     $stream = [IO.File]::Open($helper,'CreateNew','Write','None')
     $writer = [IO.StreamWriter]::new($stream,[Text.UTF8Encoding]::new($true))
@@ -186,8 +330,12 @@ function Start-Deletion($identity) {
             $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string]$variables[$name]))
             $writer.WriteLine(('$' + $name + " = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('$encoded'))"))
         }
-        $writer.WriteLine("function Assert-Project { ${function:Assert-Project} }")
-        $writer.WriteLine("function Write-Audit { ${function:Write-Audit} }")
+        foreach ($name in 'Assert-Project','Write-Audit','Resolve-LocalPath','Test-InRoot','Test-EngineCommand',
+                'Test-ProjectProcess','Enter-StartupLock','Get-CheckedProcess','Stop-CheckedProcess',
+                'Test-StillBlocked','Restore-Explorer','Resolve-FileLock') {
+            $body = (Get-Item -LiteralPath "function:$name").ScriptBlock
+            $writer.WriteLine("function $name { $body }")
+        }
         $writer.WriteLine("`$treeSource = @'")
         $writer.WriteLine($treeSource)
         $writer.WriteLine("'@")
@@ -195,7 +343,7 @@ function Start-Deletion($identity) {
     } finally { $writer.Dispose() }
     Write-Audit "[CLEAN] Preparing self-deletion with $helper"
     $child = Start-Process -FilePath $ps -NoNewWindow -WorkingDirectory $env:SystemRoot -PassThru -ArgumentList (
-        '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $helper + '"')
+        '-NoLogo -NoProfile -ExecutionPolicy Bypass -File "' + $helper + '"')
     return $child.Id
 }
 
@@ -238,6 +386,17 @@ VC++ Redistributables and unrelated applications will be preserved.
                 throw 'Previous installation not confirmed. No registrations changed.'
             }
         }
+        $stage = 'Disabling project startup'
+        Write-Audit "[CLEAN] $stage"
+        $null = $request.Set()
+        if (!$ready.WaitOne(35000)) { throw 'Could not exclude concurrent engine startup. Retry later.' }
+        Update-LogonTask $true
+        Update-Registrations $records $true -StartupOnly
+        Assert-Clean
+        $records = @(Get-RegistryRecords)
+        Update-Registrations $records $false -StartupOnly
+        Update-LogonTask $false
+        Assert-Clean
         $stage = 'Stopping project processes'
         Write-Audit "[CLEAN] $stage"
         Stop-ProjectProcesses $true
@@ -261,7 +420,6 @@ VC++ Redistributables and unrelated applications will be preserved.
         }
         $stage = 'Removing project-owned integrations and registry entries'
         Write-Audit "[CLEAN] $stage"
-        Update-LogonTask $true
         Update-Registrations $records $true
         # Both views can contain identical, independently redirected values.
         $records = @(Get-RegistryRecords $removedProducts)
@@ -298,18 +456,30 @@ try {
     if ([IO.File]::GetAttributes($directory) -band [IO.FileAttributes]::ReparsePoint) { throw "Unsafe report directory $directory" }
     Set-Location -LiteralPath $env:SystemRoot
     [Environment]::CurrentDirectory = $env:SystemRoot
+    $run = if ($Worker) { $Worker } else { [guid]::NewGuid() }
+    $report = "$directory\$run.log"
+    $requestName = "Local\ClipperPlus-Request-$run"
+    $readyName = "Local\ClipperPlus-Ready-$run"
     if ($Worker) {
-        $report = "$directory\$Worker.log"
+        $request = [Threading.EventWaitHandle]::OpenExisting($requestName)
+        $ready = [Threading.EventWaitHandle]::OpenExisting($readyName)
         exit (Invoke-Uninstall)
     }
 
-    # A separate supervisor can propagate the helper result after the worker exits.
-    $run = [guid]::NewGuid()
-    $report = "$directory\$run.log"
+    # Only the supervisor spans the worker-to-helper handoff. Lock after the audit and confirmations.
+    $request = [Threading.EventWaitHandle]::new($false,'ManualReset',$requestName)
+    $ready = [Threading.EventWaitHandle]::new($false,'ManualReset',$readyName)
     $start = [Diagnostics.ProcessStartInfo]::new($ps,
         '-NoLogo -NoProfile -ExecutionPolicy Bypass -File "' + $PSCommandPath + '" -Worker ' + $run)
     $start.UseShellExecute = $false
     $workerProcess = [Diagnostics.Process]::Start($start)
+    while (!$workerProcess.WaitForExit(200)) {
+        if ($request.WaitOne(0)) {
+            $gate = Enter-StartupLock
+            $null = $ready.Set()
+            break
+        }
+    }
     $workerProcess.WaitForExit()
     $childId = $workerProcess.ExitCode
     if ($childId -eq 0 -and !(Test-Path -LiteralPath $report)) { exit 0 }
@@ -325,4 +495,8 @@ try {
 } catch {
     Write-Host "[ERROR] $($_.Exception.Message)" -ForegroundColor Red
     exit 1
+} finally {
+    if ($request) { $request.Dispose() }
+    if ($ready) { $ready.Dispose() }
+    if ($gate) { $gate.ReleaseMutex(); $gate.Dispose() }
 }
