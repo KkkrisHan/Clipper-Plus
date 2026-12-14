@@ -8,7 +8,7 @@ import sys
 from unicodedata import category
 
 from .clip_text import TRANSCRIPT_HEADING, _timestamp, render_transcript
-from .transcript_segmentation import _join_text, _LATIN_TOKEN, segment_transcript
+from .transcript_segmentation import _join_text, segment_transcript
 
 PROPERTY_KEYS = ("title", "source", "author", "published", "created", "description", "tags")
 _FRONTMATTER = re.compile(r"\A\ufeff?---[ \t]*\r?\n.*?^(?:---|\.\.\.)[ \t]*(?:\r?\n|\Z)", re.MULTILINE | re.DOTALL)
@@ -283,12 +283,14 @@ def _merge_unknown_segments(segments):
     return merged
 
 
-def _is_single_word(text):
-    # Reuse the Latin tokenizer and keep text whose word boundaries it cannot establish.
-    token = _LATIN_TOKEN.search(text)
-    return (token is not None and any(char.isalpha() for char in token[0])
-            and all(char.isspace() or category(char).startswith("P")
-                    for char in text[:token.start()] + text[token.end():]))
+def _filter_isolated_unknown(text):
+    # Drop only the bare first-person pronoun "I"; surrounding whitespace and punctuation are ignored.
+    core = text
+    while core and (core[0].isspace() or category(core[0]).startswith("P")):
+        core = core[1:]
+    while core and (core[-1].isspace() or category(core[-1]).startswith("P")):
+        core = core[:-1]
+    return core in ("I", "i")
 
 
 def _assemble_segments(transcribe_result, diarization_result=None, *, original_subtitles=False):
@@ -324,7 +326,7 @@ def _assemble_segments(transcribe_result, diarization_result=None, *, original_s
                     segment["speaker"] = group["speaker"].copy()
                 segments.extend(group_segments)
             segments = [segment for segment in _merge_unknown_segments(segments)
-                        if segment["speaker"] != ["unknown"] or not _is_single_word(segment["text"])]
+                        if segment["speaker"] != ["unknown"] or not _filter_isolated_unknown(segment["text"])]
     elif diarization_result is not None:
         _require_list(diarization_result, "diarization_result")
         for index, turn in enumerate(diarization_result):

@@ -1,7 +1,9 @@
 import unittest
 from unittest.mock import patch
 
-from videomind.get_result import _assemble_segments, _speaker_groups, alignment, get_result
+from videomind.get_result import (
+    _assemble_segments, _filter_isolated_unknown, _speaker_groups, alignment, get_result,
+)
 from videomind.transcript_segmentation import segment_transcript
 
 
@@ -135,7 +137,7 @@ class UnknownPostProcessingTests(unittest.TestCase):
             [segment(12.1, 13, "I really like that idea.", "speaker1")],
         )
 
-    def test_unmerged_single_word_is_removed(self):
+    def test_isolated_pronoun_is_removed(self):
         self.assertEqual(
             segments_for((0, 1, "I", None), (1, 2, "Go", "Alice")),
             [segment(1, 2, "Go", "speaker1")],
@@ -147,12 +149,17 @@ class UnknownPostProcessingTests(unittest.TestCase):
             [segment(0, 1, "Thank you."), segment(1, 2, "I think so.")],
         )
 
-    def test_punctuation_does_not_inflate_word_count(self):
-        for text in ("it.", "Yes.", "“Yes!”", "Don't!", "¡Sí!", "(merci)"):
+    def test_punctuation_around_the_pronoun_is_ignored(self):
+        for text in ("I", "i", "I.", "I!"):
             with self.subTest(text=text):
                 self.assertEqual(segments_for((0, 1, text, None)), [])
 
-    def test_known_speakers_keep_single_words(self):
+    def test_other_short_text_is_preserved(self):
+        for text in ("No.", "Yes!", "Stop!", "A", "The"):
+            with self.subTest(text=text):
+                self.assertEqual(segments_for((0, 1, text, None)), [segment(0, 1, text)])
+
+    def test_known_speakers_keep_short_text(self):
         self.assertEqual(
             segments_for((0, 1, "I", "Alice"), (1, 2, "Yes.", "Bob")),
             [segment(0, 1, "I", "speaker1"), segment(1, 2, "Yes.", "speaker2")],
@@ -165,7 +172,7 @@ class UnknownPostProcessingTests(unittest.TestCase):
                 (12.3, 12.4, "Yes.", None), (12.4, 13, "Wait.", "Bob"),
             ),
             [segment(12.1, 12.2, "Go.", "speaker1"), segment(12.2, 12.3, "Thank you."),
-             segment(12.4, 13, "Wait.", "speaker2")],
+             segment(12.3, 12.4, "Yes."), segment(12.4, 13, "Wait.", "speaker2")],
         )
 
     def test_same_speaker_on_both_sides_prefers_the_previous_segment(self):
@@ -199,7 +206,7 @@ class UnknownPostProcessingTests(unittest.TestCase):
         self.assertEqual(segments_for((0, 1, "Yes.", "Alice")), [segment(0, 1, "Yes.", "speaker1")])
         self.assertEqual(
             segments_for((0, 0.4, "Yes.", None), (0.4, 1, "Thank you.", None)),
-            [segment(0.4, 1, "Thank you.")],
+            [segment(0, 0.4, "Yes."), segment(0.4, 1, "Thank you.")],
         )
 
     def test_successful_diarization_without_usable_turns_keeps_whisper_text(self):
@@ -227,3 +234,16 @@ class UnknownPostProcessingTests(unittest.TestCase):
             _assemble_segments(transcript),
             segment_transcript(transcript),
         )
+
+
+class IsolatedUnknownFilterTests(unittest.TestCase):
+    def test_bare_pronoun_is_filtered(self):
+        for text in ("I", "i", "I.", "I!", " I ", "“I”", "I…"):
+            with self.subTest(text=text):
+                self.assertTrue(_filter_isolated_unknown(text))
+
+    def test_everything_else_is_kept(self):
+        for text in ("No.", "Yes!", "Stop!", "A", "The", "I think", "I'm", "Thank you.",
+                     "it.", "“Yes!”", "Don't!", "¡Sí!", "(merci)", "谢谢你。", "42", "…", ""):
+            with self.subTest(text=text):
+                self.assertFalse(_filter_isolated_unknown(text))
