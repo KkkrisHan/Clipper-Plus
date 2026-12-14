@@ -1,105 +1,107 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 506" width="1040" height="506" role="img" aria-labelledby="title desc" xml:lang="zh-CN">
-  <title id="title">Clipper Plus 视频处理架构</title>
-  <desc id="desc">Chrome 扩展经原生通信程序连接 Windows 本地引擎。正文来自原字幕或 Whisper 转录。可选的说话人分离会把发言时段与正文对齐。扩展将结果导出为 Markdown 笔记。</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 410" width="1120" height="410" role="img" aria-labelledby="title description">
+  <title id="title">从音频或原字幕到带说话人标签的 Markdown</title>
+  <desc id="description">音频先由 faster-whisper 转录，再做说话人分离。保留原字幕时，先做说话人分离，再检查字幕时间轴。若无法对齐，经用户同意后用 faster-whisper 转录同一份音频。两条路径最终都将文本与发言时段对齐，生成 Markdown。</desc>
   <defs>
-    <linearGradient id="panel" x2="1" y2="1">
-      <stop stop-color="#211b38"/>
-      <stop offset=".65" stop-color="#131222"/>
-      <stop offset="1" stop-color="#191728"/>
+    <linearGradient id="bg" x2="1" y2="1">
+      <stop stop-color="#211b3b"/>
+      <stop offset="1" stop-color="#100f20"/>
     </linearGradient>
-    <linearGradient id="paper" x2=".6" y2="1">
-      <stop stop-color="#34285c"/>
-      <stop offset="1" stop-color="#211d39"/>
-    </linearGradient>
-    <pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse">
-      <circle cx="10" cy="10" r="1" fill="#c4afff" opacity=".11"/>
-    </pattern>
-    <marker id="arrow" markerWidth="10" markerHeight="10" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse">
-      <path d="M0 0 8 4 0 8Z" fill="#b49afc"/>
+    <marker id="tip" orient="auto" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="12" refX="9" refY="6">
+      <path d="M0 0 10 6 0 12Z" fill="#b79dff"/>
     </marker>
-    <marker id="optional" markerWidth="10" markerHeight="10" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse">
-      <path d="M0 0 8 4 0 8Z" fill="#60dcb8"/>
+    <marker id="yes" orient="auto" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="12" refX="9" refY="6">
+      <path d="M0 0 10 6 0 12Z" fill="#64e4bd"/>
+    </marker>
+    <marker id="no" orient="auto" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="12" refX="9" refY="6">
+      <path d="M0 0 10 6 0 12Z" fill="#ffc18d"/>
     </marker>
     <style>
-      text { font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; fill: #f6f3ff; }
-      .title { font-size: 22px; font-weight: 650; }
-      .label { font-size: 20px; font-weight: 600; }
-      .sub { font-size: 17px; fill: #c3bdd8; }
-      .mono { font-family: Consolas, "SFMono-Regular", monospace; font-size: 18px; }
-      .icon { fill: none; stroke: #c7b2ff; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; }
-      .card { fill: #242037; stroke: #51476e; stroke-width: 1.5; }
-      .flow { fill: none; stroke: #b49afc; stroke-width: 2.5; marker-end: url(#arrow); }
-      .branch { fill: none; stroke: #60dcb8; stroke-width: 2.5; stroke-dasharray: 7 6; marker-end: url(#optional); }
-      .mint { fill: #80e7c5; }
+      text { font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", Arial, sans-serif; text-anchor: middle; }
+      .main { font-size: 21px; font-weight: 600; fill: #f8f7ff; }
+      .sub { font-size: 17px; fill: #ccc6e2; }
+      .input { fill: #312754; stroke: #7864b4; }
+      .step { fill: #29253f; stroke: #60597f; }
+      .check { fill: #1b333a; stroke: #448878; }
+      .fallback { fill: #382c36; stroke: #bc875f; }
+      .link { fill: none; stroke: #b79dff; stroke-width: 2.6; marker-end: url(#tip); }
+      .icon { fill: none; stroke: #c2abff; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
     </style>
   </defs>
+  <rect width="1120" height="410" rx="24" fill="url(#bg)"/>
 
-  <rect width="1040" height="506" rx="22" fill="url(#panel)"/>
-  <rect x="18" y="125" width="1004" height="363" fill="url(#dots)"/>
-  <path d="M36 118H1004" stroke="#49405f"/>
-
-  <!-- Browser, native bridge and local engine -->
-  <g class="icon" transform="translate(39 40)">
-    <rect x="0" y="2" width="41" height="33" rx="6"/>
-    <path d="M1 12h39M8 7h1m5 0h1M22 18l6 5-6 5m-9-5h14"/>
+  <!-- Audio: transcribe first, then separate speakers. -->
+  <g>
+    <g transform="translate(26 27)">
+      <rect width="154" height="86" rx="16" class="input"/>
+      <path class="icon" d="M59 30v6m6-12v18m6-23v28m6-21v14m6-18v22m6-17v12m6-9v6"/>
+      <text class="main" x="77" y="71">音频</text>
+    </g>
+    <path class="link" d="M180 70h37"/>
+    <g transform="translate(222 27)">
+      <rect width="212" height="86" rx="16" class="step"/>
+      <text x="106" y="38" class="main">faster-whisper</text>
+      <text x="106" y="65" class="sub">转录并生成词级时间戳</text>
+    </g>
+    <path class="link" d="M434 70h37"/>
+    <g transform="translate(476 27)">
+      <rect width="212" height="86" rx="16" class="step"/>
+      <text x="106" y="38" class="main">说话人分离</text>
+      <text x="106" y="65" class="sub">分析各人的发言时段</text>
+    </g>
+    <path class="link" d="M688 70h127q18 0 18 18v69"/>
   </g>
-  <text x="96" y="53" class="title">Chrome 扩展</text>
-  <text x="96" y="80" class="sub">页面提取 · Defuddle</text>
-  <path d="M311 55h57l-6-6m-51 14h57m-57 0 6 6M368 55l-6 6m-51 2 6-6" class="icon" opacity=".8"/>
-  <g class="icon" transform="translate(392 40)">
-    <rect x="0" y="1" width="39" height="35" rx="7"/>
-    <path d="m9 11 7 7-7 7m11 0h10"/>
+
+  <!-- Original subtitles: analyze the audio, then check every cue. -->
+  <g>
+    <g transform="translate(26 162)">
+      <rect width="154" height="86" rx="16" class="input"/>
+      <g class="icon">
+        <rect x="59" y="19" width="36" height="26" rx="5"/>
+        <path d="M65 30h8m6 0h9m-23 8h15m6 0h3"/>
+      </g>
+      <text class="main" x="77" y="71">原字幕</text>
+    </g>
+    <path class="link" d="M180 205h37"/>
+    <g transform="translate(222 162)">
+      <rect width="212" height="86" rx="16" class="step"/>
+      <text x="106" y="38" class="main">说话人分离</text>
+      <text x="106" y="65" class="sub">分析视频音频</text>
+    </g>
+    <path class="link" d="M434 205h37"/>
+    <g transform="translate(476 162)">
+      <rect width="212" height="86" rx="16" class="check"/>
+      <text x="106" y="38" class="main">时间轴能对齐吗？</text>
+      <text x="106" y="65" class="sub">逐条检查字幕时间</text>
+    </g>
+    <path d="M688 205h81" stroke="#64e4bd" stroke-width="2.6" marker-end="url(#yes)"/>
+    <text x="730" y="192" font-size="20" font-weight="600" fill="#64e4bd">是</text>
+    <path d="M582 248v44" stroke="#ffc18d" stroke-width="2.6" marker-end="url(#no)"/>
+    <text x="609" y="279" font-size="20" font-weight="600" fill="#ffc18d">否</text>
+    <g transform="translate(476 297)">
+      <rect width="212" height="86" rx="16" class="fallback"/>
+      <text x="106" y="38" class="main">faster-whisper</text>
+      <text x="106" y="65" class="sub">经你同意后转录</text>
+    </g>
+    <path class="link" d="M688 340h127q18 0 18-18v-69"/>
   </g>
-  <text x="448" y="53" class="title">原生通信程序</text>
-  <text x="448" y="80" class="sub">Native Messaging</text>
-  <path d="M630 55h57l-6-6m-51 14h57m-57 0 6 6M687 55l-6 6m-51 2 6-6" class="icon" opacity=".8"/>
-  <g class="icon" transform="translate(716 39)">
-    <rect x="5" y="5" width="31" height="31" rx="5"/>
-    <rect x="14" y="14" width="13" height="13" rx="2"/>
-    <path d="M12 0v5m9-5v5m8-5v5M12 36v5m9-5v5m8-5v5M0 12h5m-5 9h5m-5 8h5M36 12h5m-5 9h5m-5 8h5"/>
+
+  <!-- Align either word or subtitle timestamps to the speaker turns. -->
+  <g>
+    <g transform="translate(774 162)">
+      <rect width="118" height="86" rx="16" fill="#4b3880" stroke="#b79dff"/>
+      <g fill="#d4c4ff">
+        <rect x="40" y="22" width="22" height="7" rx="3"/>
+        <rect x="66" y="22" width="12" height="7" rx="3"/>
+        <rect x="40" y="34" width="12" height="7" rx="3"/>
+        <rect x="56" y="34" width="22" height="7" rx="3"/>
+      </g>
+      <text class="main" x="59" y="68">对齐</text>
+    </g>
+    <path class="link" d="M892 205h37"/>
+    <g transform="translate(934 162)">
+      <rect width="160" height="86" rx="16" fill="#7048e8" stroke="#aa92ff"/>
+      <path d="M68 18h15l9 9v17H68Zm14 0v10h10M74 35h12" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <text class="main" x="80" y="69">Markdown</text>
+    </g>
   </g>
-  <text x="775" y="53" class="title">Windows 本地引擎</text>
-  <text x="775" y="80" class="sub">Python · 命名管道</text>
-
-  <!-- Captions bypass Whisper. Audio also feeds the optional speaker model. -->
-  <path class="flow" d="M264 204H668Q690 204 690 226V228Q690 248 710 248H732"/>
-  <text x="475" y="188" class="sub" text-anchor="middle">保留原字幕文本</text>
-  <path class="flow" d="M264 365H306V316Q306 301 321 301H349"/>
-  <path class="branch" d="M306 365V408Q306 423 321 423H349"/>
-  <circle cx="306" cy="365" r="4" fill="#e4d9ff"/>
-  <path class="flow" d="M645 301H732"/>
-  <path class="branch" d="M645 423H670Q690 423 690 403V379Q690 359 710 359H732"/>
-
-  <rect class="card" x="36" y="162" width="228" height="84" rx="14"/>
-  <g class="icon" transform="translate(54 189)">
-    <rect width="38" height="30" rx="5"/>
-    <path d="M7 13h7m6 0h11M7 20h14m5 0h5"/>
-  </g>
-  <text x="108" y="199" class="label">原字幕</text>
-  <text x="108" y="224" class="sub">来自视频页面</text>
-
-  <rect class="card" x="36" y="323" width="228" height="84" rx="14"/>
-  <path class="icon" d="M55 362v6m6-15v24m6-30v36m6-26v16m6-22v28m6-19v10m6-8v6"/>
-  <text x="108" y="360" class="label">音频</text>
-  <text x="108" y="385" class="sub">yt-dlp · FFmpeg</text>
-
-  <rect x="353" y="258" width="292" height="86" rx="14" fill="#2f254f" stroke="#9773f3" stroke-width="1.5"/>
-  <text x="499" y="296" class="title" text-anchor="middle">faster-whisper</text>
-  <text x="499" y="321" class="sub" text-anchor="middle">语音转文字与词级时间戳 · CPU</text>
-
-  <rect x="353" y="380" width="292" height="86" rx="14" fill="#132d30" stroke="#60dcb8" stroke-width="1.5" stroke-dasharray="7 5"/>
-  <text x="499" y="418" class="title mint" text-anchor="middle">说话人分离</text>
-  <text x="499" y="443" class="sub mint" text-anchor="middle">可选 · ONNX Runtime</text>
-
-  <!-- Returned to the extension for export -->
-  <rect x="736" y="176" width="268" height="254" rx="16" fill="url(#paper)" stroke="#9574e7" stroke-width="1.5"/>
-  <g class="icon" transform="translate(764 201)">
-    <path d="M4 0h14l9 9v23H4Q0 32 0 28V4Q0 0 4 0ZM18 1v9h8M7 16h13M7 22h9"/>
-  </g>
-  <text x="805" y="225" class="title">Markdown</text>
-  <path d="M762 251H978M762 372H978" stroke="#615286"/>
-  <text x="763" y="282" class="sub">来源与笔记属性</text>
-  <text x="763" y="315" class="mono">## Transcript</text>
-  <text x="763" y="345" class="mono">[00:00:14] <tspan class="mint">[Speaker3]</tspan></text>
-  <text x="870" y="406" class="sub" text-anchor="middle">文件 · 剪贴板 · Obsidian</text>
 </svg>

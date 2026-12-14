@@ -4,9 +4,22 @@
 
 This guide follows [start_engine.bat](start_engine.bat), [bootstrap.ps1](bootstrap.ps1) and [main.py](main.py) in execution order. The prompts are in English. It reuses working components, so a repair may skip downloads or show extra questions.
 
-**Before you start**, [load the unpacked Chrome extension](../README.md#2-load-the-extension) and keep `chrome://extensions/` open. Choose a permanent, writable project folder on a local drive. Finish any video jobs first. Have at least 3 GiB free, [more for larger models](../README.md#configuration), and an internet connection. If you want to separate speakers, prepare [model access](#speaker-access).
+[Load the extension](../README.md#2-load-the-extension) before starting the Windows engine setup. Choose a permanent, writable project folder on a local drive and finish any video jobs first. Have at least 3 GiB free, [more for larger models](../README.md#configuration), and an internet connection. For speaker labels, prepare [model access](#speaker-access).
 
-From the folder containing `setup` and `extension`, run this command in PowerShell.
+## Extension ID
+
+Open PowerShell in the folder containing `setup` and `extension`. Run the command for the browser you use. The host allows one extension ID at a time.
+
+**Edge or a specific Chrome profile**<br>
+Copy the Clipper Plus ID from `edge://extensions/` or `chrome://extensions/` in that profile. The following command passes the ID directly and skips Chrome auto-detection.
+
+```powershell
+$extensionId = Read-Host 'Paste the Clipper Plus extension ID'
+.\setup\start_engine.bat --extension-id $extensionId
+```
+
+**Chrome with auto-detection**<br>
+Keep `chrome://extensions/` open so you can check the detected ID.
 
 ```powershell
 .\setup\start_engine.bat
@@ -17,9 +30,9 @@ From the folder containing `setup` and `extension`, run this command in PowerShe
 
 ```mermaid
 flowchart LR
-    A["Windows prerequisites"] --> B["Chrome ID and model"]
+    A["Windows prerequisites"] --> B["Extension ID and model"]
     B --> C["Engine and downloads"]
-    C --> D["Chrome bridge"]
+    C --> D["Native host"]
     D --> E["Startup and import"]
 ```
 
@@ -40,7 +53,7 @@ The batch file opens Windows PowerShell 5.1, checks for 64-bit Windows and prepa
 
 **6. Installation state.** Look for `Clipper Plus Setup` followed by a state. A fresh install creates the environment. An existing, partial or upgrade installation reuses what it can. If the configuration is damaged, Setup may offer to back it up and recover defaults. The default **no** cancels. Enter **yes** to allow recovery. Setup verifies a backup before replacing the damaged file.
 
-**7. Chrome extension ID.** Compare the ID with the Clipper Plus card in `chrome://extensions/`. Press Enter to accept a single matching detection. If there are several copies, paste the ID of the one you use. With no detection, paste the 32 lowercase letters `a` through `p` manually. [Other Chrome profiles](../docs/TROUBLESHOOTING.md#chrome-connection)
+**7. Extension ID.** If you supplied `--extension-id`, Setup validates that ID directly. Otherwise, compare the detected ID with the Clipper Plus card in `chrome://extensions/`. Press Enter to accept one match or paste the ID of the copy you use. IDs contain 32 lowercase letters from `a` through `p`. [Connection help](../docs/TROUBLESHOOTING.md#engine-connection)
 
 **8. Confirmation.** Check the printed Runtime and Python paths, then answer the prompt.
 
@@ -87,11 +100,13 @@ The first download of the PLDA files requires access to a gated model. These fil
 
 Already validated model files need no new download. If authorization fails, rerun Setup and choose **No** to finish with Whisper alone. [Download help](../docs/TROUBLESHOOTING.md#model-downloads)
 
-## 16–21 · Connect Chrome and finish
+## 16–21 · Connect the extension and finish
 
-**16. Configuration.** Setup writes and reloads `runtime/auth.json`. It stores the Chrome ID, model, speaker setting, resource limits and paths. If the configuration changed while Setup was running, rerun it so the latest changes can be preserved.
+**16. Configuration.** Setup writes and reloads `runtime/auth.json`. It stores the extension ID, model, speaker setting, resource limits and paths. If the configuration changed while Setup was running, rerun it so the latest changes can be preserved.
 
-**17. Native Messaging.** Setup builds the host with PyInstaller or reuses an up-to-date build. It limits `runtime/host/native-host.json` to the selected Chrome ID and registers the manifest for the current Windows user at `HKCU\Software\Google\Chrome\NativeMessagingHosts\com.videomind.host`.
+**17. Native Messaging.** Setup builds the host with PyInstaller or reuses an up-to-date build. It limits `runtime/host/native-host.json` to the selected extension ID and registers the manifest for the current Windows user at `HKCU\Software\Google\Chrome\NativeMessagingHosts\com.videomind.host`.
+
+[Microsoft Edge also checks this location](https://learn.microsoft.com/en-us/microsoft-edge/extensions/developer-guide/native-messaging) if it finds no matching Edge registration. The Setup status line below says Chrome even when you supplied the ID from Edge.
 
 **18. Background engine.** Setup starts the engine separately and waits for a readiness response over a Windows named pipe. Check for both messages.
 
@@ -100,7 +115,7 @@ Already validated model files need no new download. If authorization fails, reru
 [OK] Background Engine READY independently of Setup.
 ```
 
-**19. Start at sign-in.** Choose `Y` to create or update a per-user Windows scheduled task. On a fresh install, `N` leaves startup on demand. Chrome can start the engine through the host. If a task already exists, Setup asks whether to keep it and may request a second confirmation to remove it. The current engine stays running.
+**19. Start at sign-in.** Choose `Y` to create or update a per-user Windows scheduled task. On a fresh install, `N` leaves startup on demand. The browser can start the engine through the host. If a task already exists, Setup asks whether to keep it and may request a second confirmation to remove it. The current engine stays running.
 
 **20. Optional Obsidian import.** Setup lists vaults found in Obsidian's local registry. For templates, enter the path to the official Web Clipper **Export all settings** JSON. Press Enter to skip the template file. If asked to merge, type `yes` to stage the listed vault names and templates, or accept `no` to skip. Open Clipper Plus **Settings** to apply a staged merge. Existing settings are retained. A previously staged or completed import is left alone.
 
@@ -128,13 +143,13 @@ If Python is only in the project, use the installed interpreter instead.
 
 - `[MISSING]` lists an absent requirement. A fresh checkout normally has no virtual environment.
 - `[REPAIR]` flags a broken environment or package conflict. Let Setup repair it.
-- Exit code `0` covers system checks, the virtual environment and Deno. The installation state is reported separately. Even with all checks green, a partial installation can still lack configuration, models or a working Chrome connection.
+- Exit code `0` covers system checks, the virtual environment and Deno. The installation state is reported separately. Even with all checks green, a partial installation can still lack configuration, models or a working browser connection.
 
 ## Update and repair
 
 1. Export edited notes and back up `runtime/` plus any local changes outside the project. Let active video and model jobs finish.
 2. For a Git checkout, update the source and run `npm ci` and `npm run build` in `extension/`. For a release, use the matching source and browser ZIP. Keep the extension at a stable path when possible.
-3. Reload Clipper Plus at `chrome://extensions/`. If its path changed, load the new folder and check the ID again.
-4. From the project root rerun `.\setup\start_engine.bat`. Verify the ID, model, diarization setting and sign-in preference, then [test a new video](../README.md#4-verify-the-installation).
+3. Reload Clipper Plus at `chrome://extensions/` or `edge://extensions/`. If its path changed, load the new folder and check the ID again.
+4. From the project root, rerun [the command for your browser](#extension-id). Verify the ID, model, diarization setting and sign-in preference, then [test a new video](../README.md#4-verify-the-installation).
 
 For a repair without an update, skip the rebuild if the extension is intact. [Troubleshooting](../docs/TROUBLESHOOTING.md) · [Uninstallation](UNINSTALL.md)

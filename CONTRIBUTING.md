@@ -13,7 +13,7 @@ For a feature, describe the task you want to accomplish and where the current wo
 | Area | Starting point |
 | --- | --- |
 | Video detection, popup and export | [Extension video modules](extension/src/videomind/) |
-| Chrome messaging and Windows IPC | [Native host](setup/engine/videomind/native_host.py) and [named pipes](setup/engine/videomind/ipc.py) |
+| Native Messaging and Windows IPC | [Native host](setup/engine/videomind/native_host.py) and [named pipes](setup/engine/videomind/ipc.py) |
 | Audio, transcription and speakers | [Workflow](setup/engine/videomind/workflow.py), [Whisper worker](setup/engine/videomind/transcription.py) and [speaker alignment](setup/engine/videomind/get_result.py) |
 | Installation and repair | [PowerShell bootstrap](setup/bootstrap.ps1), [Python orchestration](setup/main.py) and [Windows integration](setup/windows_integration.py) |
 | Translation | [Extension locales](extension/src/_locales/) and [video popup strings](extension/src/videomind/i18n.ts) |
@@ -31,7 +31,7 @@ npm run build
 Set-Location ..
 ```
 
-For a shorter feedback loop, use `npm run test:videomind` and `npm run build:chromium` inside `extension/`. Reload `dist_chromium/` at `chrome://extensions/` after each rebuild. See [Safari notes](extension/xcode/README.md) for native packaging.
+For a shorter feedback loop, use `npm run test:videomind` and `npm run build:chromium` inside `extension/`. After each rebuild, [reload the extension for your browser](README.md#2-load-the-extension). Chrome and Edge share `dist_chromium/`. See [Safari notes](extension/xcode/README.md) for native packaging.
 
 For the Python tests on Windows, use the virtual environment prepared by [Setup](setup/SETUP.md). Run from the project root.
 

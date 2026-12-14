@@ -11,20 +11,20 @@
 | 现象 | 排查方法 |
 | --- | --- |
 | `npm ci` 找不到 `package-lock.json` | 切换到 `extension/` 目录，使用 Node.js 24 及其自带的 npm。已经下载配套的预构建扩展时可以跳过 npm。 |
-| Chrome 无法加载扩展 | 选择解压后直接包含 `manifest.json` 的文件夹。不要选择项目根目录或 `extension/src/`。 |
+| Chrome 或 Edge 无法加载扩展 | 选择解压后直接包含 `manifest.json` 的文件夹。不要选择项目根目录或 `extension/src/`。 |
 | Visual C++ 安装中断 | 检查微软安装程序的授权窗口，以及 Windows 是否需要重启。确认 x64 运行库可用后重新运行 Setup。 |
 | 显示已安装 Python，但验证失败 | 查看 Setup 打印的解释器路径，确认是带 pip 和 venv 的 64 位 Python 3.11–3.13。用户账户下残留的旧版安装记录可能需要通过 **Windows 设置 → 应用 → 已安装的应用**修复。先核对要修复的是哪一份。 |
 | 缺少 FFmpeg 或 FFprobe | 重新打开 PowerShell，分别运行 `ffmpeg -version` 和 `ffprobe -version`。Setup 可以安装这两项。如果提示目录不完整，先检查并备份该副本，再考虑替换。 |
-| `ACTIVE_TASK` 或 `ENGINE_STOP_FAILED` | 等视频和模型任务结束，关闭 Chrome。若旧引擎持续占用，按终端提示注销并重新登录 Windows，在打开 Chrome 之前重新运行 Setup。 |
+| `ACTIVE_TASK` 或 `ENGINE_STOP_FAILED` | 等视频和模型任务结束，关闭浏览器。若旧引擎持续占用，按终端提示注销并重新登录 Windows，在打开浏览器之前重新运行 Setup。 |
 
-## 连接 Chrome
+## 连接引擎
 
-1. 在 `chrome://extensions/` 检查当前个人资料，重新加载 Clipper Plus，再打开视频页面。记下当前扩展 ID。
-2. 若出现 `NATIVE_HOST_NOT_REGISTERED`、`NATIVE_HOST_FAILED_TO_START` 或 ID 不匹配，重新执行 `.\setup\start_engine.bat`。确认加载的扩展 ID。移动项目后也可用此方式修复通信程序的路径。
-3. 若自动检测到的是另一份 Chrome 个人资料，可手动指定正确的 ID。下列命令会启动**安装或修复**流程。
+1. 在 `chrome://extensions/` 或 `edge://extensions/` 检查当前个人资料，重新加载 Clipper Plus，再打开视频页面。记下当前扩展 ID。
+2. 若出现 `NATIVE_HOST_NOT_REGISTERED`、`NATIVE_HOST_FAILED_TO_START` 或 ID 不匹配，重新运行[对应浏览器的安装命令](../setup/SETUP.zh-CN.md#扩展-id)，确认加载的扩展 ID。移动项目后也可用此方式修复通信程序的路径。
+3. 使用 Edge 或检测到的是另一份 Chrome 个人资料时，请手动指定当前扩展 ID。下列命令会启动**安装或修复**流程。
 
 ```powershell
-$extensionId = Read-Host 'Paste the Clipper Plus ID from chrome://extensions/'
+$extensionId = Read-Host 'Paste the Clipper Plus extension ID'
 .\setup\start_engine.bat --extension-id $extensionId
 ```
 

@@ -13,7 +13,7 @@
 | 范围 | 入口 |
 | --- | --- |
 | 视频检测、弹窗和导出 | [扩展视频模块](extension/src/videomind/) |
-| Chrome 通信和 Windows 进程间通信 | [原生通信程序](setup/engine/videomind/native_host.py)与[命名管道](setup/engine/videomind/ipc.py) |
+| 原生通信和 Windows 进程间通信 | [原生通信程序](setup/engine/videomind/native_host.py)与[命名管道](setup/engine/videomind/ipc.py) |
 | 音频、转录和说话人 | [处理流程](setup/engine/videomind/workflow.py)、[Whisper 转录进程](setup/engine/videomind/transcription.py)与[说话人对齐](setup/engine/videomind/get_result.py) |
 | 安装和修复 | [PowerShell 启动脚本](setup/bootstrap.ps1)、[Python 主流程](setup/main.py)与 [Windows 集成](setup/windows_integration.py) |
 | 翻译 | [扩展语言包](extension/src/_locales/)与[视频弹窗文案](extension/src/videomind/i18n.ts) |
@@ -31,7 +31,7 @@ npm run build
 Set-Location ..
 ```
 
-日常修改视频模块时，可在 `extension/` 下运行 `npm run test:videomind` 和 `npm run build:chromium`。每次重新构建后，到 `chrome://extensions/` 重新加载 `dist_chromium/`。原生 Safari 打包方式见 [Safari 说明](extension/xcode/README.md)。
+日常修改视频模块时，可在 `extension/` 下运行 `npm run test:videomind` 和 `npm run build:chromium`。每次重新构建后，请[在对应的浏览器中重新加载扩展](README.zh-CN.md#2-加载浏览器扩展)。Chrome 和 Edge 共用 `dist_chromium/`。原生 Safari 打包方式见 [Safari 说明](extension/xcode/README.md)。
 
 Windows 下的 Python 测试使用 [Setup](setup/SETUP.zh-CN.md) 准备好的虚拟环境。从项目根目录运行以下命令。
 

@@ -11,20 +11,20 @@ Run commands from the folder that contains `setup` and `extension`. If a compati
 | Symptom | What to check |
 | --- | --- |
 | `npm ci` can't find `package-lock.json` | Run it inside `extension/`, using Node.js 24 and its bundled npm. For a matching prebuilt ZIP, skip npm entirely. |
-| Chrome can't load the extension | Select the unpacked folder that directly contains `manifest.json`. The source root and `extension/src/` are the wrong folders. |
+| Chrome or Edge can't load the extension | Select the unpacked folder that directly contains `manifest.json`. The source root and `extension/src/` are the wrong folders. |
 | Visual C++ installation stops | Check the Microsoft installer prompt and any pending Windows restart. Rerun Setup after the x64 runtime is installed. |
 | Python appears installed but fails verification | Read the interpreter path in Setup. Check 64-bit Python 3.11–3.13 with pip and venv. A stale per-user installation may need repair in **Windows Settings → Apps → Installed apps**. Verify which copy you are repairing. |
 | FFmpeg or FFprobe is missing | Open a new PowerShell window. Run `ffmpeg -version` and `ffprobe -version`. Setup can install both. If it reports an incomplete directory, inspect and back it up before replacing that copy. |
-| `ACTIVE_TASK` or `ENGINE_STOP_FAILED` | Finish video and model jobs. Close Chrome. If the old engine persists, follow the sign-out instructions printed by Setup and rerun it before reopening Chrome. |
+| `ACTIVE_TASK` or `ENGINE_STOP_FAILED` | Finish video and model jobs. Close the browser. If the old engine persists, follow the sign-out instructions printed by Setup and rerun it before reopening the browser. |
 
-## Chrome connection
+## Engine connection
 
-1. Check the active Chrome profile at `chrome://extensions/`. Reload Clipper Plus and reopen the video page. Note its current ID.
-2. For `NATIVE_HOST_NOT_REGISTERED`, `NATIVE_HOST_FAILED_TO_START` or an ID mismatch, run `.\setup\start_engine.bat` again. Confirm the ID for the copy you loaded. This also repairs host paths after a move.
-3. If auto-detection finds a different profile, explicitly supply the correct ID. The following command starts **installation or repair**.
+1. Check the active profile at `chrome://extensions/` or `edge://extensions/`. Reload Clipper Plus and reopen the video page. Note its current ID.
+2. For `NATIVE_HOST_NOT_REGISTERED`, `NATIVE_HOST_FAILED_TO_START` or an ID mismatch, rerun [Setup for your browser](../setup/SETUP.md#extension-id). Confirm the ID for the copy you loaded. This also repairs host paths after a move.
+3. For Edge, or if Chrome auto-detection finds a different profile, supply the ID from the browser you use. The following command starts **installation or repair**.
 
 ```powershell
-$extensionId = Read-Host 'Paste the Clipper Plus ID from chrome://extensions/'
+$extensionId = Read-Host 'Paste the Clipper Plus extension ID'
 .\setup\start_engine.bat --extension-id $extensionId
 ```
 

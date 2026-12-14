@@ -3,7 +3,7 @@
 [← README](../README.md) · **English** · [简体中文](UNINSTALL.zh-CN.md)
 
 > [!WARNING]
-> Confirming removal deletes the **entire project directory**, including `.git`, uncommitted work, history, models and unrelated files. Export notes and extension settings first and keep backups outside this folder. Remove the browser extension separately at `chrome://extensions/`.
+> Confirming removal deletes the **entire project directory**, including `.git`, uncommitted work, history, models and unrelated files. Export notes and extension settings first and keep backups outside this folder. Remove Clipper Plus separately in your browser’s extension manager.
 
 ## Launch the uninstaller
 

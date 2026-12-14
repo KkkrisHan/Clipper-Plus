@@ -4,9 +4,22 @@
 
 本指南按 [start_engine.bat](start_engine.bat)、[bootstrap.ps1](bootstrap.ps1) 和 [main.py](main.py) 的实际执行顺序编排。安装程序使用英文，下文保留关键提示原文。已有组件能正常使用时，Setup 会跳过相应下载。修复安装时还可能出现额外提问。
 
-**开始前**，先[在 Chrome 中加载扩展](../README.zh-CN.md#2-加载浏览器扩展)，保留 `chrome://extensions/` 页面。将项目放在本地磁盘上固定、可写的独立文件夹中。等正在运行的视频任务结束。至少预留 3 GiB 空间，[大模型需要更多空间](../README.zh-CN.md#配置)。首次下载需要联网。如需区分说话人，请先准备[模型授权](#说话人模型授权)。
+安装 Windows 引擎前，请先[加载浏览器扩展](../README.zh-CN.md#2-加载浏览器扩展)。将项目放在本地磁盘上固定、可写的独立文件夹中。等正在运行的视频任务结束。至少预留 3 GiB 空间，[大模型需要更多空间](../README.zh-CN.md#配置)。首次下载需要联网。如需区分说话人，请先准备[模型授权](#说话人模型授权)。
 
-在包含 `setup` 和 `extension` 的项目根目录打开 PowerShell，执行以下命令。
+## 扩展 ID
+
+在包含 `setup` 和 `extension` 的项目根目录打开 PowerShell，按使用的浏览器选择一条启动命令。通信程序一次只允许一个扩展 ID 访问。
+
+**Edge 或指定的 Chrome 个人资料**<br>
+在当前个人资料的 `edge://extensions/` 或 `chrome://extensions/` 页面复制 Clipper Plus 的 ID。用以下命令直接传入 ID，跳过 Chrome 自动检测。
+
+```powershell
+$extensionId = Read-Host 'Paste the Clipper Plus extension ID'
+.\setup\start_engine.bat --extension-id $extensionId
+```
+
+**Chrome 自动检测**<br>
+保留 `chrome://extensions/` 页面，方便核对检测到的 ID。
 
 ```powershell
 .\setup\start_engine.bat
@@ -19,7 +32,7 @@
 flowchart LR
     A["Windows 依赖检查"] --> B["扩展 ID 与模型选择"]
     B --> C["安装引擎与下载模型"]
-    C --> D["连接 Chrome"]
+    C --> D["注册通信程序"]
     D --> E["启动项与设置导入"]
 ```
 
@@ -40,7 +53,7 @@ flowchart LR
 
 **6. 识别安装状态**。`Clipper Plus Setup` 后会显示安装状态。全新安装会创建环境，已有安装、部分安装或升级会尽量复用现有组件。如果配置损坏，Setup 可能询问是否备份并按默认值恢复。默认的 **no** 会取消操作。输入 **yes** 才会允许恢复，覆盖损坏的配置前会先验证备份。
 
-**7. 核对 Chrome 扩展 ID**。与 `chrome://extensions/` 里 Clipper Plus 卡片上的 ID 比对。只检测到一个且正确时按回车即可。检测到多个时，粘贴正在使用的那个 ID。没有检测到时，手动粘贴由 `a` 到 `p` 组成的 32 位小写字母串。[使用其他 Chrome 个人资料时的处理方法](../docs/TROUBLESHOOTING.zh-CN.md#连接-chrome)
+**7. 核对扩展 ID**。传入 `--extension-id` 时，Setup 直接验证指定的 ID。否则请与 `chrome://extensions/` 里 Clipper Plus 卡片上的 ID 比对。只有一个匹配项时按回车即可，也可以手动粘贴正在使用的 ID。ID 由 32 个 `a` 到 `p` 的小写字母组成。[连接问题排查](../docs/TROUBLESHOOTING.zh-CN.md#连接引擎)
 
 **8. 确认安装或修复**。检查屏幕上的 Runtime 和 Python 环境路径，随后会看到以下提示。
 
@@ -87,11 +100,13 @@ Use speaker diarization?
 
 本地文件已通过验证时，无需重新下载。授权失败时可以重新运行 Setup，选 **No** 先完成 Whisper 安装。[下载问题排查](../docs/TROUBLESHOOTING.zh-CN.md#模型下载)
 
-## 第 16–21 步 · 连接 Chrome 并完成安装
+## 第 16–21 步 · 连接浏览器扩展并完成安装
 
 **16. 写入配置**。Setup 写入并重新读取 `runtime/auth.json`，其中包括扩展 ID、模型、说话人分离开关、资源参数和路径。若安装过程中配置被其他操作更改，请重新运行 Setup 以保留最新设置。
 
-**17. 注册 Native Messaging Host**。Setup 用 PyInstaller 构建通信程序，或复用仍然有效的版本。`runtime/host/native-host.json` 只允许指定的 Chrome 扩展 ID 访问。注册位置是当前用户的 `HKCU\Software\Google\Chrome\NativeMessagingHosts\com.videomind.host`。
+**17. 注册 Native Messaging Host**。Setup 用 PyInstaller 构建通信程序，或复用仍然有效的版本。`runtime/host/native-host.json` 只允许指定的扩展 ID 访问。注册位置是当前用户的 `HKCU\Software\Google\Chrome\NativeMessagingHosts\com.videomind.host`。
+
+找不到对应的 Edge 注册项时，[Microsoft Edge 也会检查这个位置](https://learn.microsoft.com/en-us/microsoft-edge/extensions/developer-guide/native-messaging)。即使传入的是 Edge 的扩展 ID，下面的安装状态仍会显示 Chrome。
 
 **18. 启动后台引擎**。引擎作为独立进程运行。Setup 通过 Windows 命名管道等待引擎就绪，请确认看到以下两行。
 
@@ -100,7 +115,7 @@ Use speaker diarization?
 [OK] Background Engine READY independently of Setup.
 ```
 
-**19. 登录时自动启动**。输入 `Y` 创建或更新当前用户的 Windows 计划任务。首次安装选 `N` 时，Chrome 可以在需要时通过通信程序启动引擎。已有登录任务时，Setup 会询问是否保留，移除时可能需要再次确认。当前引擎会继续运行。
+**19. 登录时自动启动**。输入 `Y` 创建或更新当前用户的 Windows 计划任务。首次安装选 `N` 时，浏览器可以在需要时通过通信程序启动引擎。已有登录任务时，Setup 会询问是否保留，移除时可能需要再次确认。当前引擎会继续运行。
 
 **20. 可选的 Obsidian 设置导入**。Setup 从 Obsidian 本地登记信息中列出可用仓库。如需模板，请输入原版 Web Clipper 的 **Export all settings** 导出文件路径。直接回车会跳过模板文件。询问是否合并时，输入 `yes` 暂存列出的仓库名和模板，或接受默认的 `no` 跳过。下次打开 Clipper Plus **设置**时会合并暂存内容，已有设置会保留。已暂存或完成的迁移不会重复执行。
 
@@ -128,13 +143,13 @@ python .\setup\main.py --check
 
 - `[MISSING]` 表示缺少某项依赖。刚下载源码时通常还没有项目虚拟环境。
 - `[REPAIR]` 表示环境损坏或包版本冲突，可让 Setup 尝试修复。
-- 退出码 `0` 表示系统、虚拟环境和 Deno 检查通过。安装状态另行显示。即便各项都是绿色，`Partial Installation` 仍可能意味着配置、模型或 Chrome 连接尚未就绪。
+- 退出码 `0` 表示系统、虚拟环境和 Deno 检查通过。安装状态另行显示。即便各项都是绿色，`Partial Installation` 仍可能意味着配置、模型或浏览器连接尚未就绪。
 
 ## 更新与修复
 
 1. 导出编辑过的笔记，将 `runtime/` 和本地改动备份到项目目录之外。等待视频与模型任务结束。
 2. 使用 Git 的用户更新源码后，在 `extension/` 下运行 `npm ci` 和 `npm run build`。使用发布包的用户请配套更新同一版本的源码和扩展 ZIP。尽量保持扩展目录不变。
-3. 在 `chrome://extensions/` 重新加载 Clipper Plus。若路径已变更，请加载新文件夹并再次核对 ID。
-4. 回到项目根目录，再次运行 `.\setup\start_engine.bat`。确认扩展 ID、模型、说话人分离和登录启动选项，然后[测试一段新视频](../README.zh-CN.md#4-验证安装)。
+3. 在 `chrome://extensions/` 或 `edge://extensions/` 重新加载 Clipper Plus。若路径已变更，请加载新文件夹并再次核对 ID。
+4. 回到项目根目录，重新运行[对应浏览器的启动命令](#扩展-id)。确认扩展 ID、模型、说话人分离和登录启动选项，然后[测试一段新视频](../README.zh-CN.md#4-验证安装)。
 
 如果只需修复引擎，且扩展文件完好，可以跳过重新构建。[故障排查](../docs/TROUBLESHOOTING.zh-CN.md) · [卸载说明](UNINSTALL.zh-CN.md)
