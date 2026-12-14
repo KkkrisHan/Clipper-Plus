@@ -5,7 +5,7 @@ $nativeKey = 'Software\Google\Chrome\NativeMessagingHosts\com.videomind.host'
 $machineEnv = 'SYSTEM\CurrentControlSet\Control\Session Manager\Environment'
 $userData = "Software\Microsoft\Windows\CurrentVersion\Installer\UserData\$sid"
 
-function Get-RegistryBranch($base, $scope, $prefix, $branch, $depth) {
+function Get-RegistryBranch($base, $scope, $prefix, $branch, $depth, $pythonProducts = @()) {
     $path = $prefix + $branch
     try {
         $key = $base.OpenSubKey($path)
@@ -23,7 +23,14 @@ function Get-RegistryBranch($base, $scope, $prefix, $branch, $depth) {
                 }
             }
             if ($branch -like "$userData\Components\*" -and
-                !(($data.Values -join ';') -match '\\pythonw?\.exe($|;)|\\setup\\\.tools\\python-')) { return }
+                !(($data.Values -join ';') -match '\\pythonw?\.exe($|;)|\\setup\\\.tools\\python-')) {
+                # Retain contradictory file paths even when they point outside .tools.
+                $linked = $false
+                foreach ($id in $data.Keys) {
+                    if ($id -in $pythonProducts -and $data[$id] -match '^[a-z]:|^\\\\') { $linked = $true; break }
+                }
+                if (!$linked) { return }
+            }
             [pscustomobject]@{
                 Scope=$scope; Hive=$base.Name; View=$base.View; Path=$path; Branch=$branch
                 Label="$($base.Name)\$path [$($base.View)]"; Data=$data; Types=$types
@@ -32,13 +39,13 @@ function Get-RegistryBranch($base, $scope, $prefix, $branch, $depth) {
         } finally { $key.Dispose() }
         if ($depth -gt 0) {
             foreach ($child in $children) {
-                Get-RegistryBranch $base $scope $prefix "$branch\$child" ($depth - 1)
+                Get-RegistryBranch $base $scope $prefix "$branch\$child" ($depth - 1) $pythonProducts
             }
         }
     } catch { Add-Issue "Cannot inspect $($base.Name)\$path [$($base.View)] - $($_.Exception.Message)" }
 }
 
-function Get-RegistryRecords {
+function Get-RegistryRecords($removedProducts = @()) {
     # Inspect HKCR through both backing stores so a shadowed machine key is also visible.
     $branches = @{
         $coreKey=6; $uninstallKey=1; $providers=2
@@ -69,8 +76,16 @@ function Get-RegistryRecords {
                     if ($view -eq 'Registry64') {
                         if ($hive -eq 'LocalMachine') {
                             Get-RegistryBranch $base $scope '' $machineEnv 0
-                            Get-RegistryBranch $base $scope '' "$userData\Products" 2
-                            Get-RegistryBranch $base $scope '' "$userData\Components" 1
+                            $products = @(Get-RegistryBranch $base $scope '' "$userData\Products" 2)
+                            $products
+                            $pythonProducts = @(foreach ($p in $products) {
+                                if ($p.Data.DisplayName -like 'Python 3.*' -and $p.Branch -like '*\InstallProperties') {
+                                    $p.Branch.Split('\')[-2]
+                                }
+                            })
+                            # After removal the product name may be gone while a
+                            # component still points to a file outside the project.
+                            Get-RegistryBranch $base $scope '' "$userData\Components" 1 ($pythonProducts + $removedProducts)
                         } else {
                             Get-RegistryBranch $base $scope $prefix 'Environment' 0
                             Get-RegistryBranch $base $scope $prefix 'Software\Microsoft\Installer\Products' 2

@@ -101,6 +101,120 @@ try {
     Check (@(Get-PythonPlans @($external,$other,$bundle,$provider)).Count -eq 0 -and !$issues.Count) 'external 3.13 and 3.11, same bundle'
     Check (@(Get-PythonPlans ($installed + $external)).Count -eq 0 -and $issues.Count) 'conflicting machine-wide Python blocks uninstall'
     $issues.Clear()
+    # D-01: two HKCU views and one executable component, seven per-user MSIs
+    # also visible in HKLM\Uninstall. Product IDs below are synthetic.
+    $core32 = New-Record $core.Branch $core.Data
+    $core32.View = 'Registry32'
+    $mirrors = $installed + $core32
+    $mockInstances = @{}
+    function Get-MsiProductInstances($code) {
+        if ($queryDenied) { throw 'Access denied (fixture)' }
+        if ($mockInstances.ContainsKey($code)) { $mockInstances[$code] }
+    }
+    $component = New-Record "$userData\Components\example" @{'8765432143218765A9CBED0F21436510'="$target\python.exe"} LocalMachine
+    $mirrors += $component
+    $i = 0
+    foreach ($part in 'Executables','Core Interpreter','Development Libraries','Documentation','Standard Library','pip Bootstrap','Tcl/Tk Support') {
+        $i++
+        $code = "{12345678-1234-5678-9ABC-DEF01234560$i}"
+        $packed = "8765432143218765A9CBED0F214365$($i)0"
+        $name = "Python 3.13.17 $part (64-bit)"
+        $mockInstances[$code] = @{Code=$code; Context=2; Sid=$sid; Name=$name}
+        $mirrors += New-Record "$uninstallKey\$code" @{DisplayName=$name;InstallLocation=''} LocalMachine
+        $mirrors += New-Record "$userData\Products\$packed\InstallProperties" @{DisplayName=$name;InstallLocation=''} LocalMachine
+    }
+    $owned = @(Get-PythonPlans $mirrors)
+    Check ($owned.Count -eq 1 -and $owned[0].Target -eq $target -and $owned[0].ProductCodes.Count -eq 7 -and
+        !$issues.Count) 'D-01 per-user MSI mirrors yield one verified plan'
+    function Check-BlockedPlan($fixtureRecords, $label) {
+        $result = @(Get-PythonPlans $fixtureRecords)
+        Check (!$result.Count -and $issues.Count) $label
+        $issues.Clear()
+    }
+    $valid = $mockInstances[$code]
+    $noMirrors = @($mirrors | Where-Object { $_.Scope -ne 'LocalMachine' -or $_.Branch -notlike "$uninstallKey\*" })
+    $valid.Context = 4
+    Check-BlockedPlan $noMirrors 'machine MSI blocked without uninstall mirrors'
+    $valid.Context = 2
+    $withoutMirrors = @(Get-PythonPlans $noMirrors)
+    Check ($withoutMirrors.Count -eq 1 -and $withoutMirrors[0].ProductCodes.Count -eq 7 -and !$issues.Count) 'all SID products verified without uninstall mirrors'
+    foreach ($context in 1,4) {
+        $valid.Context = $context
+        Check-BlockedPlan $mirrors "MSI context $context protected"
+    }
+    $valid.Context = 2
+    $valid.Sid = 'S-1-5-21-1-2-3-1002'
+    Check-BlockedPlan $mirrors 'another MSI owner protected'
+    $valid.Sid = $sid
+    $mockInstances[$code] = @($valid,@{Code=$code;Context=4;Sid='';Name=$name})
+    Check-BlockedPlan $mirrors 'mixed MSI contexts blocked'
+    $mockInstances[$code] = @()
+    Check-BlockedPlan $mirrors 'unknown product blocked'
+    $mockInstances[$code] = $valid
+    $queryDenied = $true
+    Check-BlockedPlan $mirrors 'MSI query failure blocks removal'
+    $queryDenied = $false
+    $valid.Code = $id
+    Check-BlockedPlan $mirrors 'MSI returned wrong product'
+    $valid.Code = $code
+    $valid.Name = 'Unrelated'
+    Check-BlockedPlan $mirrors 'MSI name mismatch blocked'
+    $valid.Name = $name
+    Check-BlockedPlan ($mirrors | Where-Object { $_ -ne $component }) 'executable component required for mirrored MSIs'
+    Check-BlockedPlan ($mirrors | Where-Object { $_ -ne $mirrors[-1] }) 'missing SID product blocked'
+    Check-BlockedPlan ($mirrors | Where-Object { $_ -ne $mirrors[-2] }) 'partially missing mirrors blocked'
+    $mirrors[-2].Data.InstallLocation = 'C:\External'
+    Check-BlockedPlan $mirrors 'mirror target outside project protected'
+    $mirrors[-2].Data.InstallLocation = ''
+    $otherFile = New-Record "$userData\Components\extra" @{$packed='C:\External\tcl\library.dll'} LocalMachine
+    Check-BlockedPlan ($mirrors + $otherFile) 'MSI component in independent installation protected'
+    Check-BlockedPlan ($noMirrors + $otherFile) 'external component protected without uninstall mirrors'
+    $renamed = New-Record $mirrors[-2].Branch @{DisplayName='Unexpected';InstallLocation='C:\External'} LocalMachine
+    $renamed.View = 'Registry32'
+    Check-BlockedPlan ($mirrors + $renamed) 'renamed product conflict across registry views blocked'
+    $userProducts = 'Software\Microsoft\Installer\Products'
+    $unmatched = New-Record "$userProducts\8765432143218765A9CBED0F21436580" @{ProductName=$name}
+    Check-BlockedPlan ($mirrors + $unmatched) 'unmatched HKCU Installer product blocked'
+    Check-BlockedPlan ($installed + $unmatched) 'HKCU product alone cannot establish ownership'
+    $userProduct = New-Record "$userProducts\$packed" @{ProductName='Unexpected'}
+    Check-BlockedPlan ($mirrors + $userProduct) 'HKCU Installer product with conflicting name blocked'
+    $userProduct.Data.ProductName = $name
+    Check (@(Get-PythonPlans ($mirrors + $userProduct)).Count -eq 1 -and !$issues.Count) 'matching HKCU Installer product accepted'
+    $unknownApp = New-Record "$uninstallKey\not-a-guid" @{DisplayName=$name} LocalMachine
+    Check-BlockedPlan ($mirrors + $unknownApp) 'non-MSI HKLM app protected'
+    $otherUser = New-Record $core.Branch @{''='C:\External'} 'S-1-5-21-1-2-3-1002'
+    Check-BlockedPlan ($mirrors + $otherUser) 'other profile protected'
+    $shared = New-Record "$providers\CPython-3.13\Dependents" @{}
+    $shared.Children = @($id,'Another client')
+    Check-BlockedPlan ($mirrors + $shared) 'shared bundle protected'
+    $shared.Children = @($id)
+    $shadow = New-Record $provider.Branch @{''=$code}
+    Check-BlockedPlan ($mirrors + $shadow) 'conflicting provider blocked'
+    Check-BlockedPlan ($mirrors | Where-Object { $_ -ne $provider }) 'missing provider blocked'
+    $bundle32 = New-Record $bundle.Branch $bundle.Data.Clone()
+    $bundle32.View = 'Registry32'
+    $bundle32.Data.BundleCachePath = 'C:\Unverified.exe'
+    Check-BlockedPlan ($mirrors + $bundle32) 'conflicting bundle metadata across views blocked'
+    $component.Data['AnotherProduct'] = "$target\python.exe"
+    Check-BlockedPlan $mirrors 'shared executable component protected'
+    $component.Data.Remove('AnotherProduct')
+    $mirror32 = New-Record $mirrors[-2].Branch $mirrors[-2].Data LocalMachine
+    $mirror32.View = 'Registry32'
+    Check (@(Get-PythonPlans ($mirrors + $shared + $mirror32)).Count -eq 1 -and !$issues.Count) 'matching registry views and self-dependent bundle accepted'
+    Confirm-PythonRemoval $owned[0] @()
+    Check ($issues.Count -eq 7) 'live MSI products block success even if registrations disappear'
+    $issues.Clear()
+    $mockInstances.Clear()
+    Confirm-PythonRemoval $owned[0] @($mirror32)
+    Check ($issues.Count -eq 1) 'leftover HKLM mirror blocks success'
+    $issues.Clear()
+    $unnamed = New-Record $mirrors[-1].Branch @{} LocalMachine
+    $userProduct.Data.ProductName = 'Unexpected'
+    Confirm-PythonRemoval $owned[0] @($unnamed,$otherFile,$userProduct)
+    Check ($issues.Count -eq 3) 'packed product remnants detected without names or target paths'
+    $issues.Clear()
+    Confirm-PythonRemoval $owned[0] @($external,$other)
+    Check (!$issues.Count) 'unrelated registrations preserved after MSI removal'
     $prior = $target.Replace($root,"$base\Old")
     $stale = New-Record $core.Branch @{''=$prior}
     $previous = @(Get-PythonPlans @($stale,$bundle,$provider))
@@ -113,11 +227,14 @@ try {
     $null = Get-PythonPlans ($installed + $msi)
     Check ($issues.Count -gt 0) 'conflicting package target blocked'
     $issues.Clear()
-    $msi.Data = @{DisplayName='Python 3.13.17 Executables (64-bit)'}
-    $component = New-Record "$userData\Components\example" @{fixture="$prior\python.exe"} LocalMachine
+    $exeCode = '{12345678-1234-5678-9ABC-DEF012345601}'
+    $exePacked = '8765432143218765A9CBED0F21436510'
+    $msi = New-Record "$userData\Products\$exePacked\InstallProperties" @{DisplayName='Python 3.13.17 Executables (64-bit)'} LocalMachine
+    $mockInstances[$exeCode] = @{Code=$exeCode; Context=2; Sid=$sid; Name=$msi.Data.DisplayName}
+    $component = New-Record "$userData\Components\example" @{$exePacked="$prior\python.exe"} LocalMachine
     $recovered = @(Get-PythonPlans @($msi,$component,$bundle,$provider))
     Check ($recovered.Count -eq 1 -and $recovered[0].Previous -and !$issues.Count) 'linked per-user MSI recovers missing PythonCore target'
-    $component.Data.fixture = 'C:\Python313\python.exe'
+    $component.Data[$exePacked] = 'C:\Python313\python.exe'
     Check (@(Get-PythonPlans ($installed + $msi + $component)).Count -eq 0 -and $issues.Count) 'independent MSI target protected'
     $issues.Clear()
     Confirm-PythonRemoval $plans[0] @($provider)

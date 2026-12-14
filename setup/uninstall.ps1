@@ -243,15 +243,18 @@ VC++ Redistributables and unrelated applications will be preserved.
         Stop-ProjectProcesses $true
         Stop-ProjectProcesses $false
         Assert-Clean
+        $removedProducts = @()
         foreach ($plan in $plans) {
             $stage = "Removing Python at $($plan.Target)"
             $fresh = @(Get-PythonPlans @(Get-RegistryRecords))
             Assert-Clean
-            if (!($fresh | Where-Object { $_.Id -eq $plan.Id -and $_.Target -eq $plan.Target -and $_.Cache -eq $plan.Cache })) {
+            if (!($fresh | Where-Object { $_.Id -eq $plan.Id -and $_.Target -eq $plan.Target -and $_.Cache -eq $plan.Cache -and
+                    ($_.ProductCodes -join ',') -eq ($plan.ProductCodes -join ',') })) {
                 throw "Python registration changed for $($plan.Target). Retry."
             }
             Invoke-PythonRemoval $plan
-            $records = @(Get-RegistryRecords)
+            $removedProducts += @($plan.Products.Keys)
+            $records = @(Get-RegistryRecords $removedProducts)
             Confirm-PythonRemoval $plan $records
             Assert-Clean
             Write-Audit "[CLEAN] Verified removal of Python bundle $($plan.Id)"
@@ -261,11 +264,11 @@ VC++ Redistributables and unrelated applications will be preserved.
         Update-LogonTask $true
         Update-Registrations $records $true
         # Both views can contain identical, independently redirected values.
-        $records = @(Get-RegistryRecords)
+        $records = @(Get-RegistryRecords $removedProducts)
         if (!$issues.Count) { Update-Registrations $records $true }
         $stage = 'Verifying registry, environment, tasks and processes'
         Write-Audit "[CHECK] $stage"
-        $records = @(Get-RegistryRecords)
+        $records = @(Get-RegistryRecords $removedProducts)
         Update-Registrations $records $false
         foreach ($remaining in Get-PythonPlans $records) { Add-Issue "Python bundle remains at $($remaining.Target)" }
         foreach ($plan in $plans) { Confirm-PythonRemoval $plan $records }
