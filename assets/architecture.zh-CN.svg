@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 410" width="1120" height="410" role="img" aria-labelledby="title description">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 410" width="1280" height="410" role="img" aria-labelledby="title description">
   <title id="title">从音频或原字幕到带说话人标签的 Markdown</title>
-  <desc id="description">音频先由 faster-whisper 转录，再做说话人分离。保留原字幕时，先做说话人分离，再检查字幕时间轴。若无法对齐，经用户同意后用 faster-whisper 转录同一份音频。两条路径最终都将文本与发言时段对齐，生成 Markdown。</desc>
+  <desc id="description">开启说话人分离时，若有原字幕，先选择是否强制转录。选择是，或没有字幕时，先由 faster-whisper 转录，再做说话人分离。选择否则先做说话人分离，再检查原字幕时间轴。若无法对齐，经用户同意后用 faster-whisper 转录同一份音频并对齐；若拒绝则保留原字幕，不添加说话人标签。</desc>
   <defs>
     <linearGradient id="bg" x2="1" y2="1">
       <stop stop-color="#211b3b"/>
@@ -17,7 +17,7 @@
     </marker>
     <style>
       text { font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", Arial, sans-serif; text-anchor: middle; }
-      .main { font-size: 21px; font-weight: 600; fill: #f8f7ff; }
+      .main { font-size: 20px; font-weight: 600; fill: #f8f7ff; }
       .sub { font-size: 17px; fill: #ccc6e2; }
       .input { fill: #312754; stroke: #7864b4; }
       .step { fill: #29253f; stroke: #60597f; }
@@ -27,67 +27,94 @@
       .icon { fill: none; stroke: #c2abff; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
     </style>
   </defs>
-  <rect width="1120" height="410" rx="24" fill="url(#bg)"/>
+  <rect width="1280" height="410" rx="24" fill="url(#bg)"/>
 
-  <!-- Audio: transcribe first, then separate speakers. -->
+  <!-- Subtitles: choose the text source before starting either processing path. -->
   <g>
-    <g transform="translate(26 27)">
-      <rect width="154" height="86" rx="16" class="input"/>
-      <path class="icon" d="M59 30v6m6-12v18m6-23v28m6-21v14m6-18v22m6-17v12m6-9v6"/>
-      <text class="main" x="77" y="71">音频</text>
-    </g>
-    <path class="link" d="M180 70h37"/>
-    <g transform="translate(222 27)">
-      <rect width="212" height="86" rx="16" class="step"/>
-      <text x="106" y="38" class="main">faster-whisper</text>
-      <text x="106" y="65" class="sub">转录并生成词级时间戳</text>
-    </g>
-    <path class="link" d="M434 70h37"/>
-    <g transform="translate(476 27)">
-      <rect width="212" height="86" rx="16" class="step"/>
-      <text x="106" y="38" class="main">说话人分离</text>
-      <text x="106" y="65" class="sub">分析各人的发言时段</text>
-    </g>
-    <path class="link" d="M688 70h127q18 0 18 18v69"/>
-  </g>
-
-  <!-- Original subtitles: analyze the audio, then check every cue. -->
-  <g>
-    <g transform="translate(26 162)">
-      <rect width="154" height="86" rx="16" class="input"/>
+    <g transform="translate(24 162)">
+      <rect width="130" height="86" rx="16" class="input"/>
       <g class="icon">
-        <rect x="59" y="19" width="36" height="26" rx="5"/>
-        <path d="M65 30h8m6 0h9m-23 8h15m6 0h3"/>
+        <rect x="47" y="19" width="36" height="26" rx="5"/>
+        <path d="M53 30h8m6 0h9m-23 8h15m6 0h3"/>
       </g>
-      <text class="main" x="77" y="71">原字幕</text>
+      <text class="main" x="65" y="71">原字幕</text>
     </g>
-    <path class="link" d="M180 205h37"/>
-    <g transform="translate(222 162)">
-      <rect width="212" height="86" rx="16" class="step"/>
-      <text x="106" y="38" class="main">说话人分离</text>
-      <text x="106" y="65" class="sub">分析视频音频</text>
+    <path class="link" d="M154 205h31"/>
+    <g transform="translate(190 162)">
+      <rect width="200" height="86" rx="16" class="check"/>
+      <text x="100" y="38" class="main">强制转录？</text>
+      <text x="100" y="65" class="sub">选择文本来源</text>
     </g>
-    <path class="link" d="M434 205h37"/>
-    <g transform="translate(476 162)">
-      <rect width="212" height="86" rx="16" class="check"/>
-      <text x="106" y="38" class="main">时间轴能对齐吗？</text>
-      <text x="106" y="65" class="sub">逐条检查字幕时间</text>
+    <path d="M390 205h31" fill="none" stroke="#ffc18d" stroke-width="2.6" marker-end="url(#no)"/>
+    <text x="406" y="191" font-size="17" font-weight="600" fill="#ffc18d">否</text>
+    <g transform="translate(426 162)">
+      <rect width="210" height="86" rx="16" class="step"/>
+      <text x="105" y="38" class="main">说话人分离</text>
+      <text x="105" y="65" class="sub">分析视频音频</text>
     </g>
-    <path d="M688 205h81" stroke="#64e4bd" stroke-width="2.6" marker-end="url(#yes)"/>
-    <text x="730" y="192" font-size="20" font-weight="600" fill="#64e4bd">是</text>
-    <path d="M582 248v44" stroke="#ffc18d" stroke-width="2.6" marker-end="url(#no)"/>
-    <text x="609" y="279" font-size="20" font-weight="600" fill="#ffc18d">否</text>
-    <g transform="translate(476 297)">
-      <rect width="212" height="86" rx="16" class="fallback"/>
-      <text x="106" y="38" class="main">faster-whisper</text>
-      <text x="106" y="65" class="sub">经你同意后转录</text>
+    <path class="link" d="M636 205h31"/>
+    <g transform="translate(672 162)">
+      <rect width="200" height="86" rx="16" class="check"/>
+      <text x="100" y="38" class="main">时间轴能对齐吗？</text>
+      <text x="100" y="65" class="sub">逐条检查字幕时间</text>
     </g>
-    <path class="link" d="M688 340h127q18 0 18-18v-69"/>
+    <path d="M872 205h41" fill="none" stroke="#64e4bd" stroke-width="2.6" marker-end="url(#yes)"/>
+    <text x="892" y="191" font-size="17" font-weight="600" fill="#64e4bd">是</text>
+    <path d="M290 248v44" fill="none" stroke="#64e4bd" stroke-width="2.6" marker-end="url(#yes)"/>
+    <text x="315" y="276" font-size="17" font-weight="600" fill="#64e4bd">是</text>
   </g>
 
-  <!-- Align either word or subtitle timestamps to the speaker turns. -->
+  <!-- Audio: no subtitles or initial forced transcription. -->
   <g>
-    <g transform="translate(774 162)">
+    <g transform="translate(24 297)">
+      <rect width="130" height="86" rx="16" class="input"/>
+      <path class="icon" d="M47 30v6m6-12v18m6-23v28m6-21v14m6-18v22m6-17v12m6-9v6"/>
+      <text class="main" x="65" y="71">音频</text>
+    </g>
+    <path class="link" d="M154 340h31"/>
+    <g transform="translate(190 297)">
+      <rect width="200" height="86" rx="16" class="step"/>
+      <text x="100" y="38" class="main">faster-whisper</text>
+      <text x="100" y="65" class="sub">转录并生成词级时间戳</text>
+    </g>
+    <path class="link" d="M390 340h31"/>
+    <g transform="translate(426 297)">
+      <rect width="210" height="86" rx="16" class="step"/>
+      <text x="105" y="38" class="main">说话人分离</text>
+      <text x="105" y="65" class="sub">分析各人的发言时段</text>
+    </g>
+    <path class="link" d="M636 340h323q18 0 18-18v-69"/>
+  </g>
+
+  <!-- Subtitle mismatch: reuse speaker turns and optionally transcribe the same audio. -->
+  <g>
+    <path d="M772 162v-44" fill="none" stroke="#ffc18d" stroke-width="2.6" marker-end="url(#no)"/>
+    <text x="797" y="143" font-size="17" font-weight="600" fill="#ffc18d">否</text>
+    <g transform="translate(672 27)">
+      <rect width="200" height="86" rx="16" class="fallback"/>
+      <text x="100" y="38" class="main">改用 Whisper？</text>
+      <text x="100" y="65" class="sub">沿用已下载的音频</text>
+    </g>
+    <path d="M872 70h41" fill="none" stroke="#64e4bd" stroke-width="2.6" marker-end="url(#yes)"/>
+    <text x="892" y="56" font-size="17" font-weight="600" fill="#64e4bd">是</text>
+    <g transform="translate(918 27)">
+      <rect width="210" height="86" rx="16" class="step"/>
+      <text x="105" y="38" class="main">faster-whisper</text>
+      <text x="105" y="65" class="sub">词级时间戳</text>
+    </g>
+    <path class="link" d="M1023 113v15q0 12-12 12h-22q-12 0-12 12v5"/>
+    <path d="M672 70h-31" fill="none" stroke="#ffc18d" stroke-width="2.6" marker-end="url(#no)"/>
+    <text x="654" y="56" font-size="17" font-weight="600" fill="#ffc18d">否</text>
+    <g transform="translate(278 27)">
+      <rect width="358" height="86" rx="16" class="fallback"/>
+      <text x="179" y="38" class="main">原字幕 → Markdown</text>
+      <text x="179" y="65" class="sub">不添加说话人标签</text>
+    </g>
+  </g>
+
+  <!-- Both alignment paths converge on Markdown. -->
+  <g>
+    <g transform="translate(918 162)">
       <rect width="118" height="86" rx="16" fill="#4b3880" stroke="#b79dff"/>
       <g fill="#d4c4ff">
         <rect x="40" y="22" width="22" height="7" rx="3"/>
@@ -97,11 +124,11 @@
       </g>
       <text class="main" x="59" y="68">对齐</text>
     </g>
-    <path class="link" d="M892 205h37"/>
-    <g transform="translate(934 162)">
-      <rect width="160" height="86" rx="16" fill="#7048e8" stroke="#aa92ff"/>
-      <path d="M68 18h15l9 9v17H68Zm14 0v10h10M74 35h12" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <text class="main" x="80" y="69">Markdown</text>
+    <path class="link" d="M1036 205h27"/>
+    <g transform="translate(1068 162)">
+      <rect width="188" height="86" rx="16" fill="#7048e8" stroke="#aa92ff"/>
+      <path d="M82 18h15l9 9v17H82Zm14 0v10h10M88 35h12" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <text class="main" x="94" y="69">Markdown</text>
     </g>
   </g>
 </svg>

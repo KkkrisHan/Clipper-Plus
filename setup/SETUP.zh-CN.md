@@ -4,7 +4,7 @@
 
 本指南按 [start_engine.bat](start_engine.bat)、[bootstrap.ps1](bootstrap.ps1) 和 [main.py](main.py) 的实际执行顺序编排。安装程序使用英文，下文保留关键提示原文。已有组件能正常使用时，Setup 会跳过相应下载。修复安装时还可能出现额外提问。
 
-安装 Windows 引擎前，请先[加载浏览器扩展](../README.zh-CN.md#2-加载浏览器扩展)。将项目放在本地磁盘上固定、可写的独立文件夹中。等正在运行的视频任务结束。至少预留 3 GiB 空间，[大模型需要更多空间](../README.zh-CN.md#配置)。首次下载需要联网。如需区分说话人，请先准备[模型授权](#说话人模型授权)。
+安装 Windows 引擎前，请先在 Chrome 中[加载 Chromium 扩展](../README.zh-CN.md#2-加载浏览器扩展)。Edge 可在其支持回退查找注册项的情况下使用同一通信程序，请在自己的浏览器个人资料中验证连接。本引擎注册流程不支持 Firefox 和 Safari。将项目放在本地磁盘上固定、可写的独立文件夹中。等正在运行的视频任务结束。至少预留 3 GiB 空间，[大模型需要更多空间](../README.zh-CN.md#配置)。首次下载需要联网。如需区分说话人，请先准备[模型授权](#说话人模型授权)。
 
 ## 扩展 ID
 
@@ -28,6 +28,17 @@ $extensionId = Read-Host 'Paste the Clipper Plus extension ID'
 > [!IMPORTANT]
 > 在主流程询问是否确认安装**之前**，启动脚本就可能安装依赖并修改用户 PATH。如果只想检查现有环境，请使用[只读诊断](#只读诊断)。
 
+### 手动准备系统依赖（进阶）
+
+如果希望自行安装系统依赖，请准备 64 位 Windows、Visual C++ x64 运行库、带 pip 和 venv 的 64 位 Python 3.11–3.13、可正常导入的 pywin32，以及 PATH 中可执行的 FFmpeg 和 FFprobe。在项目根目录运行：
+
+```powershell
+python .\setup\main.py --check
+python .\setup\main.py --install
+```
+
+第一条命令诊断环境，首次安装前缺少项目虚拟环境属于正常情况。第二条从下文第 5 步进入 Python 安装流程，跳过 bootstrap 的系统依赖检查和安装程序。Edge 或指定 Chrome 个人资料的用户需追加 `--extension-id` 和当前扩展 ID。Python 主流程仍会创建或修复虚拟环境、准备 Deno 和模型、注册通信程序并启动引擎。这并非另一套完全手动的引擎安装程序。
+
 ```mermaid
 flowchart LR
     A["Windows 依赖检查"] --> B["扩展 ID 与模型选择"]
@@ -49,11 +60,11 @@ flowchart LR
 
 ## 第 5–9 步 · 确认安装
 
-**5. 系统检查**。检查 Windows 10/11、Python、FFmpeg、FFprobe、项目目录、写入权限和可用空间。未满足必要条件时会停止。
+**5. 系统检查**。检查 Windows 10/11、Python、FFmpeg、FFprobe、项目目录、写入权限和可用空间。未满足必要条件时会停止。此处检查不能替代 bootstrap 对 64 位环境、VC++ 或 pywin32 的验证。
 
 **6. 识别安装状态**。`Clipper Plus Setup` 后会显示安装状态。全新安装会创建环境，已有安装、部分安装或升级会尽量复用现有组件。如果配置损坏，Setup 可能询问是否备份并按默认值恢复。默认的 **no** 会取消操作。输入 **yes** 才会允许恢复，覆盖损坏的配置前会先验证备份。
 
-**7. 核对扩展 ID**。传入 `--extension-id` 时，Setup 直接验证指定的 ID。否则请与 `chrome://extensions/` 里 Clipper Plus 卡片上的 ID 比对。只有一个匹配项时按回车即可，也可以手动粘贴正在使用的 ID。ID 由 32 个 `a` 到 `p` 的小写字母组成。[连接问题排查](../docs/TROUBLESHOOTING.zh-CN.md#连接引擎)
+**7. 核对扩展 ID**。传入 `--extension-id` 时，Setup 直接验证指定的 ID。否则请与 `chrome://extensions/` 里 Clipper Plus 卡片上的 ID 比对。只有一个匹配项时可按回车；存在多个匹配项时，请输入实际使用的扩展 ID；没有检测结果时，手动粘贴当前 ID。显式传入的 ID 仅校验格式，不能证明浏览器已成功连接。ID 由 32 个 `a` 到 `p` 的小写字母组成。[连接问题排查](../docs/TROUBLESHOOTING.zh-CN.md#连接引擎)
 
 **8. 确认安装或修复**。检查屏幕上的 Runtime 和 Python 环境路径，随后会看到以下提示。
 
@@ -69,7 +80,7 @@ Apply installation or repair? Type yes or no [yes]:
 
 **10. Python 虚拟环境**。Setup 会让空闲的引擎退出。若仍有任务运行，需等待任务结束。随后创建或修复 `setup/.build/venv/`，按需安装[运行依赖](requirements.txt)、[构建工具](requirements-build.txt)和[引擎](engine/)，并检查是否缺包或存在冲突。
 
-如果已安装的 yt-dlp 比推荐版本更新，选 `1` 保留当前版本（默认），选 `2` 先卸载再安装推荐版本，选 `3` 直接安装推荐版本。
+如果已安装的 yt-dlp 比推荐版本（当前为 `2026.12.06`）更新，选 `1` 保留当前版本（默认），选 `2` 先卸载再安装推荐版本，选 `3` 直接安装推荐版本。
 
 **11. Deno**。检查已保存的路径并查找 2.3.0 或以上版本。若缺失，下载官方 Windows 发行包和校验文件，验证后安装到项目的 `runtime/tools/deno/deno.exe`。
 
@@ -92,7 +103,7 @@ Use speaker diarization?
 
 ### 说话人模型授权
 
-首次下载 PLDA 文件时，需要获得受限模型的访问权限。这些文件用于把同一人的发言归为一组。令牌用于授权下载，声音分析在本机完成。
+下载缺失或无效的 PLDA 文件时，需要获得受限模型的访问权限。这些文件用于把同一人的发言归为一组。令牌用于授权下载，声音分析在本机完成。
 
 1. 登录 Hugging Face，在 [pyannote/speaker-diarization-community-1](https://huggingface.co/pyannote/speaker-diarization-community-1) 页面接受模型使用条件。
 2. 使用已有访问权限的 Hugging Face 登录状态，或创建能读取该模型的[只读令牌](https://huggingface.co/settings/tokens)。
@@ -106,7 +117,7 @@ Use speaker diarization?
 
 **17. 注册 Native Messaging Host**。Setup 用 PyInstaller 构建通信程序，或复用仍然有效的版本。`runtime/host/native-host.json` 只允许指定的扩展 ID 访问。注册位置是当前用户的 `HKCU\Software\Google\Chrome\NativeMessagingHosts\com.videomind.host`。
 
-找不到对应的 Edge 注册项时，[Microsoft Edge 也会检查这个位置](https://learn.microsoft.com/en-us/microsoft-edge/extensions/developer-guide/native-messaging)。即使传入的是 Edge 的扩展 ID，下面的安装状态仍会显示 Chrome。
+找不到对应的 Edge 注册项时，[Microsoft Edge 也会检查这个位置](https://learn.microsoft.com/en-us/microsoft-edge/extensions/developer-guide/native-messaging)。即使传入的是 Edge 的扩展 ID，下面的安装状态仍会显示 Chrome。Setup 不会另外写入 Edge 注册项，也不能同时注册两个不同的扩展 ID。
 
 **18. 启动后台引擎**。引擎作为独立进程运行。Setup 通过 Windows 命名管道等待引擎就绪，请确认看到以下两行。
 
@@ -117,7 +128,7 @@ Use speaker diarization?
 
 **19. 登录时自动启动**。输入 `Y` 创建或更新当前用户的 Windows 计划任务。首次安装选 `N` 时，浏览器可以在需要时通过通信程序启动引擎。已有登录任务时，Setup 会询问是否保留，移除时可能需要再次确认。当前引擎会继续运行。
 
-**20. 可选的 Obsidian 设置导入**。Setup 从 Obsidian 本地登记信息中列出可用仓库。如需模板，请输入原版 Web Clipper 的 **Export all settings** 导出文件路径。直接回车会跳过模板文件。询问是否合并时，输入 `yes` 暂存列出的仓库名和模板，或接受默认的 `no` 跳过。下次打开 Clipper Plus **设置**时会合并暂存内容，已有设置会保留。已暂存或完成的迁移不会重复执行。
+**20. 可选的 Obsidian 设置导入**。Setup 从 Obsidian 本地登记信息中列出可用仓库。如需模板，请输入原版 Web Clipper 的 **Export all settings** 导出文件路径。直接回车会跳过模板文件。询问是否合并时，输入 `yes` 暂存列出的仓库名和模板，或接受默认的 `no` 跳过。下次打开 Clipper Plus **设置**时会合并暂存内容，已有设置会保留。已暂存或完成的迁移不会重复执行。如果暂存过程出现应用错误，Setup 会显示提示，但不会撤销已完成的引擎安装。
 
 **21. 完成**。等待最后一条消息，再按任意键关闭批处理窗口。
 

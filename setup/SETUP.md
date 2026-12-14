@@ -4,7 +4,7 @@
 
 This guide follows [start_engine.bat](start_engine.bat), [bootstrap.ps1](bootstrap.ps1) and [main.py](main.py) in execution order. The prompts are in English. It reuses working components, so a repair may skip downloads or show extra questions.
 
-[Load the extension](../README.md#2-load-the-extension) before starting the Windows engine setup. Choose a permanent, writable project folder on a local drive and finish any video jobs first. Have at least 3 GiB free, [more for larger models](../README.md#configuration), and an internet connection. For speaker labels, prepare [model access](#speaker-access).
+[Load the Chromium extension](../README.md#2-load-the-extension) in Chrome before starting Windows engine setup. Edge may use the same registration through its documented fallback lookup; verify it with your own profile. Firefox and Safari are not supported by this engine registration flow. Choose a permanent, writable project folder on a local drive and finish any video jobs first. Have at least 3 GiB free, [more for larger models](../README.md#configuration), and an internet connection. For speaker labels, prepare [model access](#speaker-access).
 
 ## Extension ID
 
@@ -28,6 +28,17 @@ Keep `chrome://extensions/` open so you can check the detected ID.
 > [!IMPORTANT]
 > The launcher can install prerequisites and change your user PATH **before** the main installation prompt. To inspect an existing environment without installing anything, use [Diagnostics](#diagnostics).
 
+### Manual prerequisite preparation (advanced)
+
+If you prefer to install system dependencies yourself, prepare 64-bit Windows, the x64 Visual C++ runtime, 64-bit Python 3.11–3.13 with pip and venv, importable pywin32, and working FFmpeg/FFprobe on PATH. From the project root, run:
+
+```powershell
+python .\setup\main.py --check
+python .\setup\main.py --install
+```
+
+The first command diagnoses the environment; a missing project venv is normal on first use. The second command enters step 5 below, bypassing bootstrap's system-dependency checks and installers. Append `--extension-id` with the current extension ID for Edge or a specified Chrome profile. The Python flow still creates or repairs the project venv, prepares Deno and models, registers the host and starts the engine. It does not provide a separate fully manual installer.
+
 ```mermaid
 flowchart LR
     A["Windows prerequisites"] --> B["Extension ID and model"]
@@ -49,11 +60,11 @@ The batch file opens Windows PowerShell 5.1, checks for 64-bit Windows and prepa
 
 ## 5–9 · Confirm the installation
 
-**5. System check.** Setup verifies Windows 10/11, Python, FFmpeg, FFprobe, the project folder, write access and available space. A missing prerequisite stops the run.
+**5. System check.** Setup verifies Windows 10/11, Python, FFmpeg, FFprobe, the project folder, write access and available space. A missing required prerequisite stops the run. This check does not replace bootstrap's x64, VC++ or pywin32 verification.
 
 **6. Installation state.** Look for `Clipper Plus Setup` followed by a state. A fresh install creates the environment. An existing, partial or upgrade installation reuses what it can. If the configuration is damaged, Setup may offer to back it up and recover defaults. The default **no** cancels. Enter **yes** to allow recovery. Setup verifies a backup before replacing the damaged file.
 
-**7. Extension ID.** If you supplied `--extension-id`, Setup validates that ID directly. Otherwise, compare the detected ID with the Clipper Plus card in `chrome://extensions/`. Press Enter to accept one match or paste the ID of the copy you use. IDs contain 32 lowercase letters from `a` through `p`. [Connection help](../docs/TROUBLESHOOTING.md#engine-connection)
+**7. Extension ID.** If you supplied `--extension-id`, Setup validates that ID directly. Otherwise, compare the detected ID with the Clipper Plus card in `chrome://extensions/`. Press Enter to accept a single detected match. With multiple matches, enter the ID of the loaded copy you use; if auto-detection finds none, paste the current ID. An explicitly supplied ID is syntax-validated, not proof of a working browser connection. IDs contain 32 lowercase letters from `a` through `p`. [Connection help](../docs/TROUBLESHOOTING.md#engine-connection)
 
 **8. Confirmation.** Check the printed Runtime and Python paths, then answer the prompt.
 
@@ -69,7 +80,7 @@ Press Enter or type `yes` to continue. Typing `no` stops the main installation. 
 
 **10. Python environment.** Setup asks an idle engine to stop. An active job blocks maintenance. It creates or repairs `setup/.build/venv/`, installs the [runtime dependencies](requirements.txt), [build tools](requirements-build.txt) and [engine](engine/) as needed, then checks for missing packages and conflicts.
 
-If your installed yt-dlp is newer than the recommended version, choose `1` to keep it (default), `2` to uninstall and reinstall the recommended version, or `3` to install that version directly.
+If your installed yt-dlp is newer than the recommended version (currently `2026.12.06`), choose `1` to keep it (default), `2` to uninstall and reinstall the recommended version, or `3` to install that version directly.
 
 **11. Deno.** Setup checks the saved path and searches for Deno 2.3.0 or newer. If needed, it downloads the official Windows release and checksum, verifies the archive and installs `runtime/tools/deno/deno.exe` for this project.
 
@@ -92,7 +103,7 @@ Use speaker diarization?
 
 ### Speaker access
 
-The first download of the PLDA files requires access to a gated model. These files help group speech from the same voice. The token authorizes a download. Speech analysis runs locally.
+Downloading missing or invalid PLDA files requires access to a gated model. These files help group speech from the same voice. The token authorizes a download. Speech analysis runs locally.
 
 1. Sign in to Hugging Face and accept the conditions on [pyannote/speaker-diarization-community-1](https://huggingface.co/pyannote/speaker-diarization-community-1).
 2. Use an existing authorized Hugging Face login or create a [read token](https://huggingface.co/settings/tokens) with access to that model.
@@ -106,7 +117,7 @@ Already validated model files need no new download. If authorization fails, reru
 
 **17. Native Messaging.** Setup builds the host with PyInstaller or reuses an up-to-date build. It limits `runtime/host/native-host.json` to the selected extension ID and registers the manifest for the current Windows user at `HKCU\Software\Google\Chrome\NativeMessagingHosts\com.videomind.host`.
 
-[Microsoft Edge also checks this location](https://learn.microsoft.com/en-us/microsoft-edge/extensions/developer-guide/native-messaging) if it finds no matching Edge registration. The Setup status line below says Chrome even when you supplied the ID from Edge.
+[Microsoft Edge also checks this location](https://learn.microsoft.com/en-us/microsoft-edge/extensions/developer-guide/native-messaging) if it finds no matching Edge registration. The Setup status line below says Chrome even when you supplied the ID from Edge. Setup does not write a separate Edge registration, and it cannot register both different extension IDs at once.
 
 **18. Background engine.** Setup starts the engine separately and waits for a readiness response over a Windows named pipe. Check for both messages.
 
@@ -117,7 +128,7 @@ Already validated model files need no new download. If authorization fails, reru
 
 **19. Start at sign-in.** Choose `Y` to create or update a per-user Windows scheduled task. On a fresh install, `N` leaves startup on demand. The browser can start the engine through the host. If a task already exists, Setup asks whether to keep it and may request a second confirmation to remove it. The current engine stays running.
 
-**20. Optional Obsidian import.** Setup lists vaults found in Obsidian's local registry. For templates, enter the path to the official Web Clipper **Export all settings** JSON. Press Enter to skip the template file. If asked to merge, type `yes` to stage the listed vault names and templates, or accept `no` to skip. Open Clipper Plus **Settings** to apply a staged merge. Existing settings are retained. A previously staged or completed import is left alone.
+**20. Optional Obsidian import.** Setup lists vaults found in Obsidian's local registry. For templates, enter the path to the official Web Clipper **Export all settings** JSON. Press Enter to skip the template file. If asked to merge, type `yes` to stage the listed vault names and templates, or accept `no` to skip. Open Clipper Plus **Settings** to apply a staged merge. Existing settings are retained. A previously staged or completed import is left alone. If staging fails with an application error, Setup reports a notice without undoing the completed engine setup.
 
 **21. Completion.** Wait for the final message, then press a key to dismiss the batch window.
 

@@ -31,7 +31,15 @@ npm run build
 Set-Location ..
 ```
 
-For a shorter feedback loop, use `npm run test:videomind` and `npm run build:chromium` inside `extension/`. After each rebuild, [reload the extension for your browser](README.md#2-load-the-extension). Chrome and Edge share `dist_chromium/`. See [Safari notes](extension/xcode/README.md) for native packaging.
+For a shorter feedback loop, use `npm run test:videomind` and `npm run build:chromium` inside `extension/`. After each rebuild, [reload the extension for your browser](README.md#2-load-the-extension). Chrome and Edge share `dist_chromium/`. Production builds and development watch directories are separate:
+
+| Target | Production | Watch | Output |
+| --- | --- | --- | --- |
+| Chromium | `npm run build:chromium` | `npm run dev:chromium` | `dist_chromium/`, `dev_chromium/` |
+| Firefox | `npm run build:firefox` | `npm run dev:firefox` | `dist_firefox/`, `dev_firefox/` |
+| Safari | `npm run build:safari` | `npm run dev:safari` | `dist_safari/`, `dev_safari/` |
+
+Production ZIPs are generated under `extension/builds/` as `clipper-plus-<version>-<target>.zip`. `npm run dev` selects Chromium; `npm run build:cli` and `npm run build:api` build the inherited clipping CLI and API separately, not the Windows engine. See [Safari notes](extension/xcode/README.md) for native packaging.
 
 For the Python tests on Windows, use the virtual environment prepared by [Setup](setup/SETUP.md). Run from the project root.
 
@@ -41,7 +49,13 @@ Set-Location .\setup
 Set-Location ..
 ```
 
-A successful build checks the bundles. For video changes, also try a short clip with and without subtitles, toggle diarization, and compare the saved Markdown with the popup. For installation or removal changes, use a disposable Windows environment. [Uninstallation](setup/UNINSTALL.md) deletes the whole project directory.
+For the standalone uninstaller tests, use a disposable Windows test environment and run from the project root:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File setup\tests\uninstall.tests.ps1
+```
+
+A successful build checks the bundles, not native registration, browser runtime behavior or Apple signing. For video changes, also try a short clip with and without subtitles, toggle diarization, and compare the saved Markdown with the popup. For installation or removal changes, use a disposable Windows environment. [Uninstallation](setup/UNINSTALL.md) deletes the whole project directory.
 
 ## Submit a pull request
 

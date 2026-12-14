@@ -2,34 +2,41 @@
   <a href="README.md"><img src="https://img.shields.io/badge/Language-English-7048E8?style=for-the-badge" alt="Read the English README"></a>
 </p>
 
-<h1 align="center">
-  <img src="assets/clipper-plus-cover.png" width="184" alt=""><br>
-  Clipper Plus
-</h1>
-
 <p align="center">
-  <strong>把视频里的对话变成可搜索的 Markdown 笔记。</strong>
-</p>
-<p align="center">
-  用 Whisper 在本地转录，区分说话人，再导出文件或发送到 Obsidian。
+  <img src="assets/clipper-plus-cover.png" width="440" alt="Clipper Plus 标志：紫色背景上的文档、回形针与视频图标">
 </p>
 
+<h1 align="center">Clipper Plus</h1>
+
 <p align="center">
-  <a href="CHANGELOG.zh-CN.md"><img src="https://img.shields.io/badge/0.1.4-7048E8?style=flat-square" alt="版本 0.1.4"></a>
-  <a href="#2-加载浏览器扩展"><img src="https://img.shields.io/badge/Chrome_·_Edge_·_Safari_·_Firefox-7048E8?style=flat-square" alt="Chrome、Edge、Safari 和 Firefox"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/MIT-7048E8?style=flat-square" alt="MIT 许可证"></a>
+  <strong>剪藏网页，把对话变成可搜索的 Markdown 笔记。</strong>
+</p>
+<p align="center">
+  将文章与视频转录稿保存为可编辑的 Markdown。使用本地 Whisper 转录和可选的说话人标注，再导出文件或发送到 Obsidian。
 </p>
 
 <p align="center">
+  <a href="CHANGELOG.zh-CN.md"><img src="https://img.shields.io/badge/Version-0.1.4-7048E8?style=flat-square" alt="版本 0.1.4"></a>
+  <a href="#2-加载浏览器扩展"><img src="https://img.shields.io/badge/Chrome%20%26%20Edge-Manifest%20V3-7048E8?style=flat-square" alt="Chrome 和 Edge：Manifest V3"></a>
+  <a href="#2-加载浏览器扩展"><img src="https://img.shields.io/badge/Firefox%20%26%20Safari-Builds-7048E8?style=flat-square" alt="Firefox 和 Safari 构建目标"></a>
+  <a href="#3-配置本地引擎"><img src="https://img.shields.io/badge/Local%20engine-Windows%2010%2F11-7048E8?style=flat-square" alt="本地引擎：Windows 10/11"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-7048E8?style=flat-square" alt="MIT 许可证"></a>
+</p>
+
+<p align="center">
+  <a href="#plus-多了什么">Plus 多了什么</a> ·
   <a href="#快速开始">快速开始</a> ·
-  <a href="setup/SETUP.zh-CN.md">安装指南</a> ·
   <a href="#工作原理">工作原理</a> ·
   <a href="#常见问题">常见问题</a>
 </p>
 
 <br>
 
-## 效果演示
+## Plus 多了什么？
+
+Clipper Plus 基于 [Obsidian Web Clipper](https://github.com/obsidianmd/obsidian-clipper) 开发。保留原版的网页正文与元数据提取、模板、高亮、阅读模式和可选的 Interpreter，并增加可编辑的视频转录流程；有时间信息时，还能生成带时间戳的笔记。
+
+### 效果演示
 
 <table>
   <tr>
@@ -38,21 +45,15 @@
     </td>
     <td width="52%" valign="middle">
       <p><strong>Steve Wozniak 访谈</strong></p>
-      <p>在 00:00:14，两人同时开口。打开<a href="assets/example-output.png">转录笔记</a>，能看到同一行里的两个说话人标签。</p>
+      <p>在 00:00:14，模型检测到重叠发言。打开<a href="assets/example-output.png">转录笔记</a>，能看到同一行里的两个说话人标签。</p>
       <p><a href="https://commons.wikimedia.org/wiki/File:Interview_with_Steve_Wozniak.webm">原片</a>长 14 分 48 秒。<br>演示长 16 秒，处理过程已加速。</p>
     </td>
   </tr>
 </table>
 
-<br>
-
-## Plus 多了什么？
-
-Clipper Plus 基于 [Obsidian Web Clipper](https://github.com/obsidianmd/obsidian-clipper) 开发。平时用来剪藏文章的扩展，现在也能把一场对话保存为带时间戳的笔记。
-
 ### 本地视频转录
 
-视频没有可用字幕时，[faster-whisper](https://github.com/SYSTRAN/faster-whisper) 会自动检测语言，用本机 CPU 转录音频。每段话前都有起始时间，搜索笔记找到想引用的内容后，就能回到原视频核对。
+视频没有可用字幕时，[faster-whisper](https://github.com/SYSTRAN/faster-whisper) 会自动检测语言，用本机 CPU 转录音频。Whisper 生成词级时间戳，引擎再将文字整理成带时间戳的段落，方便回到原视频核对引用。
 
 即使视频已有字幕，也可以重新转录。两种情况都无需独立显卡或云端转录密钥。
 
@@ -79,15 +80,15 @@ Clipper Plus 基于 [Obsidian Web Clipper](https://github.com/obsidianmd/obsidia
 [00:01:05] [Speaker2] 第三次才成功。
 ```
 
-以上是格式示例。`[Speaker2&Speaker3]` 表示两人同时开口。引用前建议回听原声，尤其是简短回应和插话。
+以上是格式示例。`[Speaker2&Speaker3]` 表示模型将该段语音归为重叠发言。引用前建议回听原声，尤其是简短回应和插话。
 
 </details>
 
 ### 保留原字幕还是用 Whisper？
 
-检测到可用字幕时，扩展会提供两个选项。
+新视频剪藏时，如果扩展提取到可用字幕文本，就会提供两个选项。已有剪藏结果则可能直接恢复。
 
-- **否，使用原字幕**　保留字幕原文。关闭说话人分离时，引擎会跳过音频下载。
+- **否，使用原字幕**　保留字幕原文，除非你之后同意使用 Whisper 解决说话人对齐问题。关闭说话人分离时，引擎会跳过音频下载；缺少时间信息的字幕可能不带时间戳。
 - **是，转录音频**　使用 Whisper 重新转录。原字幕漏字或人名有误时，可以试试这个选项。
 
 <details>
@@ -105,9 +106,9 @@ Clipper Plus 基于 [Obsidian Web Clipper](https://github.com/obsidianmd/obsidia
 
 ## 快速开始
 
-扩展支持 **Chrome、Edge、Safari 和 Firefox**。剪藏网页、添加高亮、使用模板和阅读模式、导出 Markdown，完成前两步即可。
+扩展提供三个构建目标：**Chromium（Chrome / Edge）、Firefox 和 Safari**。普通网页剪藏无需本地引擎；可以构建并不代表所有浏览器的运行行为完全一致。
 
-视频转录和说话人分离还需要本地引擎。第 3、4 步介绍如何在 64 位 Windows 10 或 11 上安装并验证引擎。
+如需完整的视频处理功能，请使用 **64 位 Windows 10 或 11 和 Chrome**。在 Edge 能回退查找 Chrome 通信程序注册项的情况下，也可显式传入 Edge 扩展 ID，但请在自己的设备上验证连接。0.1.4 没有为 Firefox 或 Safari 提供受支持的本地引擎注册流程。第 3、4 步仅适用于 Windows 引擎。
 
 ### 1. 获取 Clipper Plus
 
@@ -115,7 +116,7 @@ Clipper Plus 基于 [Obsidian Web Clipper](https://github.com/obsidianmd/obsidia
 
 #### A. 从源码构建
 
-安装 [Git](https://git-scm.com/downloads) 和带 npm 的 [Node.js](https://nodejs.org/en/download)，在 PowerShell 运行以下命令。构建已在 Node.js 24 上验证。
+安装 [Git](https://git-scm.com/downloads) 和带 npm 的 [Node.js](https://nodejs.org/en/download)，在 PowerShell 运行以下命令。建议使用 Node.js 24 作为构建环境。macOS 或 Linux 用户可使用对应的 `cd` 命令，但本地引擎仍须在 Windows 上运行。
 
 ```powershell
 git clone https://github.com/KkkrisHan/Clipper-Plus.git
@@ -127,7 +128,7 @@ Set-Location ..
 
 #### B. 从 Releases 下载
 
-在 [Releases](https://github.com/KkkrisHan/Clipper-Plus/releases) 下载同一版本的 Source code (zip) 和对应浏览器的扩展压缩包，分别解压。包含 `setup` 的文件夹就是项目根目录。使用预构建扩展无需安装 Node.js。
+在 [Releases](https://github.com/KkkrisHan/Clipper-Plus/releases) 下载对应浏览器的扩展压缩包。如需 Windows 引擎，再下载同一版本的 **Source code (zip)**。将源码和扩展分别解压到固定文件夹；包含 `setup` 和 `extension` 的源码文件夹就是项目根目录。使用预构建扩展无需安装 Node.js。
 
 <details>
 <summary>应该下载哪个扩展压缩包？</summary>
@@ -155,7 +156,7 @@ Set-Location ..
 | Safari | 在 macOS 上打开「设置 → 开发者 → [添加临时扩展](https://developer.apple.com/documentation/safariservices/running-your-safari-web-extension)」，选择 `dist_safari`。 |
 | Firefox | 打开 `about:debugging`，选择「此 Firefox → [临时载入附加组件](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/)」，选中 `dist_firefox` 中的 `manifest.json`。 |
 
-Firefox 重启后会移除临时扩展。Safari 退出或经过 24 小时后会移除临时扩展。Apple 平台的应用打包和签名见 [Xcode 说明](extension/xcode/README.md)。
+Firefox 重启后会移除临时扩展。Safari 的临时扩展选项需要兼容的 Safari 版本，不能作为永久安装方式。Apple 平台的应用打包和签名见 [Xcode 说明](extension/xcode/README.md)。
 
 ### 3. 配置本地引擎
 
@@ -174,12 +175,12 @@ Firefox 重启后会移除临时扩展。Safari 退出或经过 24 小时后会�
 3. 如需区分说话人，先[准备模型授权](setup/SETUP.zh-CN.md#说话人模型授权)，再在 `Use speaker diarization?` 处选择 Yes。也可以稍后启用。
 
 <details>
-<summary>B. 先按清单检查环境</summary>
+<summary>B. 手动准备依赖（进阶）</summary>
 
 - [ ] 64 位 Windows 10 或 11、Windows PowerShell 5.1，已加载扩展。
 - [ ] 项目目录可写，至少有 3 GiB 可用空间，较大模型需要[额外空间](#配置)，首次下载时可联网。
 - [ ] Microsoft Visual C++ x64 运行库、64 位 Python 3.11–3.13、pip、venv 和 pywin32。
-- [ ] PATH 中可找到 FFmpeg 和 FFprobe，另有 Deno 2.3.0 或更新版本。
+- [ ] PATH 中的 FFmpeg 和 FFprobe。Deno 2.3.0 或更新版本可自行准备，也可由 Setup 下载。
 - [ ] 如需区分说话人，已取得[模型访问权限](setup/SETUP.zh-CN.md#说话人模型授权)。
 
 如果 PATH 中已有兼容的 Python，可以直接执行[只读诊断](setup/SETUP.zh-CN.md#只读诊断)。
@@ -188,7 +189,13 @@ Firefox 重启后会移除临时扩展。Safari 退出或经过 24 小时后会�
 python .\setup\main.py --check
 ```
 
-首次安装前，提示缺少项目虚拟环境属于正常情况。检查后仍需运行 Setup，由它创建虚拟环境、准备模型、保存配置、注册扩展 ID 并启动引擎。
+首次安装前，提示缺少项目虚拟环境属于正常情况。手动安装清单中的依赖后，可以运行常规启动脚本（推荐），也可以从项目根目录使用已准备好的 Python 直接进入安装流程：
+
+```powershell
+python .\setup\main.py --install
+```
+
+Edge 用户需追加 `--extension-id` 和当前扩展 ID。直接调用 Python 会跳过 bootstrap 的检查与自动安装系统依赖，但仍会运行交互式 Setup，准备项目环境和模型、注册通信程序并启动引擎。这不是完全手动安装引擎。
 
 </details>
 
@@ -198,7 +205,7 @@ python .\setup\main.py --check
 
 1. 打开一段简短的公开视频，点击 Clipper Plus。
 2. 如果出现字幕选择，点击「是，转录音频」，等待正文中出现 Transcript。
-3. 选择「保存文件...」，打开 Markdown 文件，检查时间戳和已启用的说话人标签。
+3. 选择「保存文件...」，打开 Markdown 文件，检查时间戳，以及启用后实际成功生成的说话人标签。
 
 <br>
 
@@ -210,7 +217,7 @@ python .\setup\main.py --check
 在弹窗里校对正文、标题和来源，选择「添加到 Obsidian」「复制到剪贴板」或「保存文件...」。
 
 **回看视频**<br>
-回到原视频页面，或打开「设置 → 历史记录」。请先导出手动修改的内容，再点「重新处理」。处理成功后会覆盖已保存的正文。
+回到原视频页面，或打开「设置 → 历史记录」。请先导出手动修改的内容，再点「重新处理」。重新处理可能替换正文和属性。检测到编辑冲突时，引擎会拒绝替换结果，失败或取消时则保留之前的缓存结果。为已有的无标签笔记添加说话人标注属于另一种操作，会保留原有属性。请提前导出需要保留的内容。
 
 **剪藏文章**<br>
 在网页上打开扩展，选择模板，调整选区或高亮后保存。
@@ -240,7 +247,7 @@ python .\setup\main.py --check
 
 - 批处理大小和 CPU 线程数默认均为 8，可选范围为 1–32。
 - 内存吃紧时先调小批处理大小。其他应用卡顿时可以减少线程数。
-- 切换模型时留意 PowerShell 的下载确认提示。关闭说话人分离时，可以保留模型供下次使用，也可以移除。
+- 切换到尚未下载的模型时，留意 PowerShell 的下载确认提示。关闭说话人分离时，可以保留模型供下次使用，也可以移除相关可选组件；共享依赖会保留。
 
 </details>
 
@@ -250,9 +257,11 @@ python .\setup\main.py --check
 
 ## 工作原理
 
-开启说话人分离后，即使保留原字幕，引擎也需要下载音频来分析声音。处理顺序取决于文字的来源。
+浏览器先提取网页内容和可用字幕，再向 `com.videomind.host` 发送短时 Native Messaging 请求。在 Windows 上，通信程序通过当前用户的命名管道转发处理请求；部分配置和迁移请求可直接处理，无需启动引擎。引擎是独立进程；关闭弹窗或浏览器不会停止已经运行的引擎任务。
 
-[![从音频开始时，先用 faster-whisper 转录，再区分说话人。保留原字幕时，先区分说话人，再检查时间轴，必要时经用户同意后改用 faster-whisper。最后对齐文本和发言时段，生成 Markdown。](assets/architecture.zh-CN.svg)](assets/architecture.zh-CN.svg)
+下图展示**开启说话人分离时**的两条处理路径。yt-dlp 优先下载音频格式，不可用时下载含音轨的媒体，再由 PyAV 检查音轨。FFmpeg 和 FFprobe 是运行依赖；下载的媒体是处理过程中的临时文件，并非视频下载或导出功能。即使保留原字幕，声音分析也需要音频。
+
+[![检测到原字幕后可选择是否强制转录。选择强制转录或没有字幕时，先用 faster-whisper 转录，再区分说话人。保留原字幕时，先区分说话人，再检查时间轴，必要时经用户同意后改用 faster-whisper。可对齐的路径生成带相应标签的 Markdown；拒绝重新转录时保留原字幕，不添加标签。](assets/architecture.zh-CN.svg)](assets/architecture.zh-CN.svg)
 
 **从音频开始**<br>
 引擎先用 faster-whisper 转录，再区分说话人。随后将每个词的时间戳与发言时段对齐，生成带说话人标签的 Markdown 笔记。
@@ -263,7 +272,9 @@ python .\setup\main.py --check
 - **能对齐**　直接将原字幕与发言时段对齐，生成 Markdown。
 - **不能对齐**　经你同意后，faster-whisper 会转录同一份音频。引擎用新的词级时间戳与已有的发言时段对齐，再生成 Markdown。如果拒绝转录，则保留原字幕，不添加说话人标签。
 
-关闭说话人分离后，引擎会跳过声音分析和说话人对齐。[查看处理流程](setup/engine/videomind/workflow.py) · [查看时间轴检查](setup/engine/videomind/get_result.py)
+关闭说话人分离后，引擎会跳过声音分析和说话人对齐。使用原字幕时无需下载音频。Whisper 转录结果会被整理为易读段落，只有成功生成标注时才会显示说话人标签。
+
+引擎同一时间只处理一个视频任务。可以查看各阶段进度、取消任务，也可以重新打开弹窗查看状态。完成的结果会持久化保存；引擎或 Windows 退出后，不会恢复被中断的内存任务。[查看处理流程](setup/engine/videomind/workflow.py) · [查看时间轴检查](setup/engine/videomind/get_result.py)
 
 ## 隐私与数据
 
@@ -274,9 +285,10 @@ python .\setup\main.py --check
 
 引擎将数据保存在项目的 `runtime/` 目录下。
 
-- 视频历史保存在 `cache/completed_markdown.json`。
+- 已完成的视频剪藏结果和历史记录保存在 `cache/completed_markdown.json`（存储上限 128 MiB）。历史和缓存可分别管理；删除历史不会删除已导出的 Markdown 文件。
 - 引擎设置保存在 `auth.json`。
-- 模型保存在 `models/` 和 `diarization/`。
+- 模型保存在 `models/` 和 `diarization/`，日志、临时文件和本地原始笔记保存在对应的运行时目录。
+- 浏览器偏好设置、模板和高亮存放于扩展自身的存储，与引擎缓存分开。
 
 这些文件可能包含私人信息。需要长期保存的笔记，请另行导出到项目目录之外。
 
@@ -298,7 +310,7 @@ python .\setup\main.py --check
 <details>
 <summary>哪些视频网站可以使用？</summary>
 
-扩展可以识别 YouTube、哔哩哔哩、Vimeo 等[网站的视频页面](extension/src/videomind/video-input.ts)。即使识别出网址，登录要求、访问限制或缺少可下载的音轨也可能导致处理失败。
+扩展可以识别 YouTube、哔哩哔哩、Vimeo 等[网站的视频网址](extension/src/videomind/video-input.ts)，也能探测其他页面的视频内容。识别成功并不保证能够下载：yt-dlp 的支持情况、访问限制、音轨和网络条件都会影响处理结果。
 
 </details>
 
@@ -325,7 +337,7 @@ python .\setup\main.py --check
 
 ## 卸载
 
-在浏览器的扩展管理页面移除 Clipper Plus。如果还安装了 Windows 引擎，**请先备份整个项目目录**。卸载程序会删除该目录，包括历史记录、模型、其他文件和 `.git`。
+在浏览器的扩展管理页面移除 Clipper Plus。如果还安装了 Windows 引擎，**请先将整个项目目录备份到该目录之外**。卸载程序会删除该目录，包括历史记录、模型、其他文件和 `.git`。
 
 双击 `uninstall.bat` 查看命令，再从项目目录之外的终端带 `--from-terminal` 参数执行。[卸载与恢复说明](setup/UNINSTALL.zh-CN.md)
 
@@ -333,7 +345,7 @@ python .\setup\main.py --check
 
 ## 参与贡献
 
-欢迎[反馈问题或提出功能建议](https://github.com/KkkrisHan/Clipper-Plus/issues)。代码、测试和翻译的入口见[贡献指南](CONTRIBUTING.zh-CN.md)。
+欢迎[反馈问题或提出功能建议](https://github.com/KkkrisHan/Clipper-Plus/issues)。构建与开发监听命令、测试、代码结构和翻译说明见[贡献指南](CONTRIBUTING.zh-CN.md)。
 
 ## 致谢
 
