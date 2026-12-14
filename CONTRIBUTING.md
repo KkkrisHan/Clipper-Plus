@@ -1,0 +1,50 @@
+# Contributing to Clipper Plus
+
+[← README](README.md) · **English** · [简体中文](CONTRIBUTING.zh-CN.md)
+
+## Report a problem or suggest a feature
+
+Search [existing issues](https://github.com/KkkrisHan/Clipper-Plus/issues) first. For a bug, give the exact steps, expected and actual results, browser version, Windows version and Clipper Plus version. For video issues, include the subtitle choice, Whisper model and diarization setting. A short public example or a synthetic test case helps others reproduce the problem.
+
+For a feature, describe the task you want to accomplish and where the current workflow gets in the way. Remove tokens, private URLs, transcripts and personal file paths from reports and screenshots.
+
+## Find the relevant code
+
+| Area | Starting point |
+| --- | --- |
+| Video detection, popup and export | [Extension video modules](extension/src/videomind/) |
+| Chrome messaging and Windows IPC | [Native host](setup/engine/videomind/native_host.py) and [named pipes](setup/engine/videomind/ipc.py) |
+| Audio, transcription and speakers | [Workflow](setup/engine/videomind/workflow.py), [Whisper worker](setup/engine/videomind/transcription.py) and [speaker alignment](setup/engine/videomind/get_result.py) |
+| Installation and repair | [PowerShell bootstrap](setup/bootstrap.ps1), [Python orchestration](setup/main.py) and [Windows integration](setup/windows_integration.py) |
+| Translation | [Extension locales](extension/src/_locales/) and [video popup strings](extension/src/videomind/i18n.ts) |
+
+## Build and test
+
+From the project root with Node.js 24 and npm, run the following in PowerShell.
+
+```powershell
+Set-Location .\extension
+npm ci
+npm run typecheck
+npm test
+npm run build
+Set-Location ..
+```
+
+For a shorter feedback loop, use `npm run test:videomind` and `npm run build:chromium` inside `extension/`. Reload `dist_chromium/` at `chrome://extensions/` after each rebuild. See [Safari notes](extension/xcode/README.md) for native packaging.
+
+For the Python tests on Windows, use the virtual environment prepared by [Setup](setup/SETUP.md). Run from the project root.
+
+```powershell
+Set-Location .\setup
+.\.build\venv\Scripts\python.exe -m unittest discover -s tests
+Set-Location ..
+```
+
+A successful build checks the bundles. For video changes, also try a short clip with and without subtitles, toggle diarization, and compare the saved Markdown with the popup. For installation or removal changes, use a disposable Windows environment. [Uninstallation](setup/UNINSTALL.md) deletes the whole project directory.
+
+## Submit a pull request
+
+Keep the change focused. Include a regression test when fixing a bug, and list the checks you ran and any known failures. For user-facing changes, update the English and Chinese documentation together. Check translated strings in a narrow popup. Keep generated bundles, `runtime/`, model files and local configuration out of the commit.
+
+Preserve the [upstream attribution](extension/VIDEOMIND_UPSTREAM.md) and [license](extension/LICENSE) when modifying inherited Web Clipper code.

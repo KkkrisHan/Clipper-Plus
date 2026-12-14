@@ -1,6 +1,9 @@
-# Clipper Plus Windows uninstall verification
+# Uninstall Clipper Plus on Windows
 
-**Verdict** — Ready for testing on a disposable Windows machine. The real Python installer has not been run in uninstall mode on this development PC.
+[← README](../README.md) · **English** · [简体中文](UNINSTALL.zh-CN.md)
+
+> [!WARNING]
+> Confirming removal deletes the **entire project directory**, including `.git`, uncommitted work, history, models and unrelated files. Export notes and extension settings first and keep backups outside this folder. Remove the browser extension separately at `chrome://extensions/`.
 
 ## Launch the uninstaller
 
@@ -81,6 +84,8 @@ System Python, external tools, global and user-site packages including shared py
 The reported Python 3.13.17 failure occurs when a previous installation remains registered after its directory disappears. The official installer can enter maintenance mode, return zero and deploy nothing at the new target. Bootstrap already probes the intended interpreter afterward. Its installation behavior was left unchanged. This uninstaller requests separate confirmation for a missing previous copy with matching per-user installation and bundle evidence. A source path, product version or name alone cannot authorize removal. Ambiguous installer records require review through Windows Installed apps.
 
 ## Verification
+
+**Verdict** — Ready for testing on a disposable Windows machine. The real Python installer has not been run in uninstall mode on this development PC.
 
 | Check | Result |
 | --- | --- |

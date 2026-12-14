@@ -1,137 +1,274 @@
-<p align="right">
-  <a href="README.md"><img src="https://img.shields.io/badge/Language-English-7048E8?style=for-the-badge" alt="Read the English README"></a>
-</p>
-
+<h1 align="center">
+  <img src="assets/clipper-plus-cover.png" width="168" alt=""><br>
+  Clipper Plus
+</h1>
 <p align="center">
-  <img src="assets/clipper-plus-cover.png" width="440" alt="Clipper Plus 紫色图标：文档、回形针和视频">
-</p>
-
-<h1 align="center">Clipper Plus</h1>
-<p align="center"><strong>剪藏网页，把视频语音变成可编辑的 Markdown。</strong></p>
-<p align="center">
-  <img src="https://img.shields.io/badge/Chrome%20%26%20Edge-Manifest%20V3-7048E8?style=flat-square" alt="Chrome 和 Edge Manifest V3">
-  <img src="https://img.shields.io/badge/本地引擎-Windows%2010%2F11-7048E8?style=flat-square" alt="Windows 10 和 11 本地引擎">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/许可证-MIT-7048E8?style=flat-square" alt="MIT 许可证"></a>
+  <strong>把视频里的对话变成可搜索的 Markdown 笔记。</strong><br>
+  用 Whisper 在本地转录，标出谁在何时发言，再保存为文件或发送到 Obsidian。
 </p>
 <p align="center">
-  <a href="#功能">功能</a> · <a href="#开始使用">开始使用</a> · <a href="#工作原理">工作原理</a> · <a href="#开发">开发</a>
+  <a href="CHANGELOG.zh-CN.md"><img src="https://img.shields.io/badge/source-0.1.4-7955D9" alt="源码版本 0.1.4"></a>
+  <a href="#快速开始"><img src="https://img.shields.io/badge/engine-Windows_%2B_Chrome-58439C" alt="本地引擎适用于 Windows 和 Chrome"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-23856D" alt="MIT 许可证"></a>
+</p>
+<p align="center">
+  <a href="README.md">English</a> · <strong>简体中文</strong>
+</p>
+<p align="center">
+  <a href="#效果演示">效果演示</a> · <a href="#plus-多了什么">Plus 多了什么？</a> · <a href="#快速开始">快速开始</a> · <a href="setup/SETUP.zh-CN.md">安装指南</a> · <a href="#常见问题">常见问题</a> · <a href="https://github.com/KkkrisHan/Clipper-Plus/issues">反馈问题</a>
 </p>
 
----
+## 效果演示
 
-## Clipper Plus 是什么？
+<p align="center">
+  <a href="assets/demo-video.gif"><img src="assets/demo-video.gif" width="284" alt="下载音频、转录、区分说话人并显示可编辑 Markdown 的 16 秒录屏。"></a>
+  <a href="assets/example-output.png"><img src="assets/transcript-excerpt.svg" width="464" alt="访谈节选。第 12 秒 Speaker2 询问是否首次来珀斯。第 14 秒两人同时开口，随后 Speaker3 回答曾来过。"></a>
+</p>
+<p align="center">
+  <a href="assets/example-output.png">查看 Obsidian 笔记</a> · <a href="https://commons.wikimedia.org/wiki/File:Interview_with_Steve_Wozniak.webm">观看原访谈</a>
+</p>
 
-Clipper Plus 基于 [Obsidian Web Clipper](https://github.com/obsidianmd/obsidian-clipper)，增加了对无字幕视频的剪藏功能。原有剪藏器负责普通网页、模板、阅读模式、高亮，以及保存到 Obsidian 或下载 Markdown。在视频页上，扩展可以使用从网页提取到的字幕文本，当视频无字幕时，独立的 Windows 引擎将自动用 faster-whisper 转写音频。
+*原访谈长 14 分 48 秒，处理过程已加速展示。留意转录稿的 `00:00:14`，这里标出了两人同时发言。*
 
-Chrome 和 Edge 共用同一个 Chromium 扩展包。本地视频转写需要配套的 Windows 引擎，普通网页剪藏无需安装引擎。
+## Plus 多了什么？
 
-<table>
-  <tr>
-    <td valign="middle"><strong>剪藏无字幕视频：</strong></td>
-    <td><img src="assets/demo-video.gif" width="500" alt="Clipper Plus 将视频语音转录为带时间戳的 Markdown 并手动修正文本的演示"></td>
-  </tr>
-</table>
+Clipper Plus 是基于 [Obsidian Web Clipper](https://github.com/obsidianmd/obsidian-clipper) 开发的独立项目。它为网页剪藏增加了本地视频引擎，让你也能像收藏文章一样保存一段访谈。
 
-从视频到可编辑的 Markdown：将视频语音转录为带时间戳的 Markdown，检查生成的文本、手动修正识别错误，再保存到 Obsidian。
+### 本地视频转录
 
-*演示视频来源：[WikiLearn – Identifying potential partners](https://commons.wikimedia.org/wiki/File:WikiLearn_-_Partnership_Building_-_human_graded_-_2.6_-_Identifying_potential_partners.webm)，作者 Asaf (WMF)，采用 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) 许可协议。此 GIF 合并了经过画面裁剪的转录与编辑操作录屏，其中转录片段压缩了时长；GIF 同样按 CC BY-SA 4.0 许可分享。*
+在没有可用字幕的视频页面打开扩展，Clipper Plus 会自动开始转录。[faster-whisper](https://github.com/SYSTRAN/faster-whisper) 在本机 CPU 上检测语种，生成词级时间戳。笔记中每段话都标有起始时间，搜到一句话后，就能回到原视频核对。无需独立显卡或云端转录 API 密钥。
 
-## 功能
+### 区分说话人
 
-| 功能 | 说明 |
+处理访谈或圆桌讨论时，打开**说话人分离**（Speaker diarization），就能看出每句话是谁说的。以下用同一段虚构对话对比开关前后的效果。
+
+```text
+[00:01:02] 成功了吗？
+[00:01:05] 第三次才成功。
+```
+
+```text
+[00:01:02] [Speaker1] 成功了吗？
+[00:01:05] [Speaker2] 第三次才成功。
+```
+
+编号只用来区分这段录音里的声音，无法确定真实姓名。`[Speaker2&Speaker3]` 表示两人同时发言。正式引用前，建议回听人名、简短回应和插话的部分。
+
+[![Obsidian 笔记中保留了来源、属性、时间戳和说话人标签，第 14 秒标出了两人同时发言](assets/example-output.png)](assets/example-output.png)
+
+### 保留原字幕还是用 Whisper？
+
+| 你的需求 | 操作和结果 |
 | --- | --- |
-| 网页剪藏 | 提取正文与元数据、应用模板，再保存到 Obsidian、复制或下载 Markdown。 |
-| 视频字幕 | 网页已有字幕文本时直接使用，也可选择强制转写音频。 |
-| 本地转写 | 当视频无字幕时，用 yt-dlp 下载音频、FFmpeg 转换，并在本机运行 faster-whisper。 |
-| 可编辑的 Markdown | 生成含视频元数据和时间戳字幕的笔记，并在剪藏器中编辑。 |
-| 历史记录 | 从本地缓存重新打开已完成的转写，在设置页搜索和管理记录。 |
-| 阅读工具 | 保留上游的阅读模式、高亮、模板及可选的 Interpreter 功能。 |
+| 保留原字幕的措辞 | 选 **否，使用原字幕**。关闭说话人分离时，引擎会跳过音频下载。 |
+| 替换有误的字幕 | 选 **是，转录音频**。即使已有字幕，也会用 Whisper 重新转录。 |
+| 给原字幕加上说话人标签 | 开启说话人分离并保留原字幕。引擎会下载音频，把发言时段与字幕时间对齐。 |
+| 字幕时间与发言时段对不上 | 按提示改用 Whisper 获取词级时间戳，或保留原字幕、跳过说话人标注。 |
 
+<details>
+<summary>查看原字幕与强制转录的选择界面</summary>
 
-## 开始使用
+<p align="center">
+  <img src="assets/subtitle-choice.png" width="350" alt="弹窗提供转录音频和使用原字幕两个选项。">
+</p>
 
-### 环境要求
+</details>
 
-- Windows 10 或 11，以及 Google Chrome 或 Microsoft Edge。
-- 至少 3 GiB 可用磁盘空间，供 Setup 检查和安装。
-- Windows 自带的 PowerShell 5.1。
+## 快速开始
 
-### 从 Release 安装
+完整视频处理流程推荐使用 **64 位 Windows 10 或 11 + Chrome**。如果只需要剪藏网页、高亮、模板、阅读模式和 Markdown 导出，装好扩展即可。
 
-1. Chrome 和 Edge 用户都从[最新 Release](https://github.com/callmepingping/Clipper-Plus/releases/latest) 下载 **clipper-plus-0.1.4-chromium.zip**，解压到一个固定目录。
-2. 在 Chrome 中打开 `chrome://extensions/`，或在 Edge 中打开 `edge://extensions/`。启用**开发者模式**，点击**加载已解压的扩展程序**，选择解压后直接包含 `manifest.json` 的文件夹。复制浏览器显示的 32 位扩展 ID。
-3. 如需本地转写，从同一 Release 页面下载 **Source code (zip)**，解压到一个固定目录。在源码目录中，Chrome 用户运行 `setup/start_engine.bat`，Edge 用户运行 `setup/start_engine.bat --extension-id 当前扩展ID`。Setup 会自动检测 Chrome 中加载的扩展，并准备缺失的 Python、FFmpeg、FFprobe 和 pywin32。
+### 1. 获取 Clipper Plus
 
-如果移动扩展后 ID 发生变化，请使用新的 ID 重新运行 `setup/start_engine.bat --extension-id 当前扩展ID`。
+请为项目选择一个固定、可写的独立文件夹。引擎会从这里运行，Chrome 也会记住扩展所在的路径。
 
-### 在 Windows 上卸载
+#### A. 从源码构建
 
-等待任务结束，关闭浏览器并备份需要保留的文件。请在工作目录位于项目目录之外的终端中运行 `uninstall.bat --from-terminal`。双击批处理文件可查看适用于当前安装位置的命令。核对显示的路径后输入 **Y**。卸载会永久删除**整个目录**，包括 `.git`、本地修改、历史记录、模型和目录中的其他文件。如果检测到已删除的旧副本留下的 Python 安装记录，卸载程序会在核实归属后单独请求确认。[Windows 卸载指南](setup/UNINSTALL.md)
+安装 [Git](https://git-scm.com/downloads) 和自带 npm 的 [Node.js](https://nodejs.org/en/download)。以下命令已用 Node.js 24 验证，请在 PowerShell 中运行。
 
-卸载程序使用 Windows PowerShell 5.1 和系统自带的 .NET Framework，保留浏览器配置、目录外的笔记、系统运行库和用户级 Python 包。请在浏览器中单独移除扩展。PATH 更新后请重新打开终端。
+```powershell
+git clone https://github.com/KkkrisHan/Clipper-Plus.git
+Set-Location .\Clipper-Plus\extension
+npm ci
+npm run build
+Set-Location ..
+```
 
-审计日志保存在 `%TEMP%\ClipperPlus-Uninstall\`。如果无法验证 Windows 集成项，请按日志提示处理后用同一账户重试。遇到权限错误时，可用该账户的管理员终端重试。如果最后一步仍有文件被占用，请关闭占用程序，再运行日志中指定的临时清理脚本。
+#### B. 从 Releases 下载
+
+在 [Releases](https://github.com/KkkrisHan/Clipper-Plus/releases) 的**同一版本**下，下载包含引擎的 **Source code (zip)** 和**对应浏览器的扩展 ZIP**，分别解压。包含 `setup` 的目录就是项目根目录。使用预构建扩展无需安装 Node.js。
+
+如果发布页还没有对应的 ZIP，请使用**方式 A**。[v0.1.3](https://github.com/KkkrisHan/Clipper-Plus/releases/tag/v0.1.3) 提供的 `dist.zip` 只适用于旧版。
+
+**0.1.4** 构建完成后，扩展目录位于 `extension/`，压缩包位于 `extension/builds/`。
+
+| 浏览器 | 构建目录 | 扩展 ZIP |
+| --- | --- | --- |
+| Chrome / Edge | `dist_chromium/` | `clipper-plus-0.1.4-chromium.zip` |
+| Firefox | `dist_firefox/` | `clipper-plus-0.1.4-firefox.zip` |
+| Safari | `dist_safari/` | `clipper-plus-0.1.4-safari.zip` |
+
+### 2. 加载浏览器扩展
+
+1. 打开 `chrome://extensions/`，开启**开发者模式**。
+2. 点击**加载已解压的扩展程序**，选择 `extension/dist_chromium` 或浏览器扩展解压后直接包含 `manifest.json` 的文件夹。
+3. 保留这个页面。安装引擎时需要核对 **Clipper Plus 的扩展 ID**。
+
+<details>
+<summary>Edge、Firefox 和 Safari</summary>
+
+Edge 共用 Chromium 构建。Firefox 可用[临时加载附加组件](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/)进行测试。Safari 需要通过 [Xcode 配置宿主应用和签名](extension/xcode/README.md)。Windows 安装程序为 Chrome 注册通信组件，其他浏览器的构建产物不代表具备同等的引擎支持。
+
+</details>
+
+### 3. 配置本地引擎
+
+**A. 直接运行 Setup**。在项目根目录执行以下命令。[安装全过程指南](setup/SETUP.zh-CN.md) 按顺序说明了每次检查、下载、提问和系统改动，包括确认安装前可能已安装的依赖。
+
+```powershell
+.\setup\start_engine.bat
+```
+
+核对扩展 ID，确认安装，选择模型。默认是 **Small**。需要说话人标签时，请先接受 [pyannote 模型的使用条件](https://huggingface.co/pyannote/speaker-diarization-community-1)，并准备有访问权限的 [Hugging Face 只读令牌](https://huggingface.co/settings/tokens)。也可以在 `Use speaker diarization?` 这一步选择 **No**，以后再打开。
+
+<details>
+<summary><strong>B. 先按清单检查环境</strong></summary>
+
+- [ ] 64 位 Windows 10/11、Windows PowerShell 5.1，已在 Chrome 中加载 Clipper Plus。
+- [ ] 项目目录可写，至少有 3 GiB 可用空间，较大模型需要[额外空间](#配置)，首次下载时可联网。
+- [ ] Microsoft Visual C++ x64 运行库、64 位 Python 3.11–3.13、pip、venv 和 pywin32。
+- [ ] PATH 中可找到 FFmpeg 和 FFprobe，另有 Deno 2.3.0 或更新版本。
+- [ ] 如需区分说话人，已取得[模型访问权限](setup/SETUP.zh-CN.md#说话人模型授权)。
+
+如果 PATH 中已有兼容的 Python，可以直接执行只读诊断。
+
+```powershell
+python .\setup\main.py --check
+```
+
+首次安装前，提示缺少项目虚拟环境属于正常情况。[查看诊断范围](setup/SETUP.zh-CN.md#只读诊断)
+
+检查完仍需运行**方式 A**，对照[安装指南](setup/SETUP.zh-CN.md)确认以下结果。
+
+- [ ] 项目虚拟环境、Whisper 模型和所选的说话人模型已通过验证。
+- [ ] Setup 已保存配置、注册当前 Chrome 扩展 ID，并显示 `Background Engine READY`。
+
+</details>
+
+### 4. 验证安装
+
+看到 `[OK] Background Engine READY` 和 `Setup is complete.` 后即可关闭终端。在 Chrome 打开一段简短的公开视频，点击 Clipper Plus。若出现字幕选择，选 **是，转录音频**。等正文出现 `## Transcript`，从操作菜单选择**保存文件...**，打开导出的 `.md` 检查结果。
+
+## 使用方法
+
+- **保存视频笔记**。在弹窗内校对正文和属性，选择**添加到 Obsidian**、**复制到剪贴板**或**保存文件...**。笔记会保留视频来源链接。
+- **回看或重新处理**。回到原视频页面，或打开**设置 → 历史记录**。点击**重新处理**前先导出修改稿，处理成功后会覆盖已保存的正文及手动编辑。
+- **剪藏文章**。在网页上打开扩展，选择模板，调整选区或高亮后保存。
+
+## 配置
+
+打开**设置 → 常规**，即可调整模型、说话人分离和 CPU 用量。
+
+<p align="center">
+  <img src="assets/settings.png" width="560" alt="常规设置中已开启说话人分离，批处理大小和 CPU 线程数均为 8，当前模型为 Small。">
+</p>
+
+| Whisper 模型 | 选择建议 | 首次安装检查的可用空间¹ |
+| --- | --- | ---: |
+| Tiny | 在较慢的 CPU 上快速预览 | 3,072 MiB |
+| Base | 适合配置较低的电脑和日常短视频 | 3,072 MiB |
+| **Small** | **默认模型**，初次处理访谈可从这里开始 | 3,072 MiB |
+| Medium | 小模型经常漏词时可以尝试 | 4,160 MiB |
+| Large-v3 | 适合内存充足、能接受更长处理时间的场景 | 5,760 MiB |
+
+¹ 这是全新安装时 Setup 检查的最低可用空间，已包含 3 GiB（3,072 MiB）基础空间。请为下载、临时音频和其他模型留出余量。
+
+**批处理大小**和 **CPU 线程数**默认均为 8，可选 1–32。内存吃紧时先调小批处理大小，其他应用卡顿时减少线程数。切换模型时留意 PowerShell 的下载确认提示。关闭说话人分离时，可以保留模型供下次使用，也可以移除。
 
 ## 工作原理
 
-```text
-网页 ──> 浏览器扩展 ──> 网页正文 / 已有字幕
-                  │
-                  └──> Native Messaging Host
-                               │
-                               └──> Windows 后台引擎
-                                      ├── yt-dlp + FFmpeg：音频下载
-                                      ├── faster-whisper：语音识别
-                                      └── 本地 Markdown 缓存与历史记录
+**扩展**读取页面和可用字幕，经 Chrome Native Messaging 将视频网址与页面信息传给本地引擎。**引擎**按需下载音频、转录并标注说话人。扩展收到正文和属性后，再导出 Markdown。
+
+![Chrome 扩展通过原生消息传递将页面信息和可用字幕交给 Windows 引擎，结合 Whisper 转录和可选的说话人分析生成 Markdown 笔记。](assets/architecture.zh-CN.svg)
+
+<details>
+<summary>查看原字幕、转录与说话人分离的处理流程</summary>
+
+```mermaid
+flowchart TD
+    Video["新视频"] -->|保留字幕| Captions["原字幕"]
+    Video -->|无字幕或强制转录| Speech["Whisper 转录"]
+    Captions -->|开启说话人分离| Timing["检查字幕与发言时段"]
+    Captions -->|关闭说话人分离| Note["Markdown 笔记"]
+    Timing -->|能对齐| Labeled["添加说话人标签"]
+    Timing -->|无法对齐| Prompt["询问如何继续"]
+    Prompt -->|保留原文| Note
+    Prompt -->|重新转录| Aligned["用 Whisper 词级时间戳对齐"]
+    Aligned --> Labeled
+    Speech -->|开启说话人分离| Labeled
+    Speech -->|关闭说话人分离| Note
+    Labeled --> Note
 ```
 
-Native Messaging Host 通过当前用户的 Windows 命名管道，把短请求交给独立后台引擎。关闭弹窗或浏览器不会停止正在运行的引擎任务。任务进度只在引擎运行期间保留。已完成的 Markdown 和历史记录存放在本地 `runtime/` 目录。Setup 会创建该目录。
+</details>
 
-### 数据与当前限制
+## 隐私与数据
 
-- 语音识别在用户本机运行。yt-dlp 仍需连接视频来源获取音频；首次使用模型时可能下载模型文件。
-- 视频转写流程不会把内容发送给云端摘要服务。上游可选的 Interpreter 有独立的模型提供商设置。
-- 后台引擎一次只处理一个转写任务。引擎或 Windows 退出后，不会自动续接未完成的任务。
-- 视频页识别规则与 yt-dlp 的支持情况共同决定哪些网站可用。私有、受限或受 DRM 保护的内容不保证可以处理。
-- 本地转写引擎支持 Windows。其他平台的浏览器构建不包含这套 Windows 引擎能力。
+Whisper 转录和说话人分析都在本机运行。Setup 需要联网下载依赖与模型，处理视频时可能访问原网站获取字幕和音频。可选的 Web Clipper **Interpreter** 功能可能将内容发送到你配置的服务商。
 
-## 开发
+引擎将视频历史记录保存在 `runtime/cache/completed_markdown.json`，配置保存在 `runtime/auth.json`，模型位于 `runtime/models/` 和 `runtime/diarization/`。这些文件可能包含私人信息。需要长期保存的笔记，请另行导出到项目目录之外。
 
-| 路径 | 用途 |
-| --- | --- |
-| `extension/src/` | 浏览器扩展界面与上游剪藏功能 |
-| `extension/src/videomind/` | 视频弹窗、通信协议、历史记录与渲染 |
-| `setup/` | 交互式安装与 Windows Host 注册 |
-| `setup/engine/videomind/` | 后台引擎、转写、进程通信与缓存 |
-| `runtime/` | Setup 创建的本地用户数据，已从 Git 排除 |
+## 常见问题
 
-```powershell
-cd extension
-npm ci
-npm run typecheck
-npm run test:videomind
-npm run build
-```
+<details>
+<summary>必须安装 Obsidian、配备独立显卡或准备 API 密钥吗？</summary>
 
-`npm run build` 会构建全部三个目标，也可以用下表中的命令单独构建。路径均相对于 `extension/`。
+都不需要。可以直接保存 Markdown 文件或复制正文。Whisper 在 CPU 上运行。首次下载可选的说话人模型时，可能需要 Hugging Face 令牌。[了解模型授权](setup/SETUP.zh-CN.md#说话人模型授权)
 
-| 浏览器 | 构建命令 | 清单源文件 | 输出目录 | 监听命令 |
-| --- | --- | --- | --- | --- |
-| Chrome 和 Edge | `npm run build:chromium` | `src/manifest.chromium.json` | `dist_chromium/` | `npm run dev:chromium` |
-| Firefox | `npm run build:firefox` | `src/manifest.firefox.json` | `dist_firefox/` | `npm run dev:firefox` |
-| Safari | `npm run build:safari` | `src/manifest.safari.json` | `dist_safari/` | `npm run dev:safari` |
+</details>
 
-每个输出目录的根目录都包含 `manifest.json`，发布包保存在 `builds/clipper-plus-<版本号>-<目标名>.zip`。监听模式输出到 `dev_<目标名>/`，`npm run dev` 默认监听 Chromium。Chrome 和 Edge 都可加载 `dist_chromium/`。Chromium 是构建目标名，不代表已测试所有基于 Chromium 的浏览器。
+<details>
+<summary>哪些视频网站可以使用？</summary>
 
-Setup 环境准备好后，可用 Python 标准库的 `unittest` 运行测试：
+扩展可以识别 YouTube、哔哩哔哩、Vimeo 等[网站的视频页面](extension/src/videomind/video-input.ts)。即使识别出了网址，登录要求、访问限制或缺少可下载的音轨也可能导致处理失败。
 
-```powershell
-cd setup
-.\.build\venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py" -q
-```
+</details>
 
-欢迎通过 [GitHub Issues](https://github.com/callmepingping/Clipper-Plus/issues) 反馈问题或参与改进。
+<details>
+<summary>改了设置，为什么打开视频还是旧稿？</summary>
 
-## 来源与许可证
+再次打开同一视频时，扩展可能直接恢复已保存的结果。要使用新模型，请先导出编辑稿，再选择**重新处理**。切换说话人分离后，弹窗也可能提示添加或去除说话人标记。
 
-Clipper Plus 基于 [Obsidian Web Clipper](https://github.com/obsidianmd/obsidian-clipper)。上游来源和版本见[来源说明](extension/VIDEOMIND_UPSTREAM.md)，上游 MIT 许可证见 [extension/LICENSE](extension/LICENSE)。Clipper Plus 自有代码采用 [MIT 许可证](LICENSE)。
+</details>
+
+<details>
+<summary>Chrome 连不上引擎，或下载一直没动静，怎么办？</summary>
+
+核对 Chrome 加载的文件夹和扩展 ID，看看 Setup 或 PowerShell 窗口是否还在等待输入。下载失败、缺少组件和连接异常的详细处理方法见[故障排查](docs/TROUBLESHOOTING.zh-CN.md)。
+
+</details>
+
+<details>
+<summary>如何更新？</summary>
+
+备份笔记和设置，同步更新源码与浏览器构建，在 Chrome 中重新加载扩展，再用当前 ID 运行 Setup。[更新与修复](setup/SETUP.zh-CN.md#更新与修复)
+
+</details>
+
+## 卸载
+
+**请先备份整个项目目录。** Windows 卸载程序会删除该目录，包括历史记录、模型、其他文件和 `.git`。Chrome 扩展需单独移除。使用本仓库版本时，双击 `uninstall.bat` 查看命令，再从**项目目录之外**的终端带 `--from-terminal` 参数执行。[卸载与恢复说明](setup/UNINSTALL.zh-CN.md)
+
+## 参与贡献
+
+欢迎[反馈问题或提出功能建议](https://github.com/KkkrisHan/Clipper-Plus/issues)。代码、测试和翻译的入口见[贡献指南](CONTRIBUTING.zh-CN.md)。
+
+## 致谢
+
+本项目基于 [Obsidian Web Clipper](extension/VIDEOMIND_UPSTREAM.md) 和 [Defuddle](https://github.com/kepano/defuddle)，并使用 [Whisper](https://github.com/openai/whisper)、[faster-whisper](https://github.com/SYSTRAN/faster-whisper)、[yt-dlp](https://github.com/yt-dlp/yt-dlp)、[FFmpeg](https://ffmpeg.org/)、[pyannote ONNX](https://github.com/ben91lin/pyannote-onnx-community) 和 [ONNX Runtime](https://onnxruntime.ai/)。
+
+演示与截图中的访谈片段出自 ConversationEDU 的 [*Interview with Steve Wozniak*](https://commons.wikimedia.org/wiki/File:Interview_with_Steve_Wozniak.webm)，采用 [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) 许可。Clipper Plus 对片段进行了自动转录，并添加时间戳和说话人标签。
+
+## 许可证
+
+[MIT](LICENSE) · [上游 MIT 许可证与版权声明](extension/LICENSE)

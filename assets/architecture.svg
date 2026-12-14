@@ -1,0 +1,105 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 506" width="1040" height="506" role="img" aria-labelledby="title desc" xml:lang="en">
+  <title id="title">Clipper Plus video architecture</title>
+  <desc id="desc">The Chrome extension talks to a native host and a local Windows engine. Original subtitles or a Whisper transcript provide text. Optional diarization matches speaker turns to that text. The extension exports the note as Markdown.</desc>
+  <defs>
+    <linearGradient id="panel" x2="1" y2="1">
+      <stop stop-color="#211b38"/>
+      <stop offset=".65" stop-color="#131222"/>
+      <stop offset="1" stop-color="#191728"/>
+    </linearGradient>
+    <linearGradient id="paper" x2=".6" y2="1">
+      <stop stop-color="#34285c"/>
+      <stop offset="1" stop-color="#211d39"/>
+    </linearGradient>
+    <pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse">
+      <circle cx="10" cy="10" r="1" fill="#c4afff" opacity=".11"/>
+    </pattern>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0 8 4 0 8Z" fill="#b49afc"/>
+    </marker>
+    <marker id="optional" markerWidth="10" markerHeight="10" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0 8 4 0 8Z" fill="#60dcb8"/>
+    </marker>
+    <style>
+      text { font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; fill: #f6f3ff; }
+      .title { font-size: 22px; font-weight: 650; }
+      .label { font-size: 20px; font-weight: 600; }
+      .sub { font-size: 17px; fill: #c3bdd8; }
+      .mono { font-family: Consolas, "SFMono-Regular", monospace; font-size: 18px; }
+      .icon { fill: none; stroke: #c7b2ff; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; }
+      .card { fill: #242037; stroke: #51476e; stroke-width: 1.5; }
+      .flow { fill: none; stroke: #b49afc; stroke-width: 2.5; marker-end: url(#arrow); }
+      .branch { fill: none; stroke: #60dcb8; stroke-width: 2.5; stroke-dasharray: 7 6; marker-end: url(#optional); }
+      .mint { fill: #80e7c5; }
+    </style>
+  </defs>
+
+  <rect width="1040" height="506" rx="22" fill="url(#panel)"/>
+  <rect x="18" y="125" width="1004" height="363" fill="url(#dots)"/>
+  <path d="M36 118H1004" stroke="#49405f"/>
+
+  <!-- Browser, native bridge and local engine -->
+  <g class="icon" transform="translate(39 40)">
+    <rect x="0" y="2" width="41" height="33" rx="6"/>
+    <path d="M1 12h39M8 7h1m5 0h1M22 18l6 5-6 5m-9-5h14"/>
+  </g>
+  <text x="96" y="53" class="title">Chrome extension</text>
+  <text x="96" y="80" class="sub">Page data · Defuddle</text>
+  <path d="M311 55h57l-6-6m-51 14h57m-57 0 6 6M368 55l-6 6m-51 2 6-6" class="icon" opacity=".8"/>
+  <g class="icon" transform="translate(392 40)">
+    <rect x="0" y="1" width="39" height="35" rx="7"/>
+    <path d="m9 11 7 7-7 7m11 0h10"/>
+  </g>
+  <text x="448" y="53" class="title">Native host</text>
+  <text x="448" y="80" class="sub">Native Messaging</text>
+  <path d="M630 55h57l-6-6m-51 14h57m-57 0 6 6M687 55l-6 6m-51 2 6-6" class="icon" opacity=".8"/>
+  <g class="icon" transform="translate(716 39)">
+    <rect x="5" y="5" width="31" height="31" rx="5"/>
+    <rect x="14" y="14" width="13" height="13" rx="2"/>
+    <path d="M12 0v5m9-5v5m8-5v5M12 36v5m9-5v5m8-5v5M0 12h5m-5 9h5m-5 8h5M36 12h5m-5 9h5m-5 8h5"/>
+  </g>
+  <text x="775" y="53" class="title">Windows engine</text>
+  <text x="775" y="80" class="sub">Python · named pipe</text>
+
+  <!-- Captions bypass Whisper. Audio also feeds the optional speaker model. -->
+  <path class="flow" d="M264 204H668Q690 204 690 226V228Q690 248 710 248H732"/>
+  <text x="475" y="188" class="sub" text-anchor="middle">Keep the original wording</text>
+  <path class="flow" d="M264 365H306V316Q306 301 321 301H349"/>
+  <path class="branch" d="M306 365V408Q306 423 321 423H349"/>
+  <circle cx="306" cy="365" r="4" fill="#e4d9ff"/>
+  <path class="flow" d="M645 301H732"/>
+  <path class="branch" d="M645 423H670Q690 423 690 403V379Q690 359 710 359H732"/>
+
+  <rect class="card" x="36" y="162" width="228" height="84" rx="14"/>
+  <g class="icon" transform="translate(54 189)">
+    <rect width="38" height="30" rx="5"/>
+    <path d="M7 13h7m6 0h11M7 20h14m5 0h5"/>
+  </g>
+  <text x="108" y="199" class="label">Subtitles</text>
+  <text x="108" y="224" class="sub">From the page</text>
+
+  <rect class="card" x="36" y="323" width="228" height="84" rx="14"/>
+  <path class="icon" d="M55 362v6m6-15v24m6-30v36m6-26v16m6-22v28m6-19v10m6-8v6"/>
+  <text x="108" y="360" class="label">Audio</text>
+  <text x="108" y="385" class="sub">yt-dlp · FFmpeg</text>
+
+  <rect x="353" y="258" width="292" height="86" rx="14" fill="#2f254f" stroke="#9773f3" stroke-width="1.5"/>
+  <text x="499" y="296" class="title" text-anchor="middle">faster-whisper</text>
+  <text x="499" y="321" class="sub" text-anchor="middle">Speech to timed text · CPU</text>
+
+  <rect x="353" y="380" width="292" height="86" rx="14" fill="#132d30" stroke="#60dcb8" stroke-width="1.5" stroke-dasharray="7 5"/>
+  <text x="499" y="418" class="title mint" text-anchor="middle">Speaker diarization</text>
+  <text x="499" y="443" class="sub mint" text-anchor="middle">Optional · ONNX Runtime</text>
+
+  <!-- Returned to the extension for export -->
+  <rect x="736" y="176" width="268" height="254" rx="16" fill="url(#paper)" stroke="#9574e7" stroke-width="1.5"/>
+  <g class="icon" transform="translate(764 201)">
+    <path d="M4 0h14l9 9v23H4Q0 32 0 28V4Q0 0 4 0ZM18 1v9h8M7 16h13M7 22h9"/>
+  </g>
+  <text x="805" y="225" class="title">Markdown</text>
+  <path d="M762 251H978M762 372H978" stroke="#615286"/>
+  <text x="763" y="282" class="sub">Source and properties</text>
+  <text x="763" y="315" class="mono">## Transcript</text>
+  <text x="763" y="345" class="mono">[00:00:14] <tspan class="mint">[Speaker3]</tspan></text>
+  <text x="870" y="406" class="sub" text-anchor="middle">File · Clipboard · Obsidian</text>
+</svg>
