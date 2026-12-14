@@ -69,6 +69,7 @@
 
 #popup-container:has(.variables-panel.show) {
 	width: var(--popup-width-expanded);
+	max-width: 100%;
 	transition: width 0.1s ease-in-out;
 	overflow: hidden;
 }
@@ -78,6 +79,9 @@
 	display: flex;
 	flex-direction: column;
 	width: var(--popup-width);
+	/* Never exceed the host viewport: narrow popups, embedded panels, side panels
+	   and page zoom must shrink the popup instead of overflowing horizontally. */
+	max-width: 100%;
 	overflow: hidden;
 	transition: width 0.1s ease-in-out;
 
@@ -158,12 +162,17 @@
 		display: flex;
 		flex-direction: row;
 		gap: 0.625rem;
+		min-width: 0;
+		> * {
+			min-width: 0;
+		}
 		#vault-container {
 			flex-grow: 1;
 		}
 		#vault-select {
 			font-weight: var(--clipper-select-font-weight);
 			min-width: 100px;
+			max-width: 100%;
 			cursor: default;
 		}
 	}
@@ -186,9 +195,11 @@
 	align-items: center;
 	position: relative;
 	width: 100%;
-	
+	min-width: 0;
+
 	#clip-btn {
 		flex: 1;
+		min-width: 0;
 		cursor: default;
 	}
 	#clip-btn:focus ~ .menu-btn #more-btn {
@@ -238,6 +249,24 @@
 				border: none;
 			}
 		}
+	}
+}
+
+/* Long action labels must wrap instead of overflowing the popup or being
+   clipped by it. At the default popup width the label fits on one line, so the
+   rendered layout is unchanged. */
+.action-buttons:not(.transcribing) #clip-btn {
+	height: auto;
+	min-height: var(--input-height);
+	white-space: normal;
+}
+
+/* Narrow hosts only (anything below the default popup width): the More arrow is
+   absolutely positioned over the end of the main action button, so reserve its
+   width (2.125rem ≈ 33px) so the label is never covered. */
+@media (max-width: 349px) {
+	.action-buttons:not(.transcribing):not(:has(#reprocess:not([hidden]))) > #clip-btn {
+		padding-inline-end: 2.125rem;
 	}
 }
 
@@ -292,8 +321,10 @@
 
 #template-container {
 	flex-grow: 1;
+	min-width: 0;
 	select {
 		width: 100%;
+		min-width: 0;
 	}
 }
 
@@ -346,6 +377,7 @@
 	justify-self: flex-end;
 	align-items: center;
 	margin-inline-start: auto;
+	flex-shrink: 0;
 	user-select: none;
 	-webkit-user-select: none;
 	background-color: var(--background-primary);
