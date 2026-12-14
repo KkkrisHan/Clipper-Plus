@@ -122,6 +122,18 @@ public static class ClipperTree {
         return file;
     }
 
+    public static string FinalDirectoryPath(string directory) {
+        // Follow aliases for comparison and release the handle before any uninstall work.
+        using (var file = CreateFile(directory, 0, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero)) {
+            if (file.IsInvalid) throw new Win32Exception();
+            var path = new StringBuilder(32768);
+            uint length = GetFinalPathNameByHandle(file, path, (uint)path.Capacity, 1); // VOLUME_NAME_GUID
+            if (length == 0) throw new Win32Exception();
+            if (length >= path.Capacity) throw new IOException("Directory path is too long: " + directory);
+            return path.ToString().TrimEnd('\\');
+        }
+    }
+
     public static string Identity(string root) {
         Info info;
         using (var file = Open(@"\\?\" + root, false, out info)) {

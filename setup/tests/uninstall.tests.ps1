@@ -27,7 +27,7 @@ function Set-RegistryEntry($record,$name,$replacement,$prune) {
 $base = Join-Path ([IO.Path]::GetTempPath()) ('clipper-test-' + [guid]::NewGuid().ToString('N').Substring(0,8))
 $null = [IO.Directory]::CreateDirectory($base)
 $report = "$base\test.log"
-$root = "$base\Clipper & " + [char]0x2019 + [char]0x6D4B + [char]0x8BD5
+$root = "$base\Clipper's & " + [char]0x2019 + [char]0x6D4B + [char]0x8BD5
 $rootPattern = [regex]::Escape($root) + '(?=\\|["'';,\s]|$)'
 $env:CLIPPER_TEST_PATH = $root
 Add-Type -TypeDefinition $treeSource
@@ -439,6 +439,86 @@ function Stop-ProjectProcesses {
 function Invoke-PythonRemoval { throw 'Unexpected real installer' }
 function Set-RegistryEntry { throw 'Unexpected registry write' }
 '@
+    $env:TEMP = $base
+    $env:TMP = $base
+    $reportDir = "$base\ClipperPlus-Uninstall"
+    $nested = "$root\setup\nested"
+    $sibling = $root + '2'
+    $alias = "$base\alias"
+    $special = "$base\%USERNAME% !USERNAME! ^ " + [IO.Path]::GetFileName($root)
+    foreach ($fixtureRoot in $root,$special) {
+        $null = [IO.Directory]::CreateDirectory("$fixtureRoot\setup\nested")
+        Copy-Item -LiteralPath "$repo\uninstall.bat" -Destination $fixtureRoot
+        foreach ($file in 'uninstall.ps1','uninstall-registry.ps1','uninstall-python.ps1','uninstall-files.cs') {
+            Copy-Item -LiteralPath "$repo\setup\$file" -Destination "$fixtureRoot\setup"
+        }
+    }
+    $null = [IO.Directory]::CreateDirectory($sibling)
+    $null = New-Item -ItemType Junction -Path $alias -Target $root
+    $batch = "$root\uninstall.bat"
+    $relativeBatch = '..\' + [IO.Path]::GetFileName($root) + '\uninstall.bat'
+    $locationCommand = 'Set-Location -LiteralPath $env:SystemRoot'
+    $expectedCommand = "& '" + $batch.Replace("'","''").Replace([string][char]0x2019,([string][char]0x2019) * 2) + "' --from-terminal"
+    $cases = @(
+        @{Label='Explorer-equivalent from project root'; Cwd=$root; Path='.\uninstall.bat'; Args=@()}
+        @{Label='external terminal without argument'; Cwd=$base; Path=$batch; Args=@()}
+        @{Label='project root with argument'; Cwd=$root; Path=$batch; Args=@('--from-terminal')}
+        @{Label='nested directory via relative paths'; Cwd="$root\setup\..\setup\nested\"; Path='..\..\uninstall.bat'; Args=@('--from-terminal')}
+        @{Label='case-insensitive path and trailing separator'; Cwd=($root.ToUpperInvariant() + '\'); Path=$batch; Args=@('--from-terminal')}
+        @{Label='junction alias to project subdirectory'; Cwd="$alias\setup\nested"; Path=$batch; Args=@('--from-terminal')}
+        @{Label='incorrect argument'; Cwd=$base; Path=$batch; Args=@('--terminal')}
+        @{Label='extra argument'; Cwd=$base; Path=$batch; Args=@('--from-terminal','extra')}
+    )
+    foreach ($case in $cases) {
+        Push-Location -LiteralPath $case.Cwd
+        try {
+            $launchArgs = $case.Args
+            $output = 'N' | & $case.Path @launchArgs
+            Check ($LASTEXITCODE -eq 1 -and $output -cmatch '\[BLOCKED\]' -and
+                $output -ccontains $locationCommand -and $output -ccontains $expectedCommand -and
+                !($output -match 'Continue\?')) $case.Label
+            $plainCommand = $output | Where-Object { $_ -ceq $expectedCommand }
+        } finally { Pop-Location }
+    }
+    $output = 'N' | & $ps -NoProfile -ExecutionPolicy Bypass -File "$root\setup\uninstall.ps1"
+    Check ($LASTEXITCODE -eq 1 -and $output -cmatch '\[BLOCKED\]') 'direct PowerShell entry point blocks'
+    $output = 'N' | & $ps -NoProfile -ExecutionPolicy Bypass -File "$root\setup\uninstall.ps1" -FromTerminal
+    Check ($LASTEXITCODE -eq 1 -and $output -cmatch '\[BLOCKED\]') 'direct PowerShell entry point with only the switch blocks'
+    $output = 'N' | & $ps -NoProfile -ExecutionPolicy Bypass -File "$root\setup\uninstall.ps1" -Worker ([guid]::NewGuid())
+    Check ($LASTEXITCODE -eq 1 -and !($output -match 'Continue\?')) 'worker requires existing supervisor events'
+
+    $env:CLIPPER_TEST_LAUNCHER = "$special\uninstall.bat"
+    try {
+        $specialOutput = 'N' | & $env:ComSpec /d /v:on /c '"!CLIPPER_TEST_LAUNCHER!"'
+        $specialCommand = $specialOutput | Where-Object { $_ -like '& {*' }
+        Check ($LASTEXITCODE -eq 1 -and $specialOutput -cmatch '\[BLOCKED\]' -and
+            $specialOutput -ccontains $locationCommand -and @($specialCommand).Count -eq 1) 'instructions for percent, bang and caret in path'
+        $output = 'N' | & $env:ComSpec /d /v:on /c '"!CLIPPER_TEST_LAUNCHER!" --from-terminal ""'
+        Check ($LASTEXITCODE -eq 1 -and $output -cmatch '\[BLOCKED\]') 'explicit empty extra argument blocks'
+    } finally { Remove-Item Env:CLIPPER_TEST_LAUNCHER }
+    Check (![IO.Directory]::Exists($reportDir) -and [IO.File]::Exists($batch) -and
+        [IO.File]::Exists("$special\uninstall.bat") -and [IO.Directory]::Exists($nested)) 'blocked launches leave both installations and report directory untouched'
+
+    Push-Location -LiteralPath $sibling
+    try {
+        $output = 'N' | & $relativeBatch --from-terminal
+        Check ($LASTEXITCODE -eq 0 -and $output -cmatch 'permanently removed' -and
+            $output -ccontains 'Cancelled.') 'external PowerShell from similarly named sibling with relative launcher'
+        $env:CLIPPER_TEST_LAUNCHER = $relativeBatch
+        $output = 'N' | & $env:ComSpec /d /v:on /c '"!CLIPPER_TEST_LAUNCHER!" --from-terminal'
+        Check ($LASTEXITCODE -eq 0 -and $output -ccontains 'Cancelled.') 'external CMD with required argument'
+    } finally {
+        Remove-Item Env:CLIPPER_TEST_LAUNCHER -ErrorAction SilentlyContinue
+        Pop-Location
+    }
+    foreach ($command in $plainCommand,$specialCommand) {
+        $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes("$locationCommand`n$command`n" + 'exit $LASTEXITCODE'))
+        $output = 'N' | & $ps -NoProfile -EncodedCommand $encoded
+        Check ($LASTEXITCODE -eq 0 -and $output -ccontains 'Cancelled.') 'copied instructions reach the confirmation prompt'
+    }
+    Check (@(Get-ChildItem -LiteralPath $reportDir).Count -eq 0) 'cancelling the worker leaves no uninstall log or helper'
+    $null = [ClipperTree]::Walk($root,[ClipperTree]::Identity($root),$true)
+
     foreach ($mode in 'empty','complete','host','locked','denied') {
         $null = [IO.Directory]::CreateDirectory("$root\setup")
         Copy-Item -LiteralPath "$repo\uninstall.bat" -Destination $root
@@ -460,8 +540,6 @@ function Set-RegistryEntry { throw 'Unexpected registry write' }
         $code = $code.Replace($marker,$mocks+[Environment]::NewLine+$marker)
         $code = $code.Replace('Local\VideoMind-EngineStart-',('Local\ClipperTest-' + [guid]::NewGuid()))
         [IO.File]::WriteAllText("$root\setup\uninstall.ps1",$code)
-        $env:TEMP = $base
-        $env:TMP = $base
         if ($mode -eq 'host') {
             $hostDir = "$root\runtime\host\videomind-host"
             $null = [IO.Directory]::CreateDirectory($hostDir)
@@ -470,7 +548,7 @@ function Set-RegistryEntry { throw 'Unexpected registry write' }
         }
         if ($mode -eq 'locked') { $lock = [IO.File]::Open("$root\busy.dat",'CreateNew','Write','None') }
         try {
-            'Y' | & "$root\uninstall.bat"
+            'Y' | & "$root\uninstall.bat" --from-terminal
             $exitCode = $LASTEXITCODE
             if ($mode -eq 'host') { Check $child.HasExited 'helper automatically stops a verified host' }
         } finally {

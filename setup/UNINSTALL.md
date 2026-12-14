@@ -2,9 +2,37 @@
 
 **Verdict** — Ready for testing on a disposable Windows machine. The real Python installer has not been run in uninstall mode on this development PC.
 
+## Launch the uninstaller
+
+Open a terminal with its working directory outside the Clipper Plus folder and all its subfolders. Run the installed copy of `uninstall.bat` with `--from-terminal`. In PowerShell, for example, replace the sample path with your installation path.
+
+```powershell
+Set-Location -LiteralPath $env:SystemRoot
+& 'D:\Apps\Clipper Plus\uninstall.bat' --from-terminal
+```
+
+Double-clicking `uninstall.bat` in File Explorer is intentionally unsupported. It opens an instruction window with the two commands for your exact installation path. Close Explorer windows and other applications using Clipper Plus, then copy both commands into PowerShell. This avoids directory handles that Explorer and CMD can hold open during removal. Check the installation path and enter **Y** only if you want to proceed.
+
+If the installation path contains a percent sign, Windows can expand parts of the path before the batch file opens. In that case, use **Copy as path** on the batch file in Explorer, close that Explorer window, and paste the path when this PowerShell snippet prompts for it.
+
+```powershell
+Set-Location -LiteralPath $env:SystemRoot
+& {
+    $previous = $env:CLIPPERPLUS_UNINSTALL_BATCH
+    try {
+        $env:CLIPPERPLUS_UNINSTALL_BATCH = (Read-Host 'Paste the full path to uninstall.bat').Trim('"')
+        cmd.exe /d /v:on /c '"!CLIPPERPLUS_UNINSTALL_BATCH!" --from-terminal'
+    } finally {
+        $env:CLIPPERPLUS_UNINSTALL_BATCH = $previous
+    }
+}
+```
+
+If files remain locked, the helper reports the affected paths and offers a retry after you close the applications holding them. If you stop or retries run out, use the `[RESUME]` command in the audit log to retry final deletion.
+
 ## Workflow and files
 
-- `uninstall.bat` selects Windows PowerShell 5.1 and leaves the project working directory. Its exit code reflects cancellation or verified success (0) or incomplete removal (1).
+- `uninstall.bat` locates the installed Windows PowerShell 5.1 entry point. The entry point checks the original directory and explicit flag before changing directory or starting the supervisor workflow. Exit code 0 means cancellation or verified success. Exit code 1 means the launch was blocked or removal was incomplete.
 - `setup/uninstall.ps1` verifies the root, asks for confirmation, inventories the tree, checks process and task ownership, coordinates removal and rescans Windows. The supervisor waits for the worker and the temporary helper. Only the helper reports success after verifying directory removal and deleting its script.
 - `setup/uninstall-files.cs` runs through the .NET Framework compiler included with Windows PowerShell. It pins ancestor directories, checks the volume and file identity, opens links without following them and deletes by handle. The generated helper contains the same code, a fixed target, the expected directory identity and the worker ID and start time. It accepts no target argument.
 - `setup/uninstall-registry.ps1` discovers and verifies Windows registrations. It checks the previous value and type before editing, preserves mixed keys and removes empty owned leaf keys.
@@ -56,7 +84,7 @@ The reported Python 3.13.17 failure occurs when a previous installation remains 
 
 | Check | Result |
 | --- | --- |
-| Windows PowerShell 5.1.26100.10248 | 105 uninstall checks passed with a disposable HKCU key, mock records, isolated lock holders and temporary projects. Explorer restart used a stand-in. |
+| Windows PowerShell 5.1.26100.10248 | 124 checks passed, including all 105 existing uninstall checks. Fixtures used a disposable HKCU key, mock records, isolated lock holders and temporary projects on another drive. Windows shell activation verified that the blocked prompt stayed open. Explorer restart used a stand-in. |
 | Python unittest discovery | 284 passed outside the sandbox after sandboxed Windows pipe failures. |
 | Extension Vitest and TypeScript | 429 tests in 32 files passed. Type checking passed. |
 | Builds | CLI, API, Chromium, Firefox and Safari passed. Webpack reported bundle-size warnings. |

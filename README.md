@@ -66,7 +66,7 @@ If moving the extension changes its ID, rerun `setup/start_engine.bat --extensio
    
 ### Uninstall on Windows
 
-Finish active jobs, close the browser and back up anything you want to keep. Run `uninstall.bat` from the source folder. Check the displayed path before typing **Y**. This permanently deletes **the entire folder**, including `.git`, local changes, history, models and any other files inside it. A separate prompt covers a verified Python registration from a previous, deleted copy.
+Finish active jobs, close the browser and back up anything you want to keep. Run `uninstall.bat` with `--from-terminal` from outside the project folder. Double-click the batch file to display the commands for your installation. Check the displayed path before typing **Y**. This permanently deletes **the entire folder**, including `.git`, local changes, history, models and any other files inside it. A separate prompt covers a verified Python registration from a previous, deleted copy. [Windows uninstall guide](setup/UNINSTALL.md)
 
 The uninstaller uses Windows PowerShell 5.1 and the built-in .NET Framework. It keeps browser profiles, external notes, system runtimes and user-site packages. Remove the browser extension separately in your browser. Open a new terminal after PATH changes.
 

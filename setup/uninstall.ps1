@@ -1,5 +1,5 @@
 #requires -Version 5.1
-param([string]$ProjectRoot, [guid]$Worker)
+param([string]$BatchPath, [switch]$FromTerminal, [guid]$Worker)
 
 $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetDirectoryName($PSScriptRoot)
@@ -32,6 +32,51 @@ function Resolve-LocalPath([string]$value) {
 function Test-InRoot($value) {
     $path = Resolve-LocalPath $value
     return $path -and ($path.Equals($root,'OrdinalIgnoreCase') -or $path.StartsWith("$root\",'OrdinalIgnoreCase'))
+}
+
+function Test-LaunchDirectory {
+    try {
+        $cwd = [Environment]::CurrentDirectory
+        if ($cwd -notmatch '^[a-z]:\\' -or $root -notmatch '^[a-z]:\\') { return $false }
+        $cwd = [IO.Path]::GetFullPath($cwd)
+        if ($cwd.TrimEnd('\').Equals($root,'OrdinalIgnoreCase') -or $cwd.StartsWith("$root\",'OrdinalIgnoreCase')) { return $false }
+        if ($cwd.Length -gt 3) { $cwd = $cwd.TrimEnd('\') }
+        if (!('ClipperTree' -as [type])) { Add-Type -TypeDefinition $treeSource }
+        $project = [ClipperTree]::FinalDirectoryPath($root)
+        $original = [ClipperTree]::FinalDirectoryPath($cwd)
+        return !$original.Equals($project,'OrdinalIgnoreCase') -and !$original.StartsWith("$project\",'OrdinalIgnoreCase')
+    } catch { return $false }
+}
+
+function Show-BlockedLaunch([string]$batch) {
+    $quoted = "'" + [System.Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($batch) + "'"
+    Write-Host @'
+Clipper Plus Uninstaller
+
+[BLOCKED] Unsupported uninstall launch context.
+
+Run the uninstaller from a PowerShell terminal outside the project
+directory to prevent Windows directory locking issues.
+
+No uninstall operations have been performed.
+
+1. Close File Explorer windows and applications using Clipper Plus.
+2. Open PowerShell.
+3. Copy and execute the following commands:
+
+Set-Location -LiteralPath $env:SystemRoot
+'@
+    if ($batch.Contains('%')) {
+        # CMD expands percent variables even inside quotes when PowerShell calls a batch file.
+        Write-Host ('& { $previous = $env:CLIPPERPLUS_UNINSTALL_BATCH; try { $env:CLIPPERPLUS_UNINSTALL_BATCH = ' + $quoted +
+            '; cmd.exe /d /v:on /c ''"!CLIPPERPLUS_UNINSTALL_BATCH!" --from-terminal'' } finally { $env:CLIPPERPLUS_UNINSTALL_BATCH = $previous } }')
+    } else {
+        Write-Host "& $quoted --from-terminal"
+    }
+    if (![Console]::IsInputRedirected) {
+        Write-Host "`nPress any key to close."
+        $null = [Console]::ReadKey($true)
+    }
 }
 
 function Assert-Project($candidate) {
@@ -445,10 +490,21 @@ VC++ Redistributables and unrelated applications will be preserved.
 
 if ($MyInvocation.InvocationName -eq '.') { return }
 try {
+    $batch = "$root\uninstall.bat"
+    if (!$Worker -and (!$FromTerminal -or $args.Count -or !$batch.Equals($BatchPath,'OrdinalIgnoreCase') -or !(Test-LaunchDirectory))) {
+        Show-BlockedLaunch $batch
+        exit 1
+    }
     Assert-Project $root
-    if (($ProjectRoot -and [IO.Path]::GetFullPath($ProjectRoot).TrimEnd('\') -ne $root) -or
-        $PSScriptRoot -ne "$root\setup" -or !(Test-Path -LiteralPath "$root\uninstall.bat" -PathType Leaf)) {
+    if ($PSScriptRoot -ne "$root\setup" -or !(Test-Path -LiteralPath $batch -PathType Leaf)) {
         throw "Cannot verify Clipper Plus project layout at $root"
+    }
+    $run = if ($Worker) { $Worker } else { [guid]::NewGuid() }
+    $requestName = "Local\ClipperPlus-Request-$run"
+    $readyName = "Local\ClipperPlus-Ready-$run"
+    if ($Worker) {
+        $request = [Threading.EventWaitHandle]::OpenExisting($requestName)
+        $ready = [Threading.EventWaitHandle]::OpenExisting($readyName)
     }
     $directory = [IO.Path]::Combine([IO.Path]::GetTempPath(),'ClipperPlus-Uninstall')
     if (Test-InRoot $directory) { throw "Temporary directory is inside $root" }
@@ -456,15 +512,8 @@ try {
     if ([IO.File]::GetAttributes($directory) -band [IO.FileAttributes]::ReparsePoint) { throw "Unsafe report directory $directory" }
     Set-Location -LiteralPath $env:SystemRoot
     [Environment]::CurrentDirectory = $env:SystemRoot
-    $run = if ($Worker) { $Worker } else { [guid]::NewGuid() }
     $report = "$directory\$run.log"
-    $requestName = "Local\ClipperPlus-Request-$run"
-    $readyName = "Local\ClipperPlus-Ready-$run"
-    if ($Worker) {
-        $request = [Threading.EventWaitHandle]::OpenExisting($requestName)
-        $ready = [Threading.EventWaitHandle]::OpenExisting($readyName)
-        exit (Invoke-Uninstall)
-    }
+    if ($Worker) { exit (Invoke-Uninstall) }
 
     # Only the supervisor spans the worker-to-helper handoff. Lock after the audit and confirmations.
     $request = [Threading.EventWaitHandle]::new($false,'ManualReset',$requestName)
