@@ -55,41 +55,10 @@ Clipper Plus 基于 [Obsidian Web Clipper](https://github.com/obsidianmd/obsidia
 
 视频没有可用字幕时，[faster-whisper](https://github.com/SYSTRAN/faster-whisper) 会自动检测语言，用本机 CPU 转录音频。Whisper 生成词级时间戳，引擎再将文字整理成带时间戳的段落，方便回到原视频核对引用。
 
-即使视频已有字幕，也可以重新转录。两种情况都无需独立显卡或云端转录密钥。
+当视频有可用字幕时，就会提供两个选项。已有剪藏结果则可能直接恢复。
 
-### 区分说话人
-
-打开「说话人分离」后，即使访谈中有人接话或插话，也能按标签跟上对话。`Speaker2` 这样的编号只用于区分本次录音中的声音，无法确定真实姓名。
-
-[![Obsidian 笔记中保留了视频来源和时间戳，00:00:14 处标出了同时说话的两人。](assets/example-output.png)](assets/example-output.png)
-
-<details>
-<summary>对比同一段对话开启和关闭说话人标签的效果</summary>
-
-关闭标签
-
-```text
-[00:01:02] 成功了吗？
-[00:01:05] 第三次才成功。
-```
-
-开启标签
-
-```text
-[00:01:02] [Speaker1] 成功了吗？
-[00:01:05] [Speaker2] 第三次才成功。
-```
-
-以上是格式示例。`[Speaker2&Speaker3]` 表示模型将该段语音归为重叠发言。引用前建议回听原声，尤其是简短回应和插话。
-
-</details>
-
-### 保留原字幕还是用 Whisper？
-
-新视频剪藏时，如果扩展提取到可用字幕文本，就会提供两个选项。已有剪藏结果则可能直接恢复。
-
-- **否，使用原字幕**　保留字幕原文，除非你之后同意使用 Whisper 解决说话人对齐问题。关闭说话人分离时，引擎会跳过音频下载；缺少时间信息的字幕可能不带时间戳。
-- **是，转录音频**　使用 Whisper 重新转录。原字幕漏字或人名有误时，可以试试这个选项。
+- **否，使用原字幕**　保留字幕原文
+- **是，转录音频**　使用 Whisper 重新转录，如上所述。 原字幕漏字时，可以试试这个选项。
 
 <details>
 <summary>查看字幕选择界面</summary>
@@ -100,9 +69,37 @@ Clipper Plus 基于 [Obsidian Web Clipper](https://github.com/obsidianmd/obsidia
 
 </details>
 
+
+
 <br>
 
 ---
+
+### 区分说话人
+
+打开「说话人分离」，转录视频结束后[pyannote-onnx](https://github.com/ben91lin/pyannote-onnx-community)会对视频进行说话人识别
+
+[![Obsidian 笔记中保留了视频来源和时间戳，00:00:14 处标出了同时说话的两人。](assets/example-output.png)](assets/example-output.png)
+
+### 时间戳对齐
+
+若打开了「说话人分离」，在获取结果前会把faster-whisper的结果和pyannote-onnx的结果的时间戳对齐，以达成下面例子的格式：
+
+<details>
+```text
+[00:01:02] [Speaker1] 成功了吗？
+[00:01:05] [Speaker2] 第三次才成功。
+```
+
+</details>
+
+若打开了「说话人分离」但是转录阶段使用字幕原文，若时间戳无法对齐，会提示是否使用faster-whisper转录。如果同意，使用faster-whisper转录视频然后重新对齐时间戳；如果不同意，取消说话人分离，直接显示无说话人标签的字幕
+
+
+下图展示完整的任务流程
+
+[![检测到原字幕后可选择是否强制转录。选择强制转录或没有字幕时，先用 faster-whisper 转录，再区分说话人。保留原字幕时，先区分说话人，再检查时间轴，必要时经用户同意后改用 faster-whisper。可对齐的路径生成带相应标签的 Markdown；拒绝重新转录时保留原字幕，不添加标签。](assets/architecture.zh-CN.svg)](assets/architecture.zh-CN.svg)
+
 
 ## 快速开始
 
@@ -258,21 +255,6 @@ Edge 用户需追加 `--extension-id` 和当前扩展 ID。直接调用 Python �
 ## 工作原理
 
 浏览器先提取网页内容和可用字幕，再向 `com.videomind.host` 发送短时 Native Messaging 请求。在 Windows 上，通信程序通过当前用户的命名管道转发处理请求；部分配置和迁移请求可直接处理，无需启动引擎。引擎是独立进程；关闭弹窗或浏览器不会停止已经运行的引擎任务。
-
-下图展示**开启说话人分离时**的两条处理路径。yt-dlp 优先下载音频格式，不可用时下载含音轨的媒体，再由 PyAV 检查音轨。FFmpeg 和 FFprobe 是运行依赖；下载的媒体是处理过程中的临时文件，并非视频下载或导出功能。即使保留原字幕，声音分析也需要音频。
-
-[![检测到原字幕后可选择是否强制转录。选择强制转录或没有字幕时，先用 faster-whisper 转录，再区分说话人。保留原字幕时，先区分说话人，再检查时间轴，必要时经用户同意后改用 faster-whisper。可对齐的路径生成带相应标签的 Markdown；拒绝重新转录时保留原字幕，不添加标签。](assets/architecture.zh-CN.svg)](assets/architecture.zh-CN.svg)
-
-**从音频开始**<br>
-引擎先用 faster-whisper 转录，再区分说话人。随后将每个词的时间戳与发言时段对齐，生成带说话人标签的 Markdown 笔记。
-
-**保留原字幕**<br>
-引擎先区分说话人，再逐条检查字幕时间轴。每条字幕都要有有效的起止时间，并且整条字幕都要落在同一段发言内。
-
-- **能对齐**　直接将原字幕与发言时段对齐，生成 Markdown。
-- **不能对齐**　经你同意后，faster-whisper 会转录同一份音频。引擎用新的词级时间戳与已有的发言时段对齐，再生成 Markdown。如果拒绝转录，则保留原字幕，不添加说话人标签。
-
-关闭说话人分离后，引擎会跳过声音分析和说话人对齐。使用原字幕时无需下载音频。Whisper 转录结果会被整理为易读段落，只有成功生成标注时才会显示说话人标签。
 
 引擎同一时间只处理一个视频任务。可以查看各阶段进度、取消任务，也可以重新打开弹窗查看状态。完成的结果会持久化保存；引擎或 Windows 退出后，不会恢复被中断的内存任务。[查看处理流程](setup/engine/videomind/workflow.py) · [查看时间轴检查](setup/engine/videomind/get_result.py)
 
