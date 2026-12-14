@@ -6,13 +6,54 @@ export type TranscriptionInput = {
 	original_subtitles?: OriginalSubtitle[];
 };
 
-export function isYouTubeVideo(url: string): boolean {
-	const parsed = new URL(url);
+export function isYouTubeVideo(url: string | URL): boolean {
+	const parsed = typeof url === 'string' ? new URL(url) : url;
 	const host = parsed.hostname.toLowerCase();
-	if (host === 'youtu.be' || host === 'www.youtu.be') return !!parsed.pathname.split('/')[1];
+	if (host === 'youtu.be' || host === 'www.youtu.be') return /^\/[\w-]+\/?$/.test(parsed.pathname);
+	if (/^(www\.)?youtube-nocookie\.com$/.test(host)) return /^\/embed\/[\w-]+\/?$/.test(parsed.pathname);
 	if (!/(^|\.)youtube\.com$/.test(host)) return false;
-	return (parsed.pathname === '/watch' && !!parsed.searchParams.get('v')) ||
-		/^\/(shorts|live|embed)\/[^/]+/.test(parsed.pathname);
+	return (parsed.pathname === '/watch' && /^[\w-]+$/.test(parsed.searchParams.get('v') || '')) ||
+		/^\/(shorts|live|embed)\/[\w-]+\/?$/.test(parsed.pathname);
+}
+
+/** Channel pages and opaque share links may lead to non-video content. Probe those pages instead. */
+export function isVideoUrl(url: string): boolean {
+	if (!/^https?:\/\//i.test(url)) return false;
+	let parsed: URL;
+	try { parsed = new URL(url); } catch { return false; }
+	const { hostname, pathname, searchParams } = parsed;
+	const path = pathname.replace(/\/$/, '');
+	const param = (name: string) => searchParams.get(name) || '';
+	switch (hostname.replace(/^(www|m)\./, '')) {
+		case 'bilibili.com':
+			return /^\/video\/(BV[\da-z]+|av\d+)$/i.test(path) || /^\/bangumi\/play\/(ep|ss)\d+$/.test(path);
+		case 'player.bilibili.com':
+			return path === '/player.html' && (/^BV[\da-z]+$/i.test(param('bvid')) || /^\d+$/.test(param('aid')));
+		case 'live.bilibili.com':
+		case 'live.douyin.com':
+			return /^\/\d+$/.test(path);
+		case 'vimeo.com':
+			return /^\/(channels\/[^/]+\/|groups\/[^/]+\/videos\/|(?:album|showcase)\/\d+\/video\/)?\d+(\/[a-f0-9]+)?$/i.test(path);
+		case 'player.vimeo.com':
+			return /^\/video\/\d+$/.test(path);
+		case 'douyin.com':
+		case 'iesdouyin.com':
+			return /^\/(share\/)?video\/\d+$/.test(path) || /^\d+$/.test(param('modal_id'));
+		case 'tiktok.com':
+			return /^\/@[^/]+\/(video\/\d+|live)$/.test(path) || /^\/(embed(?:\/v2)?|player\/v1)\/\d+$/.test(path);
+		case 'twitch.tv':
+			return /^\/(videos\/\d+|\w+\/clip\/[\w-]+)$/.test(path);
+		case 'player.twitch.tv':
+			return /^v?\d+$/.test(param('video')) || /^\w+$/.test(param('channel'));
+		case 'clips.twitch.tv':
+			return path === '/embed' ? /^[\w-]+$/.test(param('clip')) : /^\/[\w-]+$/.test(path);
+		case 'dailymotion.com':
+			return /^\/(embed\/)?video\/x[a-z0-9]+(?:_[^/]+)?$/i.test(path);
+		case 'dai.ly':
+			return /^\/x[a-z0-9]+$/i.test(path);
+		default:
+			return isYouTubeVideo(parsed);
+	}
 }
 
 /** Defuddle's variables.transcript is timestamped Markdown text, not a track list. */

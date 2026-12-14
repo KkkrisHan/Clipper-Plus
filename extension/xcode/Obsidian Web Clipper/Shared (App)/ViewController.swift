@@ -16,7 +16,7 @@ import SafariServices
 typealias PlatformViewController = NSViewController
 #endif
 
-let extensionBundleIdentifier = "md.obsidian.Obsidian-Web-Clipper.Extension"
+let extensionBundleIdentifier = "io.github.KkkrisHan.Clipper-Plus.Extension"
 
 class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMessageHandler {
 

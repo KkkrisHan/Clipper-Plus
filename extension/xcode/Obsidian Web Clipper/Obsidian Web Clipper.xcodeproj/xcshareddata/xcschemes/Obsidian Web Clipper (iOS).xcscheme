@@ -16,8 +16,8 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "7AEF057A2CA0F50D005FFBC2"
-               BuildableName = "Obsidian Web Clipper.app"
-               BlueprintName = "Obsidian Web Clipper (iOS)"
+               BuildableName = "Clipper Plus.app"
+               BlueprintName = "Clipper Plus (iOS)"
                ReferencedContainer = "container:Obsidian Web Clipper.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
@@ -45,8 +45,8 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "7AEF057A2CA0F50D005FFBC2"
-            BuildableName = "Obsidian Web Clipper.app"
-            BlueprintName = "Obsidian Web Clipper (iOS)"
+            BuildableName = "Clipper Plus.app"
+            BlueprintName = "Clipper Plus (iOS)"
             ReferencedContainer = "container:Obsidian Web Clipper.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
@@ -62,8 +62,8 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "7AEF057A2CA0F50D005FFBC2"
-            BuildableName = "Obsidian Web Clipper.app"
-            BlueprintName = "Obsidian Web Clipper (iOS)"
+            BuildableName = "Clipper Plus.app"
+            BlueprintName = "Clipper Plus (iOS)"
             ReferencedContainer = "container:Obsidian Web Clipper.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>

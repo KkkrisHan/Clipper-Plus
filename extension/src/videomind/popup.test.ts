@@ -20,7 +20,6 @@ let delayedStatusCall: number | null;
 let timedOutStatusCall: number | null;
 let resolveDelayedStatus: ((value: { task: Task | null }) => void) | null;
 let activeUrl: string;
-let pageHasVideo: boolean;
 let cachedEntry: MarkdownEntry | null;
 let structuredEntry: CachedResultEntry | null;
 let failedSave: string | null;
@@ -49,7 +48,7 @@ beforeEach(async () => {
 	isDiarization = false; processingOnStart = false; removalFails = false; startError = null;
 	startCalls = 0; beforeStartReply = null;
 	statusCalls = 0; delayedStatusCall = null; timedOutStatusCall = null; resolveDelayedStatus = null;
-	activeUrl = 'https://youtube.com/watch?v=abc'; pageHasVideo = true;
+	activeUrl = 'https://youtube.com/watch?v=abc';
 	originalTranscript = ''; originalExtractionCalls = 0;
 	originalContent = ''; originalSubtitles = undefined;
 	openWindow.mockReset();
@@ -58,7 +57,7 @@ beforeEach(async () => {
 		tabs: { query: async (query: { url?: string }) => query.url ? [] : [{ id: 7, url: activeUrl, title: 'A video' }] },
 		windows: { create: openWindow },
 		i18n: { getUILanguage: () => backendUiLanguage },
-		scripting: { executeScript: async () => [{ result: { video: pageHasVideo } }] },
+		scripting: { executeScript: async ({ func }: { func: () => unknown }) => [{ result: func() }] },
 		storage: { local: { set: async (value: any) => { selectedUiLanguage = value.language; } } },
 		runtime: { getURL: (file: string) => `chrome-extension://clipper/${file}`, sendMessage: async ({ request: req }: any) => {
 			calls.push(req.type); requests.push({ type: req.type, payload: req.payload || {} });
@@ -770,8 +769,84 @@ describe('Video integration in the upstream popup', () => {
 		expect(calls).not.toContain('VIDEO_INSPECT');
 	});
 
+	it.each([
+		'www.bilibili.com/read/cv123456',
+		'vimeo.com/help',
+		'www.douyin.com/user/qa',
+		'www.tiktok.com/@example',
+		'www.twitch.tv/directory',
+		'www.dailymotion.com/search/test',
+		'example.org/article',
+		'www.twitch.tv/channelname',
+		'v.douyin.com/shareid/',
+		'b23.tv/shareid',
+		'vm.tiktok.com/shareid/',
+		'www.bilibili.com/video/tutorial',
+		'vimeo.com.evil.example/123',
+	])('clips %s normally without any native requests', async path => {
+		activeUrl = 'https://' + path;
+		document.body.insertAdjacentHTML('beforeend', '<article>Ordinary article</article>');
+		await open('# Ordinary article');
+		expect(calls).toEqual([]);
+		expect(originalExtractionCalls).toBe(0);
+		expect(editor().value).toBe('# Ordinary article');
+		expect(document.getElementById('videomind-controls')?.hidden).toBe(true);
+	});
+
+	it.each([
+		'youtu.be/abc123',
+		'www.youtube.com/live/abc123',
+		'www.bilibili.com/video/BV123?p=2',
+		'www.bilibili.com/bangumi/play/ep123',
+		'player.bilibili.com/player.html?bvid=BV123',
+		'live.bilibili.com/1234',
+		'vimeo.com/123456',
+		'player.vimeo.com/video/123456',
+		'www.douyin.com/video/123456',
+		'www.douyin.com/user/qa?modal_id=123456',
+		'www.tiktok.com/@example/video/123456',
+		'www.tiktok.com/@example/live',
+		'www.twitch.tv/videos/123456',
+		'www.twitch.tv/example/clip/ExampleSlug',
+		'www.dailymotion.com/video/x12345',
+		'dai.ly/x12345',
+	])('recognizes %s before a player has loaded', async path => {
+		activeUrl = 'https://' + path;
+		await open();
+		expect(calls).toContain('START_TRANSCRIPTION');
+	});
+
+	it.each([
+		['example.org/player', '<video></video>'],
+		['www.twitch.tv/channelname', '<video src="blob:https://www.twitch.tv/id"></video>'],
+		['v.douyin.com/shareid/', '<meta property="og:type" content="video.other">'],
+		['vimeo.com/custom', '<meta property="og:video" content="https://example.org/media.mp4">'],
+		['example.org/embed', '<iframe src="https://["></iframe><iframe src="https://www.youtube.com/embed/abc123"></iframe>'],
+	])('uses actual media or metadata on %s', async (path, html) => {
+		activeUrl = 'https://' + path;
+		document.body.insertAdjacentHTML('beforeend', html);
+		await open();
+		expect(calls).toContain('START_TRANSCRIPTION');
+	});
+
+	it('ignores empty video metadata and unrelated iframes', async () => {
+		activeUrl = 'https://example.org/article';
+		document.body.insertAdjacentHTML('beforeend',
+			'<meta property="og:video" content=""><meta property="og:type" content="videogame"><iframe src="https://vimeo.com/help"></iframe>');
+		await open();
+		expect(calls).toEqual([]);
+	});
+
+	it('does not submit an old player when a single-page site navigates to an article', async () => {
+		activeUrl = 'https://www.bilibili.com/video/BV123';
+		beforeCacheReply = async () => { activeUrl = 'https://www.bilibili.com/read/cv123456'; };
+		await open();
+		expect(reloadPopup).toHaveBeenCalledOnce();
+		expect(calls).not.toContain('START_TRANSCRIPTION');
+	});
+
 	it('lets ordinary pages use the original popup without waiting for native requests', async () => {
-		activeUrl = 'https://example.com/article'; pageHasVideo = false;
+		activeUrl = 'https://example.com/article';
 		const { initializeVideoPopupIfNeeded } = await import('./popup');
 		const started = performance.now();
 		const result = initializeVideoPopupIfNeeded(activeUrl, async () => {

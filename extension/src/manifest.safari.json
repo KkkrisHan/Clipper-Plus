@@ -57,7 +57,7 @@
 				"default": "Ctrl+Shift+O",
 				"mac": "Command+Shift+O"
 			},
-			"description": "Open Obsidian Clipper"
+			"description": "Open Clipper Plus"
 		},
 		"quick_clip": {
 			"suggested_key": {

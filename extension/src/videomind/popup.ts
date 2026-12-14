@@ -1,7 +1,7 @@
 import { request, Configuration, Task, NativeError, MarkdownEntry, CachedResultEntry, terminal, videoPropertyTypes } from './protocol';
 import type { Command, ResultPatch, SafeError, TaskStage, VideoProperty, VideoResult } from './protocol';
 import { interfaceLanguage, texts } from './i18n';
-import { isYouTubeVideo, hasTranscriptText, defuddleTranscript, readOriginalSubtitles, transcriptionInput } from './video-input';
+import { isVideoUrl, hasTranscriptText, defuddleTranscript, readOriginalSubtitles, transcriptionInput } from './video-input';
 import type { TranscriptionInput } from './video-input';
 import { getEffectiveLanguage } from '../utils/i18n';
 import type { ContentResponse } from '../utils/content-extractor';
@@ -473,18 +473,18 @@ async function currentTabStillMatches(url: string, epoch: number): Promise<boole
 async function detectVideoPage(tab: chrome.tabs.Tab | undefined): Promise<TranscriptionInput | null> {
 	if (!tab?.id || !tab.url || !/^https?:\/\//i.test(tab.url)) return null;
 	const url = tab.url;
-	const parsed = new URL(url);
-	const hostname = parsed.hostname;
-	let candidate = isYouTubeVideo(url) || (
-		/(^|\.)(bilibili\.com|vimeo\.com|douyin\.com|tiktok\.com|twitch\.tv|dailymotion\.com)$/i.test(hostname)
-		&& parsed.pathname !== '/');
+	let candidate = isVideoUrl(url);
 	if (!candidate) {
 		try {
 			const [result] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => ({
-				video: !!document.querySelector('video,meta[property="og:video"],meta[property="og:video:url"]') ||
-					(document.querySelector('meta[property="og:type"]')?.getAttribute('content') || '').startsWith('video'),
+				video: !!document.querySelector('video') ||
+					Array.from(document.querySelectorAll<HTMLMetaElement>(
+						'meta[property="og:video"],meta[property="og:video:url"],meta[property="og:video:secure_url"]',
+					)).some(meta => /^(https?:)?\/\/\S+/i.test(meta.content.trim())) ||
+					/^video(?:\.|$)/i.test(document.querySelector<HTMLMetaElement>('meta[property="og:type"]')?.content.trim() || ''),
+				frames: Array.from(document.querySelectorAll<HTMLIFrameElement>('iframe[src]'), frame => frame.src),
 			}) });
-			candidate = !!result?.result?.video;
+			candidate = !!result?.result?.video || !!result?.result?.frames?.some(isVideoUrl);
 		} catch { return null; }
 	}
 	return candidate ? { url, metadata: { title: tab.title || '', url } } : null;
