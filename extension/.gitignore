@@ -9,13 +9,9 @@ coverage/
 
 # Dev
 dev_chromium/
-dev_firefox/
-dev_safari/
 
 # Prod
 dist_chromium/
-dist_firefox/
-dist_safari/
 /lib/
 dist-ts/
 builds/
@@ -26,9 +22,6 @@ assets/shared
 /dist/
 /dev/
 
-# Xcode
-*.xcuserstate
-*.xcuserdatad
 
 .context
 .cursorrules

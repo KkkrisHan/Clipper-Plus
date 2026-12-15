@@ -12,7 +12,7 @@ const tokens = (message: string) => (message.replace(/\{\{"[^"]+"\}\}/g, '{{"pro
 
 it.each(['en', 'zh_CN', 'zh_TW', 'ja'])('preserves all translation keys and placeholders in %s', locale => {
 	const translations = pack(locale);
-	expect(Object.keys(translations)).toHaveLength(413);
+	expect(Object.keys(translations)).toHaveLength(411);
 	expect(Object.keys(translations).sort()).toEqual(Object.keys(english).sort());
 	for (const [key, entry] of Object.entries(english)) {
 		const { message, placeholders } = translations[key];

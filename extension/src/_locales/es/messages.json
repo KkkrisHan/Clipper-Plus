@@ -962,14 +962,8 @@
 	"shortcutInstructionsEdge": {
 		"message": "Para cambiar las asignaciones de teclas, ve a $1"
 	},
-	"shortcutInstructionsFirefox": {
-		"message": "Para cambiar las asignaciones de teclas, ve a $1, haz clic en el icono de engranaje y selecciona \"Gestionar atajos de extensión\"."
-	},
 	"shortcutInstructionsIntro": {
 		"message": "Los atajos de teclado te dan acceso rápido a las funciones del clipper."
-	},
-	"shortcutInstructionsSafari": {
-		"message": "Los atajos de teclado no son personalizables en Safari."
 	},
 	"shortcutNotSet": {
 		"message": "No establecido"

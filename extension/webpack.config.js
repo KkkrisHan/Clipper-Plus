@@ -20,18 +20,16 @@ function removeDSStore(dir) {
 }
 
 module.exports = (env, argv) => {
-	const browserName = env.BROWSER;
-	const targets = ['chromium', 'firefox', 'safari'];
-	if (!targets.includes(browserName)) {
-		throw new Error(`Invalid BROWSER "${browserName}". Expected one of: ${targets.join(', ')}.`);
+	const browserName = env.BROWSER ?? 'chromium';
+	if (browserName !== 'chromium') {
+		throw new Error('Only Chromium builds are supported.');
 	}
 	const isProduction = argv.mode === 'production';
 	const outputDir = `${isProduction ? 'dist' : 'dev'}_${browserName}`;
 	const outputPath = env.OUTPUT_DIR ? path.resolve(env.OUTPUT_DIR) : path.resolve(__dirname, outputDir);
 	if (env.OUTPUT_DIR) {
 		const folder = path.relative(__dirname, outputPath).split(path.sep)[0].toLowerCase();
-		if (!isProduction || browserName !== 'chromium' ||
-			targets.some(target => folder === `dist_${target}` || folder === `dev_${target}`)) {
+		if (!isProduction || /^(?:dist|dev)_[a-z0-9-]+$/.test(folder)) {
 			throw new Error('OUTPUT_DIR requires a separate directory for a Chromium production build.');
 		}
 	}

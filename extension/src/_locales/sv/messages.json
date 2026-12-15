@@ -962,14 +962,8 @@
 	"shortcutInstructionsEdge": {
 		"message": "För att ändra tangenttilldelningar, gå till $1"
 	},
-	"shortcutInstructionsFirefox": {
-		"message": "För att ändra tangenttilldelningar, gå till $1, klicka på kugghjulsikonen och välj \"Hantera tilläggsgenvägar\""
-	},
 	"shortcutInstructionsIntro": {
 		"message": "Kortkommandon ger dig snabb åtkomst till clipper-funktioner."
-	},
-	"shortcutInstructionsSafari": {
-		"message": "Kortkommandon kan inte anpassas i Safari."
 	},
 	"shortcutNotSet": {
 		"message": "Inte inställd"

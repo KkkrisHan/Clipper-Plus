@@ -10,7 +10,7 @@
 - **说话人分离**。在本机标注不同说话人及重叠发言。时间能对齐时可沿用原字幕，对不上时可以改用 Whisper。
 - **视频笔记**。可以校对和编辑属性与正文，回看已完成的剪藏，也可以重新处理。替换旧结果前请先导出编辑稿。
 - **安装与卸载**。[Windows 安装程序](setup/SETUP.zh-CN.md)准备本地工具和模型。[卸载程序](setup/UNINSTALL.zh-CN.md)检查组件归属，并报告未解除的文件占用。
-- **扩展打包**。Chromium、Firefox 和 Safari 分别生成带版本号的 ZIP。Windows 安装程序为 Chrome 注册原生通信程序。
+- **扩展打包**。仅提供 Chromium（Chrome / Edge）构建，生成带版本号的 ZIP。Windows 安装程序为 Chrome 注册原生通信程序。
 
 ## 早期发布版本
 

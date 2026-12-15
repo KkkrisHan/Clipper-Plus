@@ -23,8 +23,6 @@ dayjs.extend(weekOfYear);
 
 const STORE_URLS = {
 	chrome: 'https://chromewebstore.google.com/detail/obsidian-web-clipper/cnjifjpddelmedmihgijeibhnjfabmlf',
-	firefox: 'https://addons.mozilla.org/en-US/firefox/addon/web-clipper-obsidian/',
-	safari: 'https://apps.apple.com/us/app/obsidian-web-clipper/id6720708363',
 	edge: 'https://microsoftedge.microsoft.com/addons/detail/obsidian-web-clipper/eigdjhmgnaaeaonimdklocfekkaanfme'
 };
 
@@ -97,17 +95,9 @@ export async function setShortcutInstructions() {
 				instructionsText = getMessage('shortcutInstructionsBrave', ['$URL']);
 				url = 'brave://extensions/shortcuts';
 				break;
-			case 'firefox':
-				instructionsText = getMessage('shortcutInstructionsFirefox', ['$URL']);
-				url = 'about:addons';
-				break;
 			case 'edge':
 				instructionsText = getMessage('shortcutInstructionsEdge', ['$URL']);
 				url = 'edge://extensions/shortcuts';
-				break;
-			case 'safari':
-			case 'mobile-safari':
-				instructionsText = getMessage('shortcutInstructionsSafari');
 				break;
 			default:
 				instructionsText = getMessage('shortcutInstructionsDefault');
@@ -127,7 +117,7 @@ export async function setShortcutInstructions() {
 				shortcutInstructionsElement.appendChild(document.createTextNode(instructionsText));
 			}
 		} else {
-			// Safari and default cases (no URL needed)
+			// Default instructions do not need a URL.
 			shortcutInstructionsElement.appendChild(document.createTextNode(instructionsText));
 		}
 	}
@@ -262,32 +252,18 @@ async function initializeKeyboardShortcuts(): Promise<void> {
 	const shortcutsList = document.getElementById('keyboard-shortcuts-list');
 	if (!shortcutsList) return;
 
-	const browser = await detectBrowser();
-
-	if (browser === 'mobile-safari') {
-		// For Safari, display a message about keyboard shortcuts not being available
-		const messageItem = document.createElement('div');
-		messageItem.className = 'shortcut-item';
-		messageItem.textContent = getMessage('shortcutInstructionsSafari');
-		shortcutsList.appendChild(messageItem);
-	} else {
-		// For other browsers, proceed with displaying the shortcuts
-		getCommands().then(commands => {
-			commands.forEach(command => {
-				const shortcutItem = createElementWithClass('div', 'shortcut-item');
-				
-				const descriptionSpan = document.createElement('span');
-				descriptionSpan.textContent = command.description;
-				shortcutItem.appendChild(descriptionSpan);
-
-				const hotkeySpan = createElementWithClass('span', 'setting-hotkey');
-				hotkeySpan.textContent = command.shortcut || getMessage('shortcutNotSet');
-				shortcutItem.appendChild(hotkeySpan);
-
-				shortcutsList.appendChild(shortcutItem);
-			});
+	getCommands().then(commands => {
+		commands.forEach(command => {
+			const shortcutItem = createElementWithClass('div', 'shortcut-item');
+			const descriptionSpan = document.createElement('span');
+			descriptionSpan.textContent = command.description;
+			shortcutItem.appendChild(descriptionSpan);
+			const hotkeySpan = createElementWithClass('span', 'setting-hotkey');
+			hotkeySpan.textContent = command.shortcut || getMessage('shortcutNotSet');
+			shortcutItem.appendChild(hotkeySpan);
+			shortcutsList.appendChild(shortcutItem);
 		});
-	}
+	});
 }
 
 function initializeBetaFeaturesToggle(): void {
@@ -444,15 +420,6 @@ async function handleRating(rating: number) {
 		let storeUrl = STORE_URLS.chrome;
 
 		switch (browser) {
-			case 'firefox':
-			case 'firefox-mobile':
-				storeUrl = STORE_URLS.firefox;
-				break;
-			case 'safari':
-			case 'mobile-safari':
-			case 'ipad-os':
-				storeUrl = STORE_URLS.safari;
-				break;
 			case 'edge':
 				storeUrl = STORE_URLS.edge;
 				break;

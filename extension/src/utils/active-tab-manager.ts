@@ -39,9 +39,6 @@ export function isRestrictedUrl(url: string): boolean {
 		const urlObj = new URL(url);
 		const hostname = urlObj.hostname;
 		
-		// Firefox addon store
-		if (hostname === 'addons.mozilla.org') return true;
-		
 		// Chrome Web Store
 		if (hostname === 'chrome.google.com' && urlObj.pathname.startsWith('/webstore')) return true;
 		if (hostname === 'chromewebstore.google.com') return true;

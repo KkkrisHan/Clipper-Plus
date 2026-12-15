@@ -962,14 +962,8 @@
 	"shortcutInstructionsEdge": {
 		"message": "A billentyűkiosztás módosításához menj ide: $1"
 	},
-	"shortcutInstructionsFirefox": {
-		"message": "A billentyűkiosztás módosításához menj ide: $1, kattints a fogaskerék ikonra, és válaszd a „Bővítmény gyorsbillentyűinek kezelése” lehetőséget."
-	},
 	"shortcutInstructionsIntro": {
 		"message": "A billentyűparancsok gyors hozzáférést biztosítanak a klipelő funkcióihoz."
-	},
-	"shortcutInstructionsSafari": {
-		"message": "A billentyűparancsok Safariban nem testreszabhatók."
 	},
 	"shortcutNotSet": {
 		"message": "Nincs beállítva"

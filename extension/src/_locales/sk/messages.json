@@ -962,14 +962,8 @@
 	"shortcutInstructionsEdge": {
 		"message": "Ak chcete zmeniť priradenie klávesov, prejdite na $1"
 	},
-	"shortcutInstructionsFirefox": {
-		"message": "Ak chcete zmeniť priradenie klávesov, prejdite na $1, kliknite na ikonu ozubeného kolieska a vyberte „Spravovať klávesové skratky rozšírení“."
-	},
 	"shortcutInstructionsIntro": {
 		"message": "Klávesové skratky vám poskytujú rýchly prístup k funkciám clippera."
-	},
-	"shortcutInstructionsSafari": {
-		"message": "Klávesové skratky nie je možné v Safari prispôsobiť."
 	},
 	"shortcutNotSet": {
 		"message": "Nenastavené"

@@ -954,14 +954,8 @@
 	"shortcutInstructionsEdge": {
 		"message": "כדי לשנות מיפויי מקשים, עבור אל $1"
 	},
-	"shortcutInstructionsFirefox": {
-		"message": "כדי לשנות מיפויי מקשים, עבור אל $1, לחץ על סמל הגלגל שיניים ובחר \"נהל קיצורי הרחבה\""
-	},
 	"shortcutInstructionsIntro": {
 		"message": "קיצורי המקשים מספקים לך גישה מהירה לפונקציות של הקליפר."
-	},
-	"shortcutInstructionsSafari": {
-		"message": "לא ניתן להתאים אישית קיצורי מקשים ב-Safari."
 	},
 	"shortcutNotSet": {
 		"message": "לא הוגדר"

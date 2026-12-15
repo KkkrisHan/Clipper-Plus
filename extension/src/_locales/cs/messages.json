@@ -954,14 +954,8 @@
 	"shortcutInstructionsEdge": {
 		"message": "Pro změnu přiřazení kláves přejděte na $1"
 	},
-	"shortcutInstructionsFirefox": {
-		"message": "Pro změnu přiřazení kláves přejděte na $1, klikněte na ikonu ozubeného kola a vyberte \"Spravovat zkratky rozšíření\"."
-	},
 	"shortcutInstructionsIntro": {
 		"message": "Klávesové zkratky vám poskytují rychlý přístup k funkcím clipperu."
-	},
-	"shortcutInstructionsSafari": {
-		"message": "Klávesové zkratky nelze na Safari přizpůsobit."
 	},
 	"shortcutNotSet": {
 		"message": "Nenastaveno"

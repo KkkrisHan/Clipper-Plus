@@ -36,10 +36,8 @@ Set-Location ..
 | 目标 | 生产构建 | 开发监听 | 输出目录 |
 | --- | --- | --- | --- |
 | Chromium | `npm run build:chromium` | `npm run dev:chromium` | `dist_chromium/`、`dev_chromium/` |
-| Firefox | `npm run build:firefox` | `npm run dev:firefox` | `dist_firefox/`、`dev_firefox/` |
-| Safari | `npm run build:safari` | `npm run dev:safari` | `dist_safari/`、`dev_safari/` |
 
-生产 ZIP 位于 `extension/builds/`，文件名为 `clipper-plus-<version>-<target>.zip`。`npm run dev` 默认选择 Chromium；`npm run build:cli` 和 `npm run build:api` 分别构建继承的剪藏 CLI 和 API，而不是 Windows 引擎。原生 Safari 打包方式见 [Safari 说明](extension/xcode/README.md)。
+生产 ZIP 位于 `extension/builds/`，文件名为 `clipper-plus-<version>-chromium.zip`。`npm run dev` 默认选择 Chromium；`npm run build:cli` 和 `npm run build:api` 分别构建继承的剪藏 CLI 和 API，而不是 Windows 引擎。
 
 Windows 下的 Python 测试使用 [Setup](setup/SETUP.zh-CN.md) 准备好的虚拟环境。从项目根目录运行以下命令。
 
@@ -55,7 +53,7 @@ Set-Location ..
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File setup\tests\uninstall.tests.ps1
 ```
 
-构建成功仅验证打包产物，不能证明原生通信注册、浏览器运行行为或 Apple 签名正常。若修改了视频功能，请分别试用有字幕和无字幕的短视频，切换说话人分离，并对照弹窗检查导出的 Markdown。涉及安装或卸载时，建议使用可丢弃的 Windows 测试环境。[卸载程序](setup/UNINSTALL.zh-CN.md)会删除整个项目目录。
+构建成功仅验证打包产物，不能证明原生通信注册、浏览器运行行为正常。若修改了视频功能，请分别试用有字幕和无字幕的短视频，切换说话人分离，并对照弹窗检查导出的 Markdown。涉及安装或卸载时，建议使用可丢弃的 Windows 测试环境。[卸载程序](setup/UNINSTALL.zh-CN.md)会删除整个项目目录。
 
 ## 提交拉取请求
 

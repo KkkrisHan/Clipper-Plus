@@ -962,14 +962,8 @@
 	"shortcutInstructionsEdge": {
 		"message": "Um Tastenzuweisungen zu ändern, gehe zu $1"
 	},
-	"shortcutInstructionsFirefox": {
-		"message": "Um Tastenzuweisungen zu ändern, gehe zu $1, klicke auf das Zahnrad-Symbol und wähle \"Erweiterungs-Tastenkombinationen verwalten\"."
-	},
 	"shortcutInstructionsIntro": {
 		"message": "Tastenkombinationen geben Dir schnelleren Zugriff auf Clipper-Funktionen."
-	},
-	"shortcutInstructionsSafari": {
-		"message": "Tastenkombinationen können in Safari nicht angepasst werden."
 	},
 	"shortcutNotSet": {
 		"message": "Nicht festgelegt"

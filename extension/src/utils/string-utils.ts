@@ -103,7 +103,7 @@ export function makeUrlAbsolute(element: Element, attributeName: string, baseUrl
 			const url = new URL(attributeValue, resolvedBaseUrl);
 			
 			if (!['http:', 'https:'].includes(url.protocol)) {
-				// Handle non-standard protocols (chrome-extension://, moz-extension://, brave://, etc.)
+				// Handle non-standard protocols (chrome-extension://, edge://, brave://, etc.)
 				const parts = attributeValue.split('/');
 				const firstSegment = parts[2];
 

@@ -10,7 +10,7 @@ The [extension manifest](extension/src/manifest.chromium.json) identifies this c
 - **Speaker diarization.** Label individual and overlapping voices locally. Keep original subtitles when their timing fits, or choose Whisper when it doesn't.
 - **Video notes.** Review and edit properties and text, revisit a completed clip and reprocess it. Export edited notes before replacing saved results.
 - **Installation.** [Windows Setup](setup/SETUP.md) prepares local tools and models. The [uninstaller](setup/UNINSTALL.md) checks project ownership and reports remaining file locks.
-- **Packaging.** Chromium, Firefox and Safari builds now have separate versioned ZIPs. Windows Setup registers the native host for Chrome.
+- **Packaging.** A single Chromium (Chrome / Edge) build produces a versioned ZIP. Windows Setup registers the native host for Chrome.
 
 ## Earlier releases
 

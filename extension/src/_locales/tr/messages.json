@@ -962,14 +962,8 @@
 	"shortcutInstructionsEdge": {
 		"message": "Tuş atamalarını değiştirmek için, $1 adresine gidin"
 	},
-	"shortcutInstructionsFirefox": {
-		"message": "Tuş atamalarını değiştirmek için, $1 adresine gidin, dişli simgesine tıklayın ve \"Uzantı Kısayollarını Yönet\"i seçin"
-	},
 	"shortcutInstructionsIntro": {
 		"message": "Klavye kısayolları kırpıcı özelliklerine hızlı erişim sağlar."
-	},
-	"shortcutInstructionsSafari": {
-		"message": "Safari'de klavye kısayolları özelleştirilemez."
 	},
 	"shortcutNotSet": {
 		"message": "Ayarlanmadı"

@@ -105,10 +105,8 @@ export async function extractPageContent(tabId: number, includeVideoSubtitles = 
 	try {
 		return await sendExtractRequest(tabId, includeVideoSubtitles);
 	} catch (firstError) {
-		// First attempt failed — this commonly happens on Safari after an
-		// extension update when a zombie content script (runtime invalidated)
-		// responded to ping, preventing re-injection. Force a fresh injection
-		// so the new generation's listener takes over, then retry.
+		// An extension update may leave an invalidated content script.
+		// Force a fresh injection and retry.
 		debugLog('Clipper', 'First extraction attempt failed, retrying...');
 		try {
 			await browser.runtime.sendMessage({ action: "forceInjectContentScript", tabId });

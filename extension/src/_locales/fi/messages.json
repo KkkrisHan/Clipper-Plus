@@ -970,14 +970,8 @@
 	"shortcutInstructionsEdge": {
 		"message": "Muuttaaksesi pikanäppäimiä, mene osoitteeseen $1"
 	},
-	"shortcutInstructionsFirefox": {
-		"message": "Muuttaaksesi pikanäppäimiä, mene osoitteeseen $1, napsauta hammaspyöräkuvaketta ja valitse \"Hallitse laajennuksen pikanäppäimiä\""
-	},
 	"shortcutInstructionsIntro": {
 		"message": "Pikanäppäimet antavat sinun käyttää clipperin toimintoja nopeasti."
-	},
-	"shortcutInstructionsSafari": {
-		"message": "Pikanäppäimiä ei voi mukauttaa Safarissa."
 	},
 	"shortcutNotSet": {
 		"message": "Ei asetettu"

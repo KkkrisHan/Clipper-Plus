@@ -962,14 +962,8 @@
 	"shortcutInstructionsEdge": {
 		"message": "Để thay đổi phím tắt, hãy đi tới $1"
 	},
-	"shortcutInstructionsFirefox": {
-		"message": "Để thay đổi phím tắt, hãy đi tới $1, nhấp vào biểu tượng bánh răng và chọn \"Quản lý phím tắt tiện ích mở rộng\""
-	},
 	"shortcutInstructionsIntro": {
 		"message": "Phím tắt giúp bạn truy cập nhanh các tính năng của clipper."
-	},
-	"shortcutInstructionsSafari": {
-		"message": "Phím tắt không thể tùy chỉnh trong Safari."
 	},
 	"shortcutNotSet": {
 		"message": "Chưa đặt"

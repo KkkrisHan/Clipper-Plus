@@ -1,5 +1,4 @@
 import browser from '../utils/browser-polyfill';
-import { detectBrowser } from '../utils/browser-detection';
 import { AnyHighlightData, ElementHighlightData, HighlightsStorage, TextHighlightData, TextQuoteAnchor, buildExportedPage, collapseGroupsForExport, expandExportedEntries, normalizeUrl, reconcileLegacyUrlKey } from '../utils/highlighter';
 import { showImportModal } from '../utils/import-modal';
 import dayjs from 'dayjs';
@@ -17,33 +16,15 @@ export async function exportHighlights(): Promise<void> {
 		const blob = new Blob([jsonContent], { type: 'application/json' });
 		const url = URL.createObjectURL(blob);
 
-		const browserType = await detectBrowser();
 		const timestamp = dayjs().format('YYYYMMDDHHmm');
 		const fileName = `obsidian-web-clipper-highlights-${timestamp}.json`;
 
-		if (browserType === 'safari' || browserType === 'mobile-safari') {
-			if (navigator.share) {
-				try {
-					await navigator.share({
-						files: [new File([blob], fileName, { type: 'application/json' })],
-						title: 'Exported Obsidian Web Clipper Highlights',
-						text: 'Here are your exported highlights from Obsidian Web Clipper.'
-					});
-				} catch (error) {
-					console.error('Error sharing:', error);
-					window.open(url);
-				}
-			} else {
-				window.open(url);
-			}
-		} else {
-			const a = document.createElement('a');
-			a.href = url;
-			a.download = fileName;
-			document.body.appendChild(a);
-			a.click();
-			document.body.removeChild(a);
-		}
+		const a = document.createElement('a');
+		a.href = url;
+		a.download = fileName;
+		document.body.appendChild(a);
+		a.click();
+		document.body.removeChild(a);
 
 		URL.revokeObjectURL(url);
 	} catch (error) {

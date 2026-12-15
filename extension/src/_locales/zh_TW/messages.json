@@ -962,14 +962,8 @@
 	"shortcutInstructionsEdge": {
 		"message": "要更改鍵盤分配，請前往 $1"
 	},
-	"shortcutInstructionsFirefox": {
-		"message": "要更改鍵盤分配，請前往 $1，點擊齒輪圖示，並選擇「管理擴充快捷鍵」。"
-	},
 	"shortcutInstructionsIntro": {
 		"message": "鍵盤快捷鍵讓您快速存取擷取器功能。"
-	},
-	"shortcutInstructionsSafari": {
-		"message": "Safari 不支援自訂鍵盤快捷鍵。"
 	},
 	"shortcutNotSet": {
 		"message": "未設定"

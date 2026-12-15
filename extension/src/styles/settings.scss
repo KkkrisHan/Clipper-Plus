@@ -435,22 +435,11 @@ label {
 	}
 }
 
-.is-firefox-mobile,
-.is-mobile-safari {
-	#hotkeys-subsection {
-		display: none;
-	}
-}
 
 :root {
 	--settings-section-height-mobile: calc(100vh - var(--safe-area-inset-bottom) - 3rem);
 }
 
-@supports (height: 100dvh) {
-	.is-mobile-safari {
-		--settings-section-height-mobile: calc(100dvh - 3rem);
-	}
-}
 
 @media (max-width: 768px) {
 	#settings-page {

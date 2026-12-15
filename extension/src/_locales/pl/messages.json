@@ -962,14 +962,8 @@
 	"shortcutInstructionsEdge": {
 		"message": "Aby zmienić skróty klawiszowe, przejdź do $1"
 	},
-	"shortcutInstructionsFirefox": {
-		"message": "Aby zmienić skróty klawiszowe, przejdź do $1, kliknij ikonę koła zębatego i wybierz \"Zarządzaj skrótami klawiszowymi\"."
-	},
 	"shortcutInstructionsIntro": {
 		"message": "Skróty klawiszowe zapewniają szybki dostęp do funkcji rozszerzenia."
-	},
-	"shortcutInstructionsSafari": {
-		"message": "Nie można zmieniać skrótów klawiszowych w przeglądarce Safari."
 	},
 	"shortcutNotSet": {
 		"message": "Nie ustawiono"

@@ -962,14 +962,8 @@
 	"shortcutInstructionsEdge": {
 		"message": "Key assignments change karne ke liye, $1 par jayein"
 	},
-	"shortcutInstructionsFirefox": {
-		"message": "Key assignments change karne ke liye, $1 par jayein, gear icon par click karein, aur \"Manage Extension Shortcuts\" select karein"
-	},
 	"shortcutInstructionsIntro": {
 		"message": "Keyboard shortcuts aapko clipper features tak quick access dete hain."
-	},
-	"shortcutInstructionsSafari": {
-		"message": "Safari par keyboard shortcuts customize nahi kiye ja sakte."
 	},
 	"shortcutNotSet": {
 		"message": "Set nahi hai"

@@ -954,14 +954,8 @@
 	"shortcutInstructionsEdge": {
 		"message": "For å endre hurtigtaster, gå til $1"
 	},
-	"shortcutInstructionsFirefox": {
-		"message": "For å endre hurtigtaster, gå til $1, klikk på tannhjulikonet og velg \"Administrer utvidelsessnarveier\""
-	},
 	"shortcutInstructionsIntro": {
 		"message": "Hurtigtaster gir deg rask tilgang til klipperfunksjonene."
-	},
-	"shortcutInstructionsSafari": {
-		"message": "Hurtigtaster kan ikke tilpasses i Safari."
 	},
 	"shortcutNotSet": {
 		"message": "Ikke satt"

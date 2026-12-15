@@ -962,14 +962,8 @@
 	"shortcutInstructionsEdge": {
 		"message": "Para alterar as atribuições de teclas, vá a $1"
 	},
-	"shortcutInstructionsFirefox": {
-		"message": "Para alterar as atribuições de teclas, vá a $1, clique no ícone de engrenagem e selecione \"Gerir atalhos de extensões\"."
-	},
 	"shortcutInstructionsIntro": {
 		"message": "Os atalhos de teclado dão-lhe acesso rápido às funcionalidades do clipper."
-	},
-	"shortcutInstructionsSafari": {
-		"message": "Os atalhos de teclado não são personalizáveis no Safari."
 	},
 	"shortcutNotSet": {
 		"message": "Não definido"

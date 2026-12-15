@@ -15,7 +15,6 @@
 <p align="center">
   <a href="CHANGELOG.zh-CN.md"><img src="https://img.shields.io/badge/Version-0.1.4-7048E8?style=flat-square" alt="版本 0.1.4"></a>
   <a href="#2-加载浏览器扩展"><img src="https://img.shields.io/badge/Chrome%20%26%20Edge-Manifest%20V3-7048E8?style=flat-square" alt="Chrome 和 Edge：Manifest V3"></a>
-  <a href="#2-加载浏览器扩展"><img src="https://img.shields.io/badge/Firefox%20%26%20Safari-Builds-7048E8?style=flat-square" alt="Firefox 和 Safari 构建目标"></a>
   <a href="#3-配置本地引擎"><img src="https://img.shields.io/badge/Local%20engine-Windows%2010%2F11-7048E8?style=flat-square" alt="本地引擎：Windows 10/11"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-7048E8?style=flat-square" alt="MIT 许可证"></a>
 </p>
@@ -122,9 +121,9 @@ Clipper Plus 基于 [Obsidian Web Clipper](https://github.com/obsidianmd/obsidia
 
 ## 快速开始
 
-扩展提供三个构建目标：**Chromium（Chrome / Edge）、Firefox 和 Safari**。普通网页剪藏无需本地引擎；可以构建并不代表所有浏览器的运行行为完全一致。
+0.1.4 仅提供 **Chromium（Chrome / Edge）** 扩展构建。普通网页剪藏无需本地引擎。
 
-如需完整的视频处理功能，请使用 **64 位 Windows 10 或 11 和 Chrome**。在 Edge 能回退查找 Chrome 通信程序注册项的情况下，也可显式传入 Edge 扩展 ID，但请在自己的设备上验证连接。0.1.4 没有为 Firefox 或 Safari 提供受支持的本地引擎注册流程。第 3、4 步仅适用于 Windows 引擎。
+如需完整的视频处理功能，请使用 **64 位 Windows 10 或 11 和 Chrome**。在 Edge 能回退查找 Chrome 通信程序注册项的情况下，也可显式传入 Edge 扩展 ID，但请在自己的设备上验证连接。第 3、4 步仅适用于 Windows 引擎。
 
 ### 1. 获取 Clipper Plus
 
@@ -154,8 +153,6 @@ Set-Location ..
 | 浏览器 | 扩展压缩包 |
 | --- | --- |
 | Chrome 和 Edge | `clipper-plus-0.1.4-chromium.zip` |
-| Safari | `clipper-plus-0.1.4-safari.zip` |
-| Firefox | `clipper-plus-0.1.4-firefox.zip` |
 
 如果发布页没有配套的压缩包，请从源码构建。[v0.1.3](https://github.com/KkkrisHan/Clipper-Plus/releases/tag/v0.1.3) 的 `dist.zip` 仅适用于该旧版本。
 
@@ -169,10 +166,7 @@ Set-Location ..
 | --- | --- |
 | Chrome | 打开 `chrome://extensions/`，启用开发者模式。选择「加载已解压的扩展程序」，打开 `dist_chromium`。 |
 | Edge | 打开 `edge://extensions/`，启用开发人员模式。选择「[加载解压缩的扩展](https://learn.microsoft.com/en-us/microsoft-edge/extensions/getting-started/extension-sideloading)」，打开 `dist_chromium`。 |
-| Safari | 在 macOS 上打开「设置 → 开发者 → [添加临时扩展](https://developer.apple.com/documentation/safariservices/running-your-safari-web-extension)」，选择 `dist_safari`。 |
-| Firefox | 打开 `about:debugging`，选择「此 Firefox → [临时载入附加组件](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/)」，选中 `dist_firefox` 中的 `manifest.json`。 |
 
-Firefox 重启后会移除临时扩展。Safari 的临时扩展选项需要兼容的 Safari 版本，不能作为永久安装方式。Apple 平台的应用打包和签名见 [Xcode 说明](extension/xcode/README.md)。
 
 ### 3. 配置本地引擎
 

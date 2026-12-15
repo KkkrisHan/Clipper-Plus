@@ -962,14 +962,8 @@
 	"shortcutInstructionsEdge": {
 		"message": "เพื่อเปลี่ยนการกำหนดปุ่มลัด ไปที่ $1"
 	},
-	"shortcutInstructionsFirefox": {
-		"message": "เพื่อเปลี่ยนการกำหนดปุ่มลัด ไปที่ $1 คลิกไอคอนเฟืองและเลือก \"จัดการปุ่มลัดส่วนขยาย\""
-	},
 	"shortcutInstructionsIntro": {
 		"message": "ปุ่มลัดให้คุณเข้าถึงฟังก์ชัน clipper ได้อย่างรวดเร็ว"
-	},
-	"shortcutInstructionsSafari": {
-		"message": "ไม่สามารถกำหนดปุ่มลัดเองได้ใน Safari"
 	},
 	"shortcutNotSet": {
 		"message": "ไม่ได้ตั้งค่า"

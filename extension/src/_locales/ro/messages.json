@@ -954,14 +954,8 @@
 	"shortcutInstructionsEdge": {
 		"message": "Pentru a modifica asocierile de taste, mergi la $1"
 	},
-	"shortcutInstructionsFirefox": {
-		"message": "Pentru a modifica asocierile de taste, mergi la $1, dă clic pe pictograma roții dințate și selectează \"Gestionează scurtăturile extensiei\""
-	},
 	"shortcutInstructionsIntro": {
 		"message": "Scurtăturile de la tastatură îți oferă acces rapid la funcțiile clipper-ului."
-	},
-	"shortcutInstructionsSafari": {
-		"message": "Scurtăturile de la tastatură nu pot fi personalizate în Safari."
 	},
 	"shortcutNotSet": {
 		"message": "Nesetat"

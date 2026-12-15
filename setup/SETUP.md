@@ -4,7 +4,7 @@
 
 This guide follows [start_engine.bat](start_engine.bat), [bootstrap.ps1](bootstrap.ps1) and [main.py](main.py) in execution order. The prompts are in English. It reuses working components, so a repair may skip downloads or show extra questions.
 
-[Load the Chromium extension](../README.md#2-load-the-extension) in Chrome before starting Windows engine setup. Edge may use the same registration through its documented fallback lookup; verify it with your own profile. Firefox and Safari are not supported by this engine registration flow. Choose a permanent, writable project folder on a local drive and finish any video jobs first. Have at least 3 GiB free, [more for larger models](../README.md#configuration), and an internet connection. For speaker labels, prepare [model access](#speaker-access).
+[Load the Chromium extension](../README.md#2-load-the-browser-extension) in Chrome before starting Windows engine setup. Edge may use the same registration through its documented fallback lookup; verify it with your own profile. Choose a permanent, writable project folder on a local drive and finish any video jobs first. Have at least 3 GiB free, [more for larger models](../README.md#configuration), and an internet connection. For speaker labels, prepare [model access](#speaker-access).
 
 ## Extension ID
 

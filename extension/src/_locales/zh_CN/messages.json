@@ -962,14 +962,8 @@
 	"shortcutInstructionsEdge": {
 		"message": "要更改快捷键，请前往 $1"
 	},
-	"shortcutInstructionsFirefox": {
-		"message": "要更改快捷键，请前往 $1，点击齿轮图标并选择“管理扩展快捷方式”"
-	},
 	"shortcutInstructionsIntro": {
 		"message": "键盘快捷键可以快速访问剪藏器功能。"
-	},
-	"shortcutInstructionsSafari": {
-		"message": "Safari 上的键盘快捷键无法自定义。"
 	},
 	"shortcutNotSet": {
 		"message": "未设置"

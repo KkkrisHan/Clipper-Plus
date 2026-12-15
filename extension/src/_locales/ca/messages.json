@@ -962,14 +962,8 @@
 	"shortcutInstructionsEdge": {
 		"message": "Per canviar les assignacions de tecles, vagi a $1"
 	},
-	"shortcutInstructionsFirefox": {
-		"message": "Per canviar les assignacions de tecles, vagi a $1, faci clic a la icona d'engranatge i seleccioni \"Gestionar dreceres d'extensió\"."
-	},
 	"shortcutInstructionsIntro": {
 		"message": "Les dreceres de teclat li donen accés ràpid a les funcions del clipper."
-	},
-	"shortcutInstructionsSafari": {
-		"message": "Les dreceres de teclat no són personalitzables a Safari."
 	},
 	"shortcutNotSet": {
 		"message": "No establert"

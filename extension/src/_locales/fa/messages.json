@@ -962,14 +962,8 @@
 	"shortcutInstructionsEdge": {
 		"message": "برای تغییر کلیدهای میان‌بر به $1 بروید"
 	},
-	"shortcutInstructionsFirefox": {
-		"message": "برای تغییر کلیدهای میان‌بر، به $1 بروید، روی نماد چرخ دنده کلیک کنید و \"Manage Extension Shortcuts\" را انتخاب کنید."
-	},
 	"shortcutInstructionsIntro": {
 		"message": "میانبرهای کلیدی به شما امکان دسترسی سریع به ویژگی های کلیپر می دهد."
-	},
-	"shortcutInstructionsSafari": {
-		"message": "میانبرهای صفحه کلید در Safari قابل تنظیم نیستند."
 	},
 	"shortcutNotSet": {
 		"message": "تنظیم نشده است"

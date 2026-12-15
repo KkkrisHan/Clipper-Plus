@@ -26,7 +26,7 @@ const IGNORED_BOUNDARY_SELECTOR =
 // overlay divs. No DOM mutation, no position math on scroll/resize — the
 // browser lays out decorations against the live text. Element/complex
 // highlights still use overlays (they cover non-text regions).
-// Requires CSS Custom Highlight API: Chrome 105+, Safari 17.2+, Firefox 140+.
+// Requires CSS Custom Highlight API: Chrome 105+.
 // If unavailable the renderer silently no-ops.
 
 const USER_HIGHLIGHT_NAME = 'obsidian-highlight';
@@ -61,7 +61,7 @@ function ensureUserHighlight(): HighlightInstance | null {
 	const HighlightCtor = (window as unknown as { Highlight?: new () => HighlightInstance }).Highlight;
 	if (!registry || !HighlightCtor) {
 		if (!highlightApiWarned) {
-			debugLog('Clipper', 'CSS Custom Highlight API not available — text highlights will not render. Requires Chrome 105+, Safari 17.2+, or Firefox 140+.');
+			debugLog('Clipper', 'CSS Custom Highlight API not available — text highlights will not render. Requires Chrome 105+.');
 			highlightApiWarned = true;
 		}
 		return null;

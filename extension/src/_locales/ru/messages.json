@@ -962,14 +962,8 @@
 	"shortcutInstructionsEdge": {
 		"message": "Для изменения назначения клавиш, перейдите в $1"
 	},
-	"shortcutInstructionsFirefox": {
-		"message": "Для изменения назначения клавиш, перейдите в $1, нажмите на значок шестеренки и выберите \"Управление ярлыками расширений\"."
-	},
 	"shortcutInstructionsIntro": {
 		"message": "Горячие клавиши обеспечивают быстрый доступ к функциям расширения."
-	},
-	"shortcutInstructionsSafari": {
-		"message": "Сочетания клавиш нельзя настроить в Safari."
 	},
 	"shortcutNotSet": {
 		"message": "Не установлено"

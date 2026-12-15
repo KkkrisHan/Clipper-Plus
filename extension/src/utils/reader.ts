@@ -1,7 +1,6 @@
 import { withSettingsLock } from './settings-storage';
 import Defuddle from 'defuddle/full';
 import browser from './browser-polyfill';
-import { detectBrowser } from './browser-detection';
 import { flattenShadowDom as flattenShadowDomUtil } from './flatten-shadow-dom';
 import hljs from 'highlight.js';
 import knapSyntax from 'knap/highlightjs';
@@ -133,9 +132,6 @@ export class Reader {
 		return svg;
 	}
 	private static fontNotice: HTMLElement | null = null;
-	// Safari and Firefox farble canvas text metrics, so the canvas-based font
-	// probe is unreliable there; fall back to the Font Loading API instead.
-	private static fontProbeBlocked: boolean = false;
 	private static colorSchemeMediaQuery: MediaQueryList | null = null;
 	private static lightbox: HTMLElement | null = null;
 	private static currentImageIndex: number = -1;
@@ -768,7 +764,7 @@ export class Reader {
 	private static updateFontNotice(doc: Document, defaultFont: string): void {
 		const notice = this.fontNotice;
 		if (!notice) return;
-		const available = isFontAvailable(defaultFont, { doc, blocksCanvasProbe: this.fontProbeBlocked });
+		const available = isFontAvailable(defaultFont, { doc });
 		notice.style.display = available ? 'none' : '';
 	}
 
@@ -1315,8 +1311,7 @@ export class Reader {
 
 	private static cleanupScripts(doc: Document) {
 		try {
-			// Polyfill requestIdleCallback for WebKit-based browsers (e.g. Orion)
-			// that don't support it — page scripts may reference it in disconnectedCallback
+			// Provide a fallback if page cleanup references unavailable idle callbacks.
 			if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'undefined') {
 				(window as any).requestIdleCallback = (cb: Function) => setTimeout(cb, 1);
 				(window as any).cancelIdleCallback = (id: number) => clearTimeout(id);
@@ -1908,25 +1903,13 @@ export class Reader {
 			// Capture YouTube video state before cleanup destroys the player
 			let videoTimestamp = 0;
 			let videoWasPlaying = false;
-			let youtubeVideoElement: HTMLVideoElement | null = null;
 			const host = doc.URL ? new URL(doc.URL).hostname : '';
 			const isYouTube = host.includes('youtube.com') || host.includes('youtu.be');
-			const browserType = await detectBrowser();
-			// Safari/Firefox block canvas font metrics, so the font-availability
-			// probe must fall back to the Font Loading API on those browsers.
-			this.fontProbeBlocked = ['safari', 'mobile-safari', 'ipad-os', 'orion', 'firefox', 'firefox-mobile'].includes(browserType);
 			if (isYouTube) {
 				const videoElement = doc.querySelector('video');
 				if (videoElement) {
 					videoTimestamp = Math.floor(videoElement.currentTime);
 					videoWasPlaying = !videoElement.paused;
-					// Chromium's iframe embed works via declarativeNetRequest.
-					// Safari/Firefox can't modify headers, so we preserve
-					// the native video element instead.
-					if (!['chrome', 'brave', 'edge'].includes(browserType)) {
-						youtubeVideoElement = videoElement;
-						videoElement.remove();
-					}
 				}
 			}
 
@@ -2163,73 +2146,16 @@ export class Reader {
 			// document.title (which often includes the site name suffix).
 			if (title) hl().setPageTitle(title);
 
-			// On YouTube, replace the Defuddle-generated iframe with the
-			// preserved native video element, or fall back to embed
+			// Restore YouTube playback position using the Chromium embed rule.
 			if (isYouTube) {
 				const iframe = article.querySelector('iframe[src*="youtube.com/embed/"]') as HTMLIFrameElement;
-				if (iframe && youtubeVideoElement) {
-					youtubeVideoElement.className = 'reader-video-player';
-					youtubeVideoElement.removeAttribute('style');
-					youtubeVideoElement.setAttribute('controls', '');
-					// YouTube's JS may keep resetting attributes —
-					// use a MutationObserver to enforce our settings
-					const videoObs = new MutationObserver(() => {
-						if (!youtubeVideoElement!.hasAttribute('controls')) {
-							youtubeVideoElement!.setAttribute('controls', '');
-						}
-						if (youtubeVideoElement!.className !== 'reader-video-player') {
-							youtubeVideoElement!.className = 'reader-video-player';
-						}
-					});
-					videoObs.observe(youtubeVideoElement, {
-						attributes: true,
-						attributeFilter: ['controls', 'class', 'style']
-					});
-					const videoWrapper = doc.createElement('div');
-					videoWrapper.className = 'reader-video-wrapper';
-					videoWrapper.appendChild(youtubeVideoElement);
-					iframe.replaceWith(videoWrapper);
-				} else if (iframe) {
-					// Fallback: use embed with header modification (Chrome)
-					// or thumbnail (Safari)
-					const embedUrl = new URL(iframe.src);
-					const videoId = embedUrl.pathname.split('/').pop();
-					const isSafari = ['safari', 'mobile-safari', 'ipad-os'].includes(browserType);
-
-					if (isSafari && videoId) {
-						const watchUrl = 'https://www.youtube.com/watch?v=' + videoId
-							+ (videoTimestamp > 0 ? '&t=' + videoTimestamp : '');
-						const thumbnail = doc.createElement('a');
-						thumbnail.href = watchUrl;
-						thumbnail.target = '_blank';
-						thumbnail.rel = 'noopener';
-						thumbnail.style.cssText = 'display:block;position:relative;aspect-ratio:16/9;max-width:100%;background:#000;border-radius:8px;overflow:hidden;';
-						const thumbImg = doc.createElement('img');
-						thumbImg.src = 'https://img.youtube.com/vi/' + videoId + '/hqdefault.jpg';
-						thumbImg.style.cssText = 'width:100%;height:100%;object-fit:cover;mix-blend-mode:normal!important;';
-						const playSvg = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
-						playSvg.style.cssText = 'position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:68px;height:48px;mix-blend-mode:normal!important;';
-						playSvg.setAttribute('viewBox', '0 0 68 48');
-						setSVGChildren(playSvg,
-							'<path d="M66.52 7.74c-.78-2.93-2.49-5.41-5.42-6.19C55.79.13 34 0 34 0S12.21.13 6.9 1.55c-2.93.78-4.63 3.26-5.42 6.19C.06 13.05 0 24 0 24s.06 10.95 1.48 16.26c.78 2.93 2.49 5.41 5.42 6.19C12.21 47.87 34 48 34 48s21.79-.13 27.1-1.55c2.93-.78 4.64-3.26 5.42-6.19C67.94 34.95 68 24 68 24s-.06-10.95-1.48-16.26z" fill="red"/>'
-							+ '<path d="M45 24L27 14v20" fill="white"/>');
-						thumbnail.replaceChildren(thumbImg, playSvg);
-						iframe.replaceWith(thumbnail);
-					} else {
-						await browser.runtime.sendMessage({
-							action: 'enableYouTubeEmbedRule'
-						}).catch(() => {});
-
-						if (videoTimestamp > 0 || videoWasPlaying) {
-							const src = new URL(iframe.src);
-							if (videoTimestamp > 0) {
-								src.searchParams.set('start', String(videoTimestamp));
-							}
-							if (videoWasPlaying) {
-								src.searchParams.set('autoplay', '1');
-							}
-							iframe.src = src.toString();
-						}
+				if (iframe) {
+					await browser.runtime.sendMessage({ action: 'enableYouTubeEmbedRule' }).catch(() => {});
+					if (videoTimestamp > 0 || videoWasPlaying) {
+						const src = new URL(iframe.src);
+						if (videoTimestamp > 0) src.searchParams.set('start', String(videoTimestamp));
+						if (videoWasPlaying) src.searchParams.set('autoplay', '1');
+						iframe.src = src.toString();
 					}
 				}
 			}

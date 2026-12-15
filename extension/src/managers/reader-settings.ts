@@ -99,9 +99,7 @@ function buildThemeGrid(
 }
 
 function isFontAvailable(fontName: string): boolean {
-	const html = document.documentElement;
-	const blocksCanvasProbe = html.classList.contains('is-safari') || html.classList.contains('is-firefox');
-	return probeFontAvailable(fontName, { blocksCanvasProbe });
+	return probeFontAvailable(fontName);
 }
 
 

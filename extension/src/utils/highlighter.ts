@@ -9,7 +9,7 @@ import {
 	syncHoverListener,
 	markHighlightJustCreated,
 } from './highlighter-overlays';
-import { detectBrowser, addBrowserClassToHtml } from './browser-detection';
+import { addBrowserClassToHtml } from './browser-detection';
 import dayjs from 'dayjs';
 import { generalSettings, loadSettings } from './storage-utils';
 import { normalizeUrl } from './url-utils';
@@ -333,7 +333,6 @@ function updateUndoRedoButtons() {
 
 async function handleClipButtonClick(e: Event) {
 	e.preventDefault();
-	const browserType = await detectBrowser();
 
 	try {
 		const response = await browser.runtime.sendMessage({action: "openPopup"});
@@ -346,11 +345,6 @@ async function handleClipButtonClick(e: Event) {
 		}
 	} catch (error) {
 		console.error('Error opening popup');
-		if (browserType === 'firefox') {
-			alert("Additional permissions required. To open Web Clipper from the highlighter, go to about:config and set this to true:\n\nextensions.openPopupWithoutUserGesture.enabled");
-		} else {
-			console.error('Failed to open popup');
-		}
 	}
 }
 

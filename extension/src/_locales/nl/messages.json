@@ -962,14 +962,8 @@
 	"shortcutInstructionsEdge": {
 		"message": "Om sneltoetsen te wijzigen, ga naar $1"
 	},
-	"shortcutInstructionsFirefox": {
-		"message": "Om sneltoetsen te wijzigen, ga naar $1, klik op het tandwiel-icoon en selecteer \"Extensiesneltoetsen beheren\"."
-	},
 	"shortcutInstructionsIntro": {
 		"message": "Sneltoetsen geven je snelle toegang tot clipper-functies."
-	},
-	"shortcutInstructionsSafari": {
-		"message": "Sneltoetsen zijn niet aanpasbaar in Safari."
 	},
 	"shortcutNotSet": {
 		"message": "Niet ingesteld"

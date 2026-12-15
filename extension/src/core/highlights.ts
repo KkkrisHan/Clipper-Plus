@@ -1,7 +1,7 @@
 import browser from '../utils/browser-polyfill';
 import { AnyHighlightData, StoredData, DomainSettings, buildExportedPage, normalizeUrl } from '../utils/highlighter';
 import { translatePage, getMessage, setupLanguageAndDirection } from '../utils/i18n';
-import { addBrowserClassToHtml, detectBrowser } from '../utils/browser-detection';
+import { addBrowserClassToHtml } from '../utils/browser-detection';
 import DOMPurify from 'dompurify';
 import Defuddle from 'defuddle';
 import { createMarkdownContent } from 'defuddle/full';
@@ -945,31 +945,15 @@ async function exportCurrentContext() {
 	const blob = new Blob([jsonContent], { type: 'application/json' });
 	const blobUrl = URL.createObjectURL(blob);
 
-	const browserType = await detectBrowser();
 	const timestamp = dayjs().format('YYYYMMDDHHmm');
 	const fileName = `obsidian-web-clipper-highlights-${timestamp}.json`;
 
-	if (browserType === 'safari' || browserType === 'mobile-safari') {
-		if (navigator.share) {
-			try {
-				await navigator.share({
-					files: [new File([blob], fileName, { type: 'application/json' })],
-					title: 'Exported Obsidian Web Clipper Highlights',
-				});
-			} catch {
-				window.open(blobUrl);
-			}
-		} else {
-			window.open(blobUrl);
-		}
-	} else {
-		const a = document.createElement('a');
-		a.href = blobUrl;
-		a.download = fileName;
-		document.body.appendChild(a);
-		a.click();
-		document.body.removeChild(a);
-	}
+	const a = document.createElement('a');
+	a.href = blobUrl;
+	a.download = fileName;
+	document.body.appendChild(a);
+	a.click();
+	document.body.removeChild(a);
 
 	URL.revokeObjectURL(blobUrl);
 }

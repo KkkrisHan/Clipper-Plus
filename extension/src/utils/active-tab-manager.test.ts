@@ -42,11 +42,6 @@ describe('isBlankPage', () => {
 });
 
 describe('isRestrictedUrl', () => {
-	test('returns true for addons.mozilla.org', () => {
-		expect(isRestrictedUrl('https://addons.mozilla.org')).toBe(true);
-		expect(isRestrictedUrl('https://addons.mozilla.org/en-US/firefox/addon/some-addon/')).toBe(true);
-	});
-
 	test('returns true for Chrome Web Store URLs', () => {
 		expect(isRestrictedUrl('https://chrome.google.com/webstore')).toBe(true);
 		expect(isRestrictedUrl('https://chrome.google.com/webstore/detail/some-extension/abc123')).toBe(true);

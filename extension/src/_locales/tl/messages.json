@@ -954,14 +954,8 @@
 	"shortcutInstructionsEdge": {
 		"message": "Para baguhin ang mga shortcut, pumunta sa $1"
 	},
-	"shortcutInstructionsFirefox": {
-		"message": "Para baguhin ang mga shortcut, pumunta sa $1, i-click ang gear icon at piliin ang \"Manage Extension Shortcuts\""
-	},
 	"shortcutInstructionsIntro": {
 		"message": "Ang mga shortcut ay nagbibigay ng mabilis na access sa mga clipping function."
-	},
-	"shortcutInstructionsSafari": {
-		"message": "Hindi maaaring i-configure ang mga shortcut sa Safari."
 	},
 	"shortcutNotSet": {
 		"message": "Hindi nakatakda"

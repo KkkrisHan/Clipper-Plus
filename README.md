@@ -15,7 +15,6 @@
 <p align="center">
   <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/Version-0.1.4-7048E8?style=flat-square" alt="Version 0.1.4"></a>
   <a href="#2-load-the-browser-extension"><img src="https://img.shields.io/badge/Chrome%20%26%20Edge-Manifest%20V3-7048E8?style=flat-square" alt="Chrome and Edge: Manifest V3"></a>
-  <a href="#2-load-the-browser-extension"><img src="https://img.shields.io/badge/Firefox%20%26%20Safari-Builds-7048E8?style=flat-square" alt="Firefox and Safari build targets"></a>
   <a href="#3-set-up-the-local-engine"><img src="https://img.shields.io/badge/Local%20engine-Windows%2010%2F11-7048E8?style=flat-square" alt="Local engine: Windows 10/11"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-7048E8?style=flat-square" alt="MIT license"></a>
 </p>
@@ -122,9 +121,9 @@ If speaker diarization is enabled and you choose to use the original subtitles d
 
 ## Getting started
 
-The extension provides three build targets: **Chromium (Chrome / Edge), Firefox and Safari**. Ordinary web clipping does not require the local engine; build availability does not guarantee identical runtime behavior across browsers.
+Version 0.1.4 provides a single **Chromium (Chrome / Edge)** extension build. Ordinary web clipping does not require the local engine.
 
-For the full video processing workflow, use **64-bit Windows 10 or 11 and Chrome**. Where Edge can fall back to Chrome's Native Messaging host registration, you can explicitly provide the Edge extension ID, but verify the connection on your own device. Version 0.1.4 does not provide a supported local-engine registration procedure for Firefox or Safari. Steps 3 and 4 apply only to the Windows engine.
+For the full video processing workflow, use **64-bit Windows 10 or 11 and Chrome**. Where Edge can fall back to Chrome's Native Messaging host registration, you can explicitly provide the Edge extension ID, but verify the connection on your own device. Steps 3 and 4 apply only to the Windows engine.
 
 ### 1. Get Clipper Plus
 
@@ -154,8 +153,6 @@ Building 0.1.4 generates the following files under `extension/builds/`.
 | Browser | Extension archive |
 | --- | --- |
 | Chrome and Edge | `clipper-plus-0.1.4-chromium.zip` |
-| Safari | `clipper-plus-0.1.4-safari.zip` |
-| Firefox | `clipper-plus-0.1.4-firefox.zip` |
 
 If the release page does not provide a matching archive, build from source. The `dist.zip` from [v0.1.3](https://github.com/KkkrisHan/Clipper-Plus/releases/tag/v0.1.3) applies only to that older version.
 
@@ -169,10 +166,7 @@ When building from source, locate the corresponding directory under `extension/`
 | --- | --- |
 | Chrome | Open `chrome://extensions/` and enable Developer mode. Choose "Load unpacked" and open `dist_chromium`. |
 | Edge | Open `edge://extensions/` and enable Developer mode. Choose "[Load unpacked](https://learn.microsoft.com/en-us/microsoft-edge/extensions/getting-started/extension-sideloading)" and open `dist_chromium`. |
-| Safari | On macOS, open "Settings → Developer → [Add Temporary Extension](https://developer.apple.com/documentation/safariservices/running-your-safari-web-extension)" and select `dist_safari`. |
-| Firefox | Open `about:debugging`, choose "This Firefox → [Load Temporary Add-on](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/)" and select `manifest.json` inside `dist_firefox`. |
 
-Firefox removes temporary extensions when restarted. Safari's temporary extension option requires a compatible Safari version and cannot be used as a permanent installation method. For app packaging and signing on Apple platforms, see the [Xcode notes](extension/xcode/README.md).
 
 ### 3. Set up the local engine
 

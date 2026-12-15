@@ -962,14 +962,8 @@
 	"shortcutInstructionsEdge": {
 		"message": "لتغيير تعيينات المفاتيح، انتقل إلى $1"
 	},
-	"shortcutInstructionsFirefox": {
-		"message": "لتغيير تعيينات المفاتيح، انتقل إلى $1، انقر على أيقونة الترس، واختر \"إدارة اختصارات الإضافة\"."
-	},
 	"shortcutInstructionsIntro": {
 		"message": "اختصارات لوحة المفاتيح تمنحك وصولاً سريعاً إلى ميزات القاصّ."
-	},
-	"shortcutInstructionsSafari": {
-		"message": "اختصارات لوحة المفاتيح غير قابلة للتخصيص في سفاري."
 	},
 	"shortcutNotSet": {
 		"message": "غير معين"

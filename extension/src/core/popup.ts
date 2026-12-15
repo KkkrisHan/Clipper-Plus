@@ -11,7 +11,7 @@ import { getLocalStorage, setLocalStorage, loadSettings, generalSettings, Settin
 import { unescapeValue } from '../utils/string-utils';
 import { loadTemplates } from '../managers/template-manager';
 import browser from '../utils/browser-polyfill';
-import { addBrowserClassToHtml, detectBrowser } from '../utils/browser-detection';
+import { addBrowserClassToHtml } from '../utils/browser-detection';
 import { initializeInterpreter, handleInterpreterUI, collectPromptVariables } from '../utils/interpreter';
 import { adjustNoteNameHeight } from '../utils/ui-utils';
 import { createPopupProperty, setupPropertiesToggle } from '../utils/popup-properties';
@@ -259,7 +259,7 @@ export async function initializePopup() {
 
 	try {
 		loadedSettings = await loadSettings();
-		// Get the active tab via background script to handle Firefox compatibility
+		// Fall back to the background script when the popup has no active tab.
 		const [active] = await browser.tabs.query({ active: true, currentWindow: true });
 		const response = active?.id ? { tabId: active.id } :
 			await browser.runtime.sendMessage({ action: "getActiveTab" }) as { tabId?: number; error?: string };
@@ -284,10 +284,7 @@ export async function initializePopup() {
 			await receive();
 		}
 		const tab = await getTabInfo(currentTabId);
-		const currentBrowser = await detectBrowser();
-		const isMobile = currentBrowser === 'mobile-safari';
-
-		const openBehavior: Settings['openBehavior'] = isMobile && loadedSettings.openBehavior !== 'reader' ? 'popup' : loadedSettings.openBehavior;
+		const openBehavior: Settings['openBehavior'] = loadedSettings.openBehavior;
 
 		// Check if we should open in an iframe, but only if the URL is valid
 		if (isValidUrl(tab.url) && !isBlankPage(tab.url) && openBehavior === 'embedded' && !isIframe && !isSidePanel) {
@@ -490,85 +487,6 @@ function setupEventListeners(tabId: number) {
 		saveDownloadsButton.addEventListener('click', () => void performAction('saveFile'));
 	}
 
-	const shareButtons = document.querySelectorAll('.share-content');
-	if (shareButtons) {
-		shareButtons.forEach(button => {
-			button.addEventListener('click', () => {
-				if (!actionReady()) return;
-				void currentNote().then(({ title, markdown }) => {
-					// Call share directly from the click handler
-					let fileName = sanitizeFileName(title || 'untitled');
-					if (!fileName.toLowerCase().endsWith('.md')) {
-						fileName += '.md';
-					}
-
-					if (navigator.share && navigator.canShare) {
-						const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' });
-						const file = new File([blob], fileName, { type: 'text/markdown;charset=utf-8' });
-						
-						const shareData = {
-							files: [file],
-							text: 'Shared from Obsidian Web Clipper'
-						};
-
-						if (navigator.canShare(shareData)) {
-							const pathField = document.getElementById('path-name-field') as HTMLInputElement;
-							const vaultDropdown = document.getElementById('vault-select') as HTMLSelectElement;
-							const path = pathField?.value || '';
-							const vault = vaultDropdown?.value || '';
-
-							navigator.share(shareData)
-								.then(async () => {
-									const tabInfo = await getCurrentTabInfo();
-									await incrementStat('share', vault, path, tabInfo.url, tabInfo.title);
-									const moreDropdown = document.getElementById('more-dropdown');
-									if (moreDropdown) {
-											moreDropdown.classList.remove('show');
-									}
-								})
-								.catch((error) => {
-									console.error('Error sharing');
-								});
-						}
-					}
-				}).catch(error => {
-					console.error('Could not load note to share');
-					showError('failedToSaveFile');
-				});
-			});
-		});
-	}
-
-	const shareButtonElements = document.querySelectorAll('.share-content');
-	if (shareButtonElements.length > 0) {
-		detectBrowser().then(browser => {
-			const isSafariBrowser = ['safari', 'mobile-safari', 'ipad-os'].includes(browser);
-			if (!isSafariBrowser || !navigator.share || !navigator.canShare) {
-				shareButtonElements.forEach(button => {
-					const parentElement = button.closest('.share-btn, .menu-item') as HTMLElement;
-					if (parentElement) {
-						parentElement.style.display = 'none';
-					}
-				});
-			} else {
-				// Test if we can share files (only on Safari)
-				try {
-					const testFile = new File(["test"], "test.txt", { type: "text/plain" });
-					const testShare = { files: [testFile] };
-					if (!navigator.canShare(testShare)) {
-						throw new Error('canShare returned false');
-					}
-				} catch {
-					shareButtonElements.forEach(button => {
-						const parentElement = button.closest('.share-btn, .menu-item') as HTMLElement;
-						if (parentElement) {
-							parentElement.style.display = 'none';
-						}
-					});
-				}
-			}
-		});
-	}
 
 	const readerModeButton = document.getElementById('reader-mode');
 	if (readerModeButton) {

@@ -962,14 +962,8 @@
 	"shortcutInstructionsEdge": {
 		"message": "Pour modifier les assignations de touches, rendez-vous sur $1"
 	},
-	"shortcutInstructionsFirefox": {
-		"message": "Pour modifier les assignations de touches, rendez-vous sur $1, cliquez sur l'icône d'engrenage et sélectionnez \"Gérer les raccourcis d'extension\"."
-	},
 	"shortcutInstructionsIntro": {
 		"message": "Les raccourcis clavier vous donnent un accès rapide aux fonctionnalités du clipper."
-	},
-	"shortcutInstructionsSafari": {
-		"message": "Les raccourcis clavier ne sont pas personnalisables sur Safari."
 	},
 	"shortcutNotSet": {
 		"message": "Non défini"

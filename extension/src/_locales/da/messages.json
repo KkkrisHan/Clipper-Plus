@@ -954,14 +954,8 @@
 	"shortcutInstructionsEdge": {
 		"message": "For at ændre genvejstaster, gå til $1"
 	},
-	"shortcutInstructionsFirefox": {
-		"message": "For at ændre genvejstaster, gå til $1, klik på tandhjulsikonet og vælg \"Administrer udvidelsesgenveje\""
-	},
 	"shortcutInstructionsIntro": {
 		"message": "Genvejstaster giver hurtig adgang til klippefunktioner."
-	},
-	"shortcutInstructionsSafari": {
-		"message": "Genvejstaster kan ikke konfigureres i Safari."
 	},
 	"shortcutNotSet": {
 		"message": "Ikke indstillet"

@@ -1,10 +1,4 @@
 export function isDarkMode(): boolean {
-	if ('safari' in window) {
-		// @ts-ignore
-		if (window.safari.darkMode === true) {
-			return true;
-		}
-	}
 
 	if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
 		return true;

@@ -17,7 +17,6 @@ const YOUTUBE_EMBED_RULE_ID = 9001;
 const YOUTUBE_INNERTUBE_RULE_ID = 9002;
 
 // Chrome: declarativeNetRequest to rewrite Referer on YouTube embeds.
-// Safari/Firefox use the native video element instead (see reader.ts).
 async function enableYouTubeEmbedRule(tabId: number): Promise<void> {
 	await chrome.declarativeNetRequest.updateSessionRules({
 		removeRuleIds: [YOUTUBE_EMBED_RULE_ID],
@@ -73,47 +72,9 @@ async function enableYouTubeInnertubeRule(): Promise<void> {
 				}
 			}]
 		});
-	} catch { /* Firefox/Safari use webRequest or native messaging instead */ }
+	} catch { /* Header modification may be unavailable. */ }
 }
 
-// Firefox/Safari: use webRequest.onBeforeSendHeaders to set Origin/Referer on
-// YouTube innertube requests. Fallback for browsers where declarativeNetRequest
-// doesn't work or isn't supported.
-if (typeof browser !== 'undefined' && browser.webRequest?.onBeforeSendHeaders) {
-	try {
-		browser.webRequest.onBeforeSendHeaders.addListener(
-			(details) => {
-				// Only modify requests from tabs showing extension pages
-				if (details.tabId && details.tabId > 0) {
-					// Check asynchronously would be complex — instead check
-					// if the request has an extension origin or referer
-					const refHeader = details.requestHeaders?.find(h => h.name.toLowerCase() === 'referer');
-					const refValue = refHeader?.value || '';
-					const originHeader = details.requestHeaders?.find(h => h.name.toLowerCase() === 'origin');
-					const originValue = originHeader?.value || '';
-					const isFromExtension = refValue.startsWith('moz-extension://') || originValue.startsWith('moz-extension://')
-						|| refValue.startsWith('safari-web-extension://') || originValue.startsWith('safari-web-extension://');
-					if (!isFromExtension) return { requestHeaders: details.requestHeaders };
-				}
-
-				const headers = details.requestHeaders || [];
-				const setHeader = (name: string, value: string) => {
-					const existing = headers.find(h => h.name.toLowerCase() === name.toLowerCase());
-					if (existing) {
-						existing.value = value;
-					} else {
-						headers.push({ name, value });
-					}
-				};
-				setHeader('Origin', 'https://www.youtube.com');
-				setHeader('Referer', 'https://www.youtube.com/');
-				return { requestHeaders: headers };
-			},
-			{ urls: ['*://www.youtube.com/*'] },
-			['blocking', 'requestHeaders']
-		);
-	} catch { /* webRequest not available */ }
-}
 
 let sidePanelOpenWindows: Set<number> = new Set();
 let highlighterModeState: { [tabId: number]: boolean } = {};
@@ -343,27 +304,9 @@ async function sendMessageToPopup(tabId: number, message: any): Promise<void> {
 	}
 }
 
-// Safari: route fetch through native messaging (URLSession in Swift).
-// Called from the background script where sendNativeMessage works reliably.
-async function nativeFetch(url: string, options?: any): Promise<{ ok: boolean; status: number; text: string; error?: string }> {
-	try {
-		const result = await browser.runtime.sendNativeMessage('application.id', {
-			type: 'fetchRequest',
-			url,
-			method: options?.method || 'GET',
-			headers: options?.headers || {},
-			body: options?.body || null,
-		}) as { ok: boolean; status: number; text: string; error?: string };
-		return result || { ok: false, status: 0, text: '', error: 'Empty native response' };
-	} catch (err) {
-		return { ok: false, status: 0, text: '', error: (err as Error).message };
-	}
-}
 
 // Fetch proxy for extension pages (reader, highlights).
 // Returns a Promise for the webextension-polyfill.
-// On Firefox MV3, host_permissions require explicit user grant —
-// callers detect CORS_PERMISSION_NEEDED and prompt via permissions.request().
 browser.runtime.onMessage.addListener((request: unknown) => {
 	if (typeof request !== 'object' || request === null) return;
 	if ((request as any).action !== 'fetchProxy') return;
@@ -375,17 +318,9 @@ browser.runtime.onMessage.addListener((request: unknown) => {
 	return fetch(url, fetchOptions)
 		.then(async (resp) => {
 			const text = await resp.text();
-			// If YouTube returns bot-detection HTML, try native messaging (Safari)
-			if (!resp.ok && (text.includes('Sorry') || text.includes('<html')) && typeof browser.runtime.sendNativeMessage === 'function') {
-				return nativeFetch(url, options);
-			}
 			return { ok: resp.ok, status: resp.status, text, finalUrl: resp.url };
 		})
 		.catch(async () => {
-			// CORS failure — try native messaging (Safari), else report permission needed
-			if (typeof browser.runtime.sendNativeMessage === 'function') {
-				return nativeFetch(url, options);
-			}
 			return { ok: false, status: 0, text: '', error: 'CORS_PERMISSION_NEEDED' };
 		});
 });
@@ -650,7 +585,7 @@ browser.runtime.onMessage.addListener((request: unknown, sender: browser.Runtime
 				if (!currentTab || !currentTab.id) {
 					const allActiveTabs = await browser.tabs.query({active: true});
 					currentTab = allActiveTabs.find(tab =>
-						tab.id && tab.url && !tab.url.startsWith('chrome-extension://') && !tab.url.startsWith('moz-extension://')
+						tab.id && tab.url && !tab.url.startsWith('chrome-extension://')
 					) || allActiveTabs[0];
 				}
 				if (currentTab && currentTab.id) {
@@ -668,7 +603,7 @@ browser.runtime.onMessage.addListener((request: unknown, sender: browser.Runtime
 					// Chrome way
 					browser.runtime.openOptionsPage();
 				} else {
-					// Firefox way
+					// Fall back to opening the settings tab.
 					browser.tabs.create({
 						url: browser.runtime.getURL('settings.html')
 					});
@@ -810,7 +745,7 @@ browser.runtime.onMessage.addListener((request: unknown, sender: browser.Runtime
 });
 
 browser.commands.onCommand.addListener(async (command, tab) => {
-	// Some browsers (e.g. Orion) don't pass the tab parameter, so fall back to querying
+	// When the command does not include a tab parameter, fall back to querying
 	if (!tab?.id) {
 		const tabs = await browser.tabs.query({active: true, currentWindow: true});
 		tab = tabs[0];
@@ -897,8 +832,7 @@ const debouncedUpdateContextMenu = debounce(async (tabId: number) => {
 				}
 			];
 
-		const browserType = await detectBrowser();
-		if (browserType === 'chrome') {
+		if (typeof chrome.sidePanel?.open === 'function') {
 			menuItems.push({
 				id: 'open-side-panel',
 				title: browser.i18n.getMessage('openSidePanel'),

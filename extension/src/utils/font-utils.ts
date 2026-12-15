@@ -14,7 +14,7 @@ export function getFontCss(defaultFont: string): string | null {
 
 const FONT_PROBE_SAMPLE = 'abcdefghijklmnopqrstuvwxyz0123456789';
 
-// Treat built-in font stacks as available. Use the Font Loading API when Safari or Firefox obscures canvas metrics.
+// Treat built-in font stacks as available. Use the Font Loading API when canvas metrics are unavailable.
 // Detect browsers that block local fonts, such as Brave on web origins, so the reader can warn the user.
 export function isFontAvailable(
 	fontName: string,

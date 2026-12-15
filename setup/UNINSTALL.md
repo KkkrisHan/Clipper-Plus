@@ -92,7 +92,7 @@ The reported Python 3.13.17 failure occurs when a previous installation remains 
 | Windows PowerShell 5.1.26100.10248 | 124 checks passed, including all 105 existing uninstall checks. Fixtures used a disposable HKCU key, mock records, isolated lock holders and temporary projects on another drive. Windows shell activation verified that the blocked prompt stayed open. Explorer restart used a stand-in. |
 | Python unittest discovery | 284 passed outside the sandbox after sandboxed Windows pipe failures. |
 | Extension Vitest and TypeScript | 429 tests in 32 files passed. Type checking passed. |
-| Builds | CLI, API, Chromium, Firefox and Safari passed. Webpack reported bundle-size warnings. |
+| Builds | CLI, API and Chromium passed. Webpack reported bundle-size warnings. |
 | Live read-only check | Detected the current host, logon task and both engine processes. No Python removal was selected. The signed cached installer matched its registered ID and rejected a different ID. |
 
 Real directory removal and process termination ran only on disposable fixtures. Live Explorer restart, task deletion and the official Python uninstall still require a disposable Windows test. Install with no external Python, uninstall, verify the log and reinstall into a similarly named second folder. Repeat after deleting the first Python directory while retaining registration state. Also repeat with an independent same-version Python and check its interpreter, packages and PATH afterward.

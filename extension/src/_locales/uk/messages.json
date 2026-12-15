@@ -954,14 +954,8 @@
 	"shortcutInstructionsEdge": {
 		"message": "Щоб змінити комбінації клавіш, перейдіть до $1"
 	},
-	"shortcutInstructionsFirefox": {
-		"message": "Щоб змінити комбінації клавіш, перейдіть до $1, клацніть на значок шестерні та виберіть \"Керувати комбінаціями клавіш розширення\""
-	},
 	"shortcutInstructionsIntro": {
 		"message": "Комбінації клавіш надають швидкий доступ до функцій вирізки."
-	},
-	"shortcutInstructionsSafari": {
-		"message": "Комбінації клавіш не можна налаштувати в Safari."
 	},
 	"shortcutNotSet": {
 		"message": "Не встановлено"

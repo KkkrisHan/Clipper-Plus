@@ -962,14 +962,8 @@
 	"shortcutInstructionsEdge": {
 		"message": "Untuk mengubah konfigurasi tombol, pergi ke $1"
 	},
-	"shortcutInstructionsFirefox": {
-		"message": "Untuk mengubah konfigurasi tombol, pergi ke $1, klik ikon roda gigi, dan pilih \"Kelola Pintasan Ekstensi\"."
-	},
 	"shortcutInstructionsIntro": {
 		"message": "Pintasan keyboard memberi Anda akses cepat ke fitur clipper."
-	},
-	"shortcutInstructionsSafari": {
-		"message": "Pintasan keyboard tidak dapat diubah di Safari."
 	},
 	"shortcutNotSet": {
 		"message": "Belum diatur"

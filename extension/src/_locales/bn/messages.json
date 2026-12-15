@@ -962,14 +962,8 @@
 	"shortcutInstructionsEdge": {
 		"message": "কী অ্যাসাইনমেন্ট পরিবর্তন করতে $1 এ যান"
 	},
-	"shortcutInstructionsFirefox": {
-		"message": "কী অ্যাসাইনমেন্ট পরিবর্তন করতে $1 এ যান, গিয়ার আইকনে ক্লিক করুন, এবং \"Manage Extension Shortcuts\" সিলেক্ট করুন।"
-	},
 	"shortcutInstructionsIntro": {
 		"message": "কীবোর্ড শর্টকাট আপনাকে ক্লিপার ফিচারগুলো দ্রুত ব্যবহার করার সুযোগ দেয়।"
-	},
-	"shortcutInstructionsSafari": {
-		"message": "সাফারিতে কীবোর্ড শর্টকাট কাস্টমাইজ করা যায় না।"
 	},
 	"shortcutNotSet": {
 		"message": "সেট করা হয়নি"

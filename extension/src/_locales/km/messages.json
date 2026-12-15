@@ -962,14 +962,8 @@
 	"shortcutInstructionsEdge": {
 		"message": "ដើម្បីប្តូរការកំណត់គ្រាប់ចុច សូមទៅកាន់ $1"
 	},
-	"shortcutInstructionsFirefox": {
-		"message": "ដើម្បីប្តូរការកំណត់គ្រាប់ចុច សូមទៅកាន់ $1 ចុចរូបតំណាងស្ពឺ ហើយជ្រើស \"គ្រប់គ្រងផ្លូវកាត់ផ្នែកបន្ថែម\"។"
-	},
 	"shortcutInstructionsIntro": {
 		"message": "ផ្លូវកាត់ក្តារចុចផ្តល់ឲ្យអ្នកនូវការចូលប្រើរហ័សទៅមុខងារ clipper។"
-	},
-	"shortcutInstructionsSafari": {
-		"message": "ផ្លូវកាត់ក្តារចុចមិនអាចប្ដូរតាមបំណងបានទេនៅលើ Safari។"
 	},
 	"shortcutNotSet": {
 		"message": "មិនបានកំណត់"

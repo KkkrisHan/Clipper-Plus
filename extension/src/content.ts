@@ -87,7 +87,7 @@ declare global {
 		container.addEventListener('animationend', () => highlighter.repositionHighlights(), { once: true });
 	}
 
-	// Firefox
+	// Notify the background that the content script has loaded.
 	browser.runtime.sendMessage({ action: "contentScriptLoaded" });
 
 	interface ContentResponse {

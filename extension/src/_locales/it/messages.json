@@ -962,14 +962,8 @@
 	"shortcutInstructionsEdge": {
 		"message": "Per modificare le assegnazioni dei tasti, vai a $1"
 	},
-	"shortcutInstructionsFirefox": {
-		"message": "Per modificare le assegnazioni dei tasti, vai a $1, clicca sull'icona dell'ingranaggio e seleziona \"Gestisci scorciatoie estensione\"."
-	},
 	"shortcutInstructionsIntro": {
 		"message": "Le scorciatoie da tastiera ti danno un accesso rapido alle funzioni del clipper."
-	},
-	"shortcutInstructionsSafari": {
-		"message": "Le scorciatoie da tastiera non sono personalizzabili su Safari."
 	},
 	"shortcutNotSet": {
 		"message": "Non impostato"

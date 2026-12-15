@@ -962,14 +962,8 @@
 	"shortcutInstructionsEdge": {
 		"message": "キー割り当てを変更するには、$1に移動してください"
 	},
-	"shortcutInstructionsFirefox": {
-		"message": "キー割り当てを変更するには、$1に移動し、歯車アイコンをクリックして「拡張機能のショートカットを管理」を選択してください。"
-	},
 	"shortcutInstructionsIntro": {
 		"message": "キーボードショートカットでクリッパー機能に素早くアクセスできます。"
-	},
-	"shortcutInstructionsSafari": {
-		"message": "Safariではキーボードショートカットをカスタマイズできません。"
 	},
 	"shortcutNotSet": {
 		"message": "未設定"
