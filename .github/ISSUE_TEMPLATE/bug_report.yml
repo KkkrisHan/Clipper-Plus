@@ -1,0 +1,35 @@
+name: Bug report
+description: Report a bug in Clipper Plus
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please review [Troubleshooting](../../docs/TROUBLESHOOTING.md) before reporting. Redact personal paths, vault names, private URLs, tokens and private content from logs and screenshots.
+  - type: input
+    id: versions
+    attributes:
+      label: Environment and versions
+      description: Include Windows version (for engine issues), browser and Clipper Plus version.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Include the failing step and a public example if appropriate.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: Include the first error code and relevant redacted log lines, if available.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true

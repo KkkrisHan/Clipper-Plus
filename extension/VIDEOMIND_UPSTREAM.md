@@ -15,8 +15,9 @@ SAVE_ORIGINAL command writes to the configured local directory. There is no clou
 
 Chrome and Edge share the Chromium build. Its manifest, `src/manifest.chromium.json`,
 defines the extension name, action title, and independent Clipper Plus icon.
-Existing Windows host IDs, task and pipe names, and the data directory remain
-stable to support upgrades from VideoMind installations.
+Existing Windows host IDs and task and pipe names are retained for compatibility.
+Setup migrates legacy data from `%LOCALAPPDATA%\VideoMind` into the project's
+`runtime/` directory while retaining the original files.
 
 Run `npm ci` and `npm run build:chromium`. Load `dist_chromium/` unpacked in Chrome
 or Edge and use the ID shown by that browser during Setup. The Native Messaging

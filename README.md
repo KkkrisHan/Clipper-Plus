@@ -40,9 +40,9 @@ Clipper Plus is built on [Obsidian Web Clipper](https://github.com/obsidianmd/ob
       <a href="assets/demo-video.gif"><img src="assets/demo-video.gif" width="384" alt="Clipper Plus downloads the interview audio, transcribes it, identifies speakers and finally opens an editable note."></a>
     </td>
     <td width="52%" valign="middle">
-      <p><em>Demo video source: <a href="https://commons.wikimedia.org/wiki/File:Interview_with_Steve_Wozniak.webm">Interview with Steve Wozniak</a> by ConversationEDU, licensed under <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>.
+      <p><em>Demo video source: <a href="https://commons.wikimedia.org/wiki/File:Interview_with_Steve_Wozniak.webm">Interview with Steve Wozniak</a> by ConversationEDU, licensed under <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>.</em></p>
       <p>Clipper Plus transcribed the interview excerpt and identified its speakers.</p>
-      <p>The <a href="https://commons.wikimedia.org/wiki/File:Interview_with_Steve_Wozniak.webm">original video</a> is 14 minutes and 48 seconds long.<br>The demo processing sequence has been sped up.</p></em></p>
+      <p>The <a href="https://commons.wikimedia.org/wiki/File:Interview_with_Steve_Wozniak.webm">original video</a> is 14 minutes and 48 seconds long.<br>The demo processing sequence has been sped up.</p>
     </td>
   </tr>
 </table>
@@ -52,12 +52,14 @@ Clipper Plus is built on [Obsidian Web Clipper](https://github.com/obsidianmd/ob
 
 ### Local video transcription
 
-When a video has no usable subtitles, [faster-whisper](https://github.com/SYSTRAN/faster-whisper) automatically detects the language and transcribes the audio on your CPU. Whisper generates word-level timestamps, and the engine organizes the text into timestamped passages so you can check quotations against the original video.
+When a video is confirmed to have no subtitles, [faster-whisper](https://github.com/SYSTRAN/faster-whisper) automatically detects the language and transcribes the audio on your CPU. Whisper generates word-level timestamps, and the engine organizes the text into timestamped passages so you can check quotations against the original video.
 
 When a video has usable subtitles, two options are available:
 
 - **No, use original subtitles**　Display the original subtitle text.
 - **Yes, transcribe audio**　Transcribe the audio again using Whisper, as described above. Try this option if the original subtitles miss words.
+
+If subtitle extraction fails or availability is unknown, the popup asks whether to retry or transcribe with Whisper instead of starting automatically. A saved result or active task may be restored first.
 
 <p align="center">
   <img src="assets/subtitle-choice.png" width="350" alt="The extension popup offers two options: transcribe audio or use original subtitles.">
@@ -71,7 +73,7 @@ When a video has usable subtitles, two options are available:
 
 ### Speaker diarization
 
-Enable speaker diarization during Setup or in Settings. After [local video transcription](#local-video-transcription), [pyannote-onnx](https://github.com/ben91lin/pyannote-onnx-community) identifies the speakers in the video.
+Enable speaker diarization during Setup or in Settings. [pyannote-onnx](https://github.com/ben91lin/pyannote-onnx-community) distinguishes speakers and marks their speech intervals from audio, whether you retain original subtitles or use Whisper. Labels do not identify real-world identities.
 
 
 
@@ -86,7 +88,7 @@ If speaker diarization is enabled, the results of [local video transcription](#l
 [00:01:05] [Speaker2] It only worked on the third try.
 ```
 
-If speaker diarization is not enabled, the result of [local video transcription](#local-video-transcription) is used as the final result, in this format:
+If speaker diarization is not enabled, the original subtitles or the result of [local video transcription](#local-video-transcription) is used as the final result, in this format:
 
 ```
 [00:01:02] Did it work?
@@ -105,9 +107,11 @@ If speaker diarization is enabled and you choose to use the original subtitles d
 
 <br>
 
-### Complete workflow
+### Workflow with speaker diarization enabled
 
-[![When original subtitles are detected, choose whether to force transcription. If transcription is forced or no subtitles are available, faster-whisper transcribes the audio before speaker diarization. If original subtitles are retained, speaker diarization runs first, followed by a timing check. When necessary, faster-whisper is used with the user's consent. Paths that can be aligned produce Markdown with the corresponding labels; declining retranscription preserves the original subtitles without labels.](assets/architecture.svg)](assets/architecture.svg)
+With diarization disabled, original subtitles can produce Markdown directly without downloading audio. When subtitles are absent or transcription is selected, the engine downloads audio, transcribes it with Whisper and generates Markdown. Select the diagram to view it at full size.
+
+[![With speaker diarization enabled, when original subtitles are detected, choose whether to force transcription. If transcription is forced or no subtitles are available, faster-whisper transcribes the audio before speaker diarization. If original subtitles are retained, speaker diarization runs first, followed by a timing check. When necessary, faster-whisper is used with the user's consent. Paths that can be aligned produce Markdown with the corresponding labels; declining retranscription preserves the original subtitles without labels.](assets/architecture.svg)](assets/architecture.svg)
 
 <br>
 
@@ -129,18 +133,19 @@ For the full video processing workflow, use **64-bit Windows 10 or 11 with Chrom
 
 #### A. Build from source
 
-Install Git and npm, then run the following commands in PowerShell. Node.js 24 is recommended as the build environment.
+Install Git and npm, then run these commands in PowerShell (Node.js 24 is recommended). Version 0.1.4 is currently a pre-release source version. These commands require access to the Backup repository; the clone URL will be updated when the public repository is synchronized.
 
 ```powershell
-git clone https://github.com/KkkrisHan/Clipper-Plus.git
-Set-Location .\extension
+git clone https://github.com/KkkrisHan/Clipper-Plus-Backup.git
+Set-Location .\Clipper-Plus-Backup\extension
 npm ci
 npm run build
+Set-Location ..
 ```
 
 #### B. Download from Releases
 
-Download the extension archive from [Releases](https://github.com/KkkrisHan/Clipper-Plus/releases), along with **Source code (zip)** from the same release. Extract the source and extension into separate permanent folders.
+**A matching prebuilt 0.1.4 release is not yet available.** Use option A for now; do not mix older [Releases](https://github.com/KkkrisHan/Clipper-Plus/releases) archives with this source. Once released, download the extension ZIP and **Source code (zip)** from the same release and extract them into separate permanent folders.
 
 
 
@@ -150,8 +155,8 @@ When building from source, locate `dist_chromium` under `extension/`. When downl
 
 | Browser | How to load the extension |
 | --- | --- |
-| Chrome | Open `chrome://extensions/` and enable Developer mode. Choose "Load unpacked" and open `dist_chromium`. |
-| Edge | Open `edge://extensions/` and enable Developer mode. Choose "Load unpacked" and open `dist_chromium`. |
+| Chrome | Open `chrome://extensions/` and enable Developer mode. Choose "Load unpacked" and open the extension folder containing `manifest.json`. |
+| Edge | Open `edge://extensions/` and enable Developer mode. Choose "Load unpacked" and open the extension folder containing `manifest.json`. |
 
 
 ### 3. Install dependencies and set up the local engine
@@ -159,6 +164,8 @@ When building from source, locate `dist_chromium` under `extension/`. When downl
 #### A. Run Setup directly
 
 Double-click `.\setup\start_engine.bat` and follow the installation prompts. [What it does...](setup/SETUP.md)
+
+Setup auto-detects loaded Clipper Plus copies in Chrome only. For Edge or another extension ID, run Setup from the project root using the [explicit ID command](docs/TROUBLESHOOTING.md#engine-connection). The native host authorizes only one configured extension ID at a time.
 
 <details>
 <summary>
@@ -181,8 +188,14 @@ Once you see `[OK] Background Engine READY` and `Setup is complete.`, you can cl
 
 ## Usage
 
-**Clip an article**<br>
-Click the extension directly on a web page.
+**Clip a web page**<br>
+Open a page and click the extension. Review or edit the title, properties and body, then add to Obsidian, copy to the clipboard or save a Markdown file. Obsidian is not required for copying or saving files.
+
+**Clip a video**<br>
+Open the video page and click the extension. Follow the subtitle, transcription or retry prompt (transcription starts automatically when subtitles are confirmed absent). Check progress, then review, edit and export the result as above.
+
+**Reprocess**<br>
+Reopening a video may restore its cached result. To regenerate it, export your edited draft first, then choose Reprocess.
 
 ## Configuration
 
@@ -284,7 +297,7 @@ Back up your notes and settings, update the source and browser build together, a
 
 ## Uninstallation
 
-Remove Clipper Plus from your browser's extension management page. If the Windows engine is also installed, **back up the entire project directory to a location outside that directory first**. The uninstaller deletes that directory, including history, models, other files and `.git`.
+Before removing the extension, use both **Export all settings** and **Export highlights** in extension Settings. Save both exports and important notes outside the project directory. A project-directory backup does not include browser extension storage. After backing up, remove Clipper Plus from your browser's extension management page. If the Windows engine is also installed, **back up the entire project directory to a location outside that directory first**. The uninstaller deletes that directory, including history, models, other files and `.git`.
 
 Double-click `uninstall.bat` to view the commands, then execute them with `--from-terminal` from a terminal outside the project directory.
 

@@ -53,13 +53,13 @@ After verification, display the pywin32 version and installation location, then 
 
 Check Windows, Python, FFmpeg, FFprobe, whether the project directory exists and is writable, and whether at least 3 GiB of disk space is available. Stop if a mandatory requirement is not met.
 
-The separate `--check` mode only checks the system, virtual environment, dependencies and Deno, without performing the installation steps below. The default startup flow does not enter this mode.
+The separate `--check` mode only checks the system, virtual environment, dependencies and Deno, without performing the installation steps below. The default startup flow does not enter this mode. See [Troubleshooting](../docs/TROUBLESHOOTING.md#setup-stops-before-the-model-menu) for the diagnostic commands.
 
 <a id="update-and-repair"></a>
 
 ### 7. Detect the installation state and read the configuration
 
-Determine the installation state from Runtime, existing configuration, the virtual environment and dependency health.
+Determine the installation state from Runtime, existing configuration, the virtual environment and dependency health. Before updating, back up notes, settings and project data, update the source and browser build together, and reload the extension. To repair or update the local engine, run `.\setup\start_engine.bat` from the project root and confirm the current ID and installation or repair when prompted.
 
 | State | Meaning |
 | --- | --- |
@@ -83,8 +83,7 @@ Open `chrome://extensions` or `edge://extensions`, find the **Clipper Plus** ext
 
 <p align="center"><sub>The ID above is only an example. Use the ID displayed in your own browser.</sub></p>
 
-Setup asks for the extension ID currently in use.  
-The ID must consist of **32 lowercase letters from `a` to `p`**.
+Setup scans Chrome profiles only (`%LOCALAPPDATA%\Google\Chrome\User Data`). A single detected ID becomes the default; multiple IDs are listed for selection; if none are found, enter the ID manually. An unverified saved ID is not used as the default. If candidates exist, an ID outside that list is rejected. For Edge or another ID, run Setup from the project root using the [explicit ID command](../docs/TROUBLESHOOTING.md#engine-connection). `--extension-id` skips detection and the interactive prompt but still validates the format. The ID must contain **32 lowercase letters from `a` to `p`**; the native host authorizes one configured ID.
 
 ### 9. Confirm installation
 
@@ -230,7 +229,7 @@ Would you like Clipper Plus to start automatically when you sign in to Windows? 
   [OK] Clipper Plus will start when the current Windows user signs in.
   ```
 
-- **N**: Do not create a login task. Run `start_engine.bat` each time you start up; this will not reinstall existing components.
+- **N**: Do not create a login task. The current engine keeps running, and the Native Messaging Host can start it on demand when the extension needs it. You do not need to rerun Setup at every sign-in.
 
   ```text
   Automatic startup is disabled. The Native Messaging Host can start the Engine when Chrome next requests it.

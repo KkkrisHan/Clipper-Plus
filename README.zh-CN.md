@@ -15,12 +15,12 @@
 <p align="center">
   <a href="CHANGELOG.zh-CN.md"><img src="https://img.shields.io/badge/Version-0.1.4-7048E8?style=flat-square" alt="版本 0.1.4"></a>
   <a href="#2-加载浏览器扩展"><img src="https://img.shields.io/badge/Chrome%20%26%20Edge-Manifest%20V3-7048E8?style=flat-square" alt="Chrome 和 Edge：Manifest V3"></a>
-  <a href="#3-配置本地引擎"><img src="https://img.shields.io/badge/Local%20engine-Windows%2010%2F11-7048E8?style=flat-square" alt="本地引擎：Windows 10/11"></a>
+  <a href="#3-安装依赖与配置本地引擎"><img src="https://img.shields.io/badge/Local%20engine-Windows%2010%2F11-7048E8?style=flat-square" alt="本地引擎：Windows 10/11"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-7048E8?style=flat-square" alt="MIT 许可证"></a>
 </p>
 
 <p align="center">
-  <a href="#clipper-plus-是什么">Clipper Plus 是什么?</a> ·
+  <a href="#clipper-plus-是什么">Clipper Plus 是什么？</a> ·
   <a href="#快速开始">快速开始</a> ·
   <a href="#工作原理">工作原理</a> ·
   <a href="#常见问题">常见问题</a>
@@ -30,7 +30,7 @@
 
 ## Clipper Plus 是什么？
 
-Clipper Plus 基于 [Obsidian Web Clipper](https://github.com/obsidianmd/obsidian-clipper) 开发。保留原版的网页正文与元数据提取、模板、高亮、阅读模式和保存功能。并增加对无字幕视频的本地视频转录，以及可选的区分说话人。
+Clipper Plus 基于 [Obsidian Web Clipper](https://github.com/obsidianmd/obsidian-clipper) 开发。保留原版的网页正文与元数据提取、模板、高亮、阅读模式和保存功能，并增加本地视频转录及可选的说话人分离功能。
 
 ### 效果演示
 
@@ -40,9 +40,9 @@ Clipper Plus 基于 [Obsidian Web Clipper](https://github.com/obsidianmd/obsidia
       <a href="assets/demo-video.gif"><img src="assets/demo-video.gif" width="384" alt="Clipper Plus 下载访谈音频、转录、区分说话人，最后打开可编辑的笔记。"></a>
     </td>
     <td width="52%" valign="middle">
-      <p><em>演示视频来源：<a href="https://commons.wikimedia.org/wiki/File:Interview_with_Steve_Wozniak.webm">Interview with Steve Wozniak</a>，作者 ConversationEDU，采用 <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a> 许可协议。
+      <p><em>演示视频来源：<a href="https://commons.wikimedia.org/wiki/File:Interview_with_Steve_Wozniak.webm">Interview with Steve Wozniak</a>，作者 ConversationEDU，采用 <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a> 许可协议。</em></p>
       <p>Clipper Plus 对访谈片段进行了转录和区分说话人。</p>
-      <p><a href="https://commons.wikimedia.org/wiki/File:Interview_with_Steve_Wozniak.webm">原片</a>长 14 分 48 秒。<br>演示处理过程已加速。</p></em></p>
+      <p><a href="https://commons.wikimedia.org/wiki/File:Interview_with_Steve_Wozniak.webm">原片</a>长 14 分 48 秒。<br>演示处理过程已加速。</p>
     </td>
   </tr>
 </table>
@@ -52,12 +52,14 @@ Clipper Plus 基于 [Obsidian Web Clipper](https://github.com/obsidianmd/obsidia
 
 ### 本地视频转录
 
-视频没有可用字幕时，[faster-whisper](https://github.com/SYSTRAN/faster-whisper) 会自动检测语言，用本机 CPU 转录音频。Whisper 生成词级时间戳，引擎再将文字整理成带时间戳的段落，方便回到原视频核对引用。
+确认视频没有字幕时，[faster-whisper](https://github.com/SYSTRAN/faster-whisper) 会自动检测语言，用本机 CPU 转录音频。Whisper 生成词级时间戳，引擎再将文字整理成带时间戳的段落，方便回到原视频核对引用。
 
-当视频有可用字幕时，就会提供两个选项:
+视频有可用字幕时，提供两个选项：
 
-- **否，使用原字幕**　显示字幕原文
-- **是，转录音频**　使用 Whisper 重新转录，如上所述。 原字幕漏字时，可以试试这个选项。
+- **否，使用原字幕**　显示字幕原文。
+- **是，转录音频**　使用 Whisper 重新转录，如上所述。原字幕漏字时，可以试试这个选项。
+
+若字幕读取失败或无法确认字幕是否可用，弹窗会询问重试或使用 Whisper 转录，而不是自动开始转录。已保存的结果或活动任务可能优先恢复。
 
 <p align="center">
   <img src="assets/subtitle-choice.png" width="350" alt="扩展弹窗提供转录音频和使用原字幕两个选项。">
@@ -71,7 +73,7 @@ Clipper Plus 基于 [Obsidian Web Clipper](https://github.com/obsidianmd/obsidia
 
 ### 区分说话人
 
-在setup过程或设置中打开「说话人分离」，[本地视频转录](#本地视频转录)结束后[pyannote-onnx](https://github.com/ben91lin/pyannote-onnx-community)会对视频进行说话人识别
+在 Setup 过程中或设置中开启「说话人分离」后，[pyannote-onnx](https://github.com/ben91lin/pyannote-onnx-community) 会根据音频区分不同发言者并标记发言区间，无论是保留原字幕还是使用 Whisper 转录。标签不代表真实身份。
 
 
 
@@ -86,7 +88,7 @@ Clipper Plus 基于 [Obsidian Web Clipper](https://github.com/obsidianmd/obsidia
 [00:01:05] [Speaker2] 第三次才成功。
 ```
 
-若未打开「说话人分离」，[本地视频转录](#本地视频转录)的结果将作为最终结果，格式：
+若未打开「说话人分离」，原字幕或 [本地视频转录](#本地视频转录) 的结果将作为最终结果，格式如下：
 
 ```
 [00:01:02] 成功了吗？
@@ -94,10 +96,10 @@ Clipper Plus 基于 [Obsidian Web Clipper](https://github.com/obsidianmd/obsidia
 ```
 
 
-若「说话人分离」打开 且 [本地视频转录](#本地视频转录)阶段选择使用字幕原文，若时间戳无法对齐，就会提供两个选项:
+若已开启「说话人分离」并选择使用原字幕，但时间戳无法对齐，则提供两个选项：
 
-- **是，转录音频**　保存说话人识别结果，使用faster-whisper进行转录以获得词级时间戳，完成后重新对齐
-- **否，放弃说话人识别**　显示原字幕
+- **是，转录音频**　保留说话人分离结果，使用 faster-whisper 转录以获得词级时间戳，完成后重新对齐。
+- **否，放弃说话人识别**　显示原字幕。
 
 <p align="center">
   <img src="assets/align-choice.png" width="350" alt="原字幕无法与说话人区间对齐时，扩展弹窗提供转录音频和放弃说话人识别两个选项。">
@@ -105,9 +107,11 @@ Clipper Plus 基于 [Obsidian Web Clipper](https://github.com/obsidianmd/obsidia
 
 <br>
 
-### 完整的任务流程
+### 启用说话人分离时的处理流程
 
-[![检测到原字幕后可选择是否强制转录。选择强制转录或没有字幕时，先用 faster-whisper 转录，再区分说话人。保留原字幕时，先区分说话人，再检查时间轴，必要时经用户同意后改用 faster-whisper。可对齐的路径生成带相应标签的 Markdown；拒绝重新转录时保留原字幕，不添加标签。](assets/architecture.zh-CN.svg)](assets/architecture.zh-CN.svg)
+关闭说话人分离时，原字幕可直接生成 Markdown，无需下载音频；确认无字幕或选择转录时，则下载音频、使用 Whisper 转录并生成 Markdown。点击下图可查看原尺寸。
+
+[![启用说话人分离时，检测到原字幕后可选择是否强制转录。选择强制转录或没有字幕时，先用 faster-whisper 转录，再区分说话人。保留原字幕时，先区分说话人，再检查时间轴，必要时经用户同意后改用 faster-whisper。可对齐的路径生成带相应标签的 Markdown；拒绝重新转录时保留原字幕，不添加标签。](assets/architecture.zh-CN.svg)](assets/architecture.zh-CN.svg)
 
 <br>
 
@@ -123,42 +127,43 @@ Clipper Plus 基于 [Obsidian Web Clipper](https://github.com/obsidianmd/obsidia
 
 0.1.4 仅提供 **Chromium（Chrome / Edge）** 扩展构建。普通网页剪藏无需本地引擎。
 
-如需完整的视频处理功能，请使用 **64 位 Windows 10 或 11 和 Chrome或Edge浏览器**。
+如需完整的视频处理功能，请使用 **64 位 Windows 10 或 11 和 Chrome 或 Edge 浏览器**。
 
 ### 1. 获取 Clipper Plus
 
 #### A. 从源码构建
 
-安装 Git 和 npm ，在 PowerShell 运行以下命令。建议使用 Node.js 24 作为构建环境。
+安装 Git 和 npm，在 PowerShell 中运行以下命令。建议使用 Node.js 24。当前 0.1.4 为发布前源码版本；以下命令面向有访问权限的 Backup 仓库用户，正式公开仓库同步后再更新克隆地址。
 
 ```powershell
-git clone https://github.com/KkkrisHan/Clipper-Plus.git
-Set-Location .\extension
+git clone https://github.com/KkkrisHan/Clipper-Plus-Backup.git
+Set-Location .\Clipper-Plus-Backup\extension
 npm ci
 npm run build
+Set-Location ..
 ```
 
 #### B. 从 Releases 下载
 
-在 [Releases](https://github.com/KkkrisHan/Clipper-Plus/releases) 下载扩展压缩包，再下载同一版本的 **Source code (zip)**。将源码和扩展分别解压到固定文件夹。
-
-</details>
+**0.1.4 的正式预构建包尚未发布。** 请先使用方式 A，不要将旧版 [Releases](https://github.com/KkkrisHan/Clipper-Plus/releases) 的压缩包与当前源码混用。正式发布后，从同一版本下载扩展 ZIP 与 **Source code (zip)**，分别解压到固定文件夹。
 
 ### 2. 加载浏览器扩展
 
-从源码构建时，在 `extension/` 下找到dist_chromium。下载压缩包时，找到解压后直接包含 `manifest.json` 的文件夹。
+从源码构建时，在 `extension/` 下找到 `dist_chromium`。下载压缩包时，找到解压后直接包含 `manifest.json` 的文件夹。
 
 | 浏览器 | 加载方式 |
 | --- | --- |
-| Chrome | 打开 `chrome://extensions/`，启用开发者模式。选择「加载已解压的扩展程序」，打开 `dist_chromium`。 |
-| Edge | 打开 `edge://extensions/`，启用开发人员模式。选择「加载解压缩的扩展」，打开 `dist_chromium`。 |
+| Chrome | 打开 `chrome://extensions/`，启用开发者模式。选择「加载已解压的扩展程序」，打开包含 `manifest.json` 的扩展目录。 |
+| Edge | 打开 `edge://extensions/`，启用开发人员模式。选择「加载解压缩的扩展」，打开包含 `manifest.json` 的扩展目录。 |
 
 
 ### 3. 安装依赖与配置本地引擎
 
 #### A. 直接运行 Setup
 
-双击运行.\setup\start_engine.bat，跟随指引安装。[它会...](setup/SETUP.zh-CN.md) 
+双击运行 `.\setup\start_engine.bat`，跟随指引安装。[查看执行流程](setup/SETUP.zh-CN.md)
+
+Setup 仅自动检测 Chrome 中已加载的 Clipper Plus；使用 Edge 或需要指定另一扩展 ID 时，请在项目根目录按[手动指定 ID 的命令](docs/TROUBLESHOOTING.zh-CN.md#连接引擎)运行 Setup。Native Host 一次仅授权一个配置中的扩展 ID。
 
 <details>
 <summary>
@@ -168,7 +173,7 @@ B. 手动准备依赖（进阶）</summary>
 - [ ] 项目目录可写，至少有 3 GiB 可用空间，较大模型需要[额外空间](#配置)，首次下载时可联网。
 - [ ] Microsoft Visual C++ x64 运行库、64 位 Python 3.11–3.13、pip、venv 和 pywin32。
 - [ ] PATH 中的 FFmpeg 和 FFprobe。Deno 2.3.0 或更新版本。
-- [ ] 运行.\setup\start_engine.bat,检查是否齐全然后跟随指引配置本地引擎
+- [ ] 运行 `.\setup\start_engine.bat` 检查依赖，再按提示配置本地引擎。
 </details>
 
 ### 4. 验证安装
@@ -181,8 +186,14 @@ B. 手动准备依赖（进阶）</summary>
 
 ## 使用方法
 
-**剪藏文章**<br>
-在网页上直接点击扩展
+**剪藏网页**<br>
+打开网页并点击扩展，检查或编辑标题、属性和正文，然后选择添加到 Obsidian、复制到剪贴板或保存 Markdown 文件。无需安装 Obsidian 即可复制或保存文件。
+
+**剪藏视频**<br>
+打开视频页面并点击扩展，根据弹窗选择原字幕、转录或重试（确认无字幕时自动转录）。处理期间可查看进度；完成后校对、编辑并按上述方式导出。
+
+**重新处理**<br>
+再次打开视频可能恢复缓存结果。若需重新生成，请先导出编辑稿，再选择「重新处理」。
 
 ## 配置
 
@@ -284,7 +295,7 @@ B. 手动准备依赖（进阶）</summary>
 
 ## 卸载
 
-在浏览器的扩展管理页面移除 Clipper Plus。如果还安装了 Windows 引擎，**请先将整个项目目录备份到该目录之外**。卸载程序会删除该目录，包括历史记录、模型、其他文件和 `.git`。
+移除扩展前，请在扩展设置中分别使用「导出所有设置」（Export all settings）和「导出高亮」（Export highlights），并将导出文件和重要笔记保存在项目目录之外。项目目录备份不包含浏览器内部存储的数据。完成备份后，在浏览器的扩展管理页面移除 Clipper Plus。如果还安装了 Windows 引擎，**请先将整个项目目录备份到该目录之外**。卸载程序会删除该目录，包括历史记录、模型、其他文件和 `.git`。
 
 双击 `uninstall.bat` 查看命令，再从项目目录之外的终端带 `--from-terminal` 参数执行。
 
@@ -298,7 +309,7 @@ B. 手动准备依赖（进阶）</summary>
 
 本项目基于 [Obsidian Web Clipper](extension/VIDEOMIND_UPSTREAM.md) 和 [Defuddle](https://github.com/kepano/defuddle)，并使用 [Whisper](https://github.com/openai/whisper)、[faster-whisper](https://github.com/SYSTRAN/faster-whisper)、[yt-dlp](https://github.com/yt-dlp/yt-dlp)、[FFmpeg](https://ffmpeg.org/)、[pyannote ONNX](https://github.com/ben91lin/pyannote-onnx-community) 和 [ONNX Runtime](https://onnxruntime.ai/)。
 
-演示与截图中的访谈片段出自 ConversationEDU 的 [*Interview with Steve Wozniak*](https://commons.wikimedia.org/wiki/File:Interview_with_Steve_Wozniak.webm)，采用 [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) 许可。Clipper Plus 对片段进行了whisper转录，并添加说话人标签。
+演示与截图中的访谈片段出自 ConversationEDU 的 [*Interview with Steve Wozniak*](https://commons.wikimedia.org/wiki/File:Interview_with_Steve_Wozniak.webm)，采用 [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) 许可。Clipper Plus 对片段使用 Whisper 转录，并添加说话人标签。
 
 ## 许可证
 

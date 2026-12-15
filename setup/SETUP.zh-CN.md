@@ -53,13 +53,13 @@
 
 检查 Windows、Python、FFmpeg、FFprobe、项目目录是否存在及可写，以及磁盘是否至少剩余 3 GiB。必要条件不满足时停止。
 
-独立的 `--check` 模式仅检查系统、虚拟环境、依赖和 Deno，不执行以下安装步骤；默认启动流程不进入该模式。
+独立的 `--check` 模式仅检查系统、虚拟环境、依赖和 Deno，不执行以下安装步骤；默认启动流程不进入该模式。实际诊断命令见[故障排查](../docs/TROUBLESHOOTING.zh-CN.md#还没选模型安装就停了)。
 
 <a id="更新与修复"></a>
 
 ### 7. 识别安装状态与读取配置
 
-根据 Runtime、现有配置、虚拟环境及依赖情况识别安装状态。
+根据 Runtime、现有配置、虚拟环境及依赖情况识别安装状态。更新前先备份笔记、设置和项目数据，同步更新源码与扩展构建并重新加载扩展；修复或更新本地引擎时，从项目根目录运行 `.\setup\start_engine.bat`，按提示确认当前 ID 和安装或修复。
 
 | 状态 | 含义 |
 | --- | --- |
@@ -83,8 +83,7 @@
 
 <p align="center"><sub>上图中的 ID 仅为示例，请以你自己浏览器中显示的 ID 为准。</sub></p>
 
-Setup 会要求输入当前正在使用的扩展 ID。  
-这个 ID 应为 **32 个 `a`–`p` 的小写字母**。
+Setup 只自动扫描 Chrome 用户配置目录（`%LOCALAPPDATA%\Google\Chrome\User Data`）：找到唯一 ID 时作为默认值；找到多个时列出候选并要求选择；未找到时手动输入，无法核实的旧 ID 不会作为默认值。若检测到候选，输入候选之外的 ID 会报错。使用 Edge 或其他 ID 时，在项目根目录按[手动指定 ID 的命令](../docs/TROUBLESHOOTING.zh-CN.md#连接引擎)运行 Setup；`--extension-id` 跳过自动检测及交互输入，但仍校验格式。ID 必须为 **32 个 `a`–`p` 的小写字母**，Native Host 仅授权当前配置中的一个 ID。
 
 ### 9. 确认安装
 
@@ -230,7 +229,7 @@ Would you like Clipper Plus to start automatically when you sign in to Windows? 
   [OK] Clipper Plus will start when the current Windows user signs in.
   ```
 
-- **N**：不创建登录任务，每次启动时，运行start_engine.bat，这不会重复安装。
+- **N**：不创建登录任务。当前引擎继续运行，以后扩展需要时 Native Messaging Host 可按需启动引擎，无需每次登录 Windows 都运行 Setup。
 
   ```text
   Automatic startup is disabled. The Native Messaging Host can start the Engine when Chrome next requests it.

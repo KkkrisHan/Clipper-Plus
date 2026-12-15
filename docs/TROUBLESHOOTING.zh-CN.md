@@ -6,7 +6,17 @@
 
 ## 还没选模型，安装就停了
 
-在包含 `setup` 和 `extension` 的项目根目录执行安装命令。如果 PATH 中已有兼容的 Python，可以先做[只读诊断](../setup/SETUP.zh-CN.md#只读诊断)。
+在包含 `setup` 和 `extension` 的项目根目录运行 `.\setup\start_engine.bat` 进行安装或修复。如果已有可用的 64 位 Python 3.11–3.13，可以直接执行[只读诊断](../setup/SETUP.zh-CN.md#只读诊断)，而不要通过默认安装启动器传入 `--check`：
+
+```powershell
+python .\setup\main.py --check
+```
+
+若 PATH 上没有兼容 Python，但项目虚拟环境已存在且可用，可改用：
+
+```powershell
+.\setup\.build\venv\Scripts\python.exe .\setup\main.py --check
+```
 
 | 现象 | 排查方法 |
 | --- | --- |
@@ -20,7 +30,7 @@
 ## 连接引擎
 
 1. 在 `chrome://extensions/` 或 `edge://extensions/` 检查当前个人资料，重新加载 Clipper Plus，再打开视频页面。记下当前扩展 ID。
-2. 若出现 `NATIVE_HOST_NOT_REGISTERED`、`NATIVE_HOST_FAILED_TO_START` 或 ID 不匹配，重新运行[对应浏览器的安装命令](../setup/SETUP.zh-CN.md#扩展-id)，确认加载的扩展 ID。移动项目后也可用此方式修复通信程序的路径。
+2. 若出现 `NATIVE_HOST_NOT_REGISTERED`、`NATIVE_HOST_FAILED_TO_START` 或 ID 不匹配，重新运行[对应浏览器的安装命令](../setup/SETUP.zh-CN.md#扩展-id)，确认加载的扩展 ID。自动检测仅扫描 Chrome；Native Host 一次只授权一个配置中的 ID。移动项目后也可用此方式修复通信程序的路径。
 3. 使用 Edge 或检测到的是另一份 Chrome 个人资料时，请手动指定当前扩展 ID。下列命令会启动**安装或修复**流程。
 
 ```powershell
@@ -41,7 +51,7 @@ $extensionId = Read-Host 'Paste the Clipper Plus extension ID'
 
 | 现象 | 建议 |
 | --- | --- |
-| 没有出现字幕选择 | 打开旧视频时可能直接恢复已保存的结果。新视频如果没有可用字幕，会自动开始转录。可以换一个从未处理过的视频测试。 |
+| 没有出现字幕选择 | 打开旧视频时可能直接恢复已保存的结果。新视频确认没有字幕时自动转录；读取失败或字幕状态未知时，弹窗会询问重试或转录。已有活动任务也可能直接恢复。可以换一个从未处理过的视频测试。 |
 | 有字幕仍然下载音频 | 判断谁在何时发言需要听取音频。只需字幕文本时，关闭说话人分离并选择**否，使用原字幕**。 |
 | 原字幕无法对齐 | 字幕可能缺少结束时间，或一条字幕跨越多人的发言。可以选择 Whisper 获取词级时间戳，也可以保留原文并跳过标注。 |
 | 说话人编号不符合预期或出现 `[unknown]` | 回听对应时间附近的声音。多人重叠、简短回应或发言时段检测不连续，都可能导致归属不确定。 |

@@ -6,7 +6,17 @@ Start with the first error in the popup or terminal. A later `Setup failed with 
 
 ## Setup stops before the model menu
 
-Run commands from the folder that contains `setup` and `extension`. If a compatible Python is already on PATH, run [the read-only check](../setup/SETUP.md#diagnostics).
+Run `.\setup\start_engine.bat` from the folder containing `setup` and `extension` for installation or repair. If compatible 64-bit Python 3.11–3.13 is already available, run [the read-only check](../setup/SETUP.md#diagnostics) directly instead of passing `--check` to the default installer:
+
+```powershell
+python .\setup\main.py --check
+```
+
+If compatible Python is not on PATH but the project's virtual environment already exists and works, use instead:
+
+```powershell
+.\setup\.build\venv\Scripts\python.exe .\setup\main.py --check
+```
 
 | Symptom | What to check |
 | --- | --- |
@@ -20,7 +30,7 @@ Run commands from the folder that contains `setup` and `extension`. If a compati
 ## Engine connection
 
 1. Check the active profile at `chrome://extensions/` or `edge://extensions/`. Reload Clipper Plus and reopen the video page. Note its current ID.
-2. For `NATIVE_HOST_NOT_REGISTERED`, `NATIVE_HOST_FAILED_TO_START` or an ID mismatch, rerun [Setup for your browser](../setup/SETUP.md#extension-id). Confirm the ID for the copy you loaded. This also repairs host paths after a move.
+2. For `NATIVE_HOST_NOT_REGISTERED`, `NATIVE_HOST_FAILED_TO_START` or an ID mismatch, rerun [Setup for your browser](../setup/SETUP.md#extension-id). Confirm the ID for the copy you loaded. Auto-detection scans Chrome only; the native host authorizes one configured ID at a time. This also repairs host paths after a move.
 3. For Edge, or if Chrome auto-detection finds a different profile, supply the ID from the browser you use. The following command starts **installation or repair**.
 
 ```powershell
@@ -41,7 +51,7 @@ $extensionId = Read-Host 'Paste the Clipper Plus extension ID'
 
 | Symptom | Next step |
 | --- | --- |
-| No subtitle choice appears | A saved result may reopen immediately. A new video without usable subtitles starts transcription automatically. Try a fresh video page. |
+| No subtitle choice appears | A saved result may reopen immediately. A new video starts transcription automatically only when subtitles are confirmed absent. If subtitle extraction fails or availability is unknown, choose retry or transcription in the popup. An active task may also resume. Try a fresh video page. |
 | Subtitles exist but audio still downloads | Speaker detection needs audio. To use only subtitle text, turn off diarization and choose **No, use original subtitles**. |
 | Subtitles don't align with voices | Cues can lack end times or span several voices. Accept Whisper for word-level timing or keep the original text without labels. |
 | An unexpected speaker or `[unknown]` appears | Review the audio around that time. Overlap, short replies or gaps in detected turns can make attribution uncertain. |
