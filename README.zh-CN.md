@@ -21,7 +21,7 @@
 </p>
 
 <p align="center">
-  <a href="#Clipper-Plus-是什么">Clipper Plus 是什么?</a> ·
+  <a href="#clipper-plus-是什么">Clipper Plus 是什么?</a> ·
   <a href="#快速开始">快速开始</a> ·
   <a href="#工作原理">工作原理</a> ·
   <a href="#常见问题">常见问题</a>
@@ -44,6 +44,7 @@ Clipper Plus 基于 [Obsidian Web Clipper](https://github.com/obsidianmd/obsidia
       <p><strong>Steve Wozniak 访谈</strong></p>
       <p>在 00:00:14，模型检测到重叠发言。打开<a href="assets/example-output.png">转录笔记</a>，能看到同一行里的两个说话人标签。</p>
       <p><a href="https://commons.wikimedia.org/wiki/File:Interview_with_Steve_Wozniak.webm">原片</a>长 14 分 48 秒。<br>演示长 16 秒，处理过程已加速。</p>
+      <p><em>演示视频来源：<a href="https://commons.wikimedia.org/wiki/File:Interview_with_Steve_Wozniak.webm">Interview with Steve Wozniak</a>，作者 ConversationEDU，采用 <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a> 许可协议。Clipper Plus 对访谈片段进行了自动转录，并添加时间戳和说话人标签。</em></p>
     </td>
   </tr>
 </table>
