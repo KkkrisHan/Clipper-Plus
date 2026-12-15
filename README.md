@@ -15,7 +15,7 @@
 <p align="center">
   <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/Version-0.1.4-7048E8?style=flat-square" alt="Version 0.1.4"></a>
   <a href="#2-load-the-browser-extension"><img src="https://img.shields.io/badge/Chrome%20%26%20Edge-Manifest%20V3-7048E8?style=flat-square" alt="Chrome and Edge: Manifest V3"></a>
-  <a href="#3-set-up-the-local-engine"><img src="https://img.shields.io/badge/Local%20engine-Windows%2010%2F11-7048E8?style=flat-square" alt="Local engine: Windows 10/11"></a>
+  <a href="#3-install-dependencies-and-set-up-the-local-engine"><img src="https://img.shields.io/badge/Local%20engine-Windows%2010%2F11-7048E8?style=flat-square" alt="Local engine: Windows 10/11"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-7048E8?style=flat-square" alt="MIT license"></a>
 </p>
 
@@ -30,7 +30,7 @@
 
 ## What is Clipper Plus?
 
-Clipper Plus is built on [Obsidian Web Clipper](https://github.com/obsidianmd/obsidian-clipper). It retains the original web page content and metadata extraction, templates, highlights, Reader mode and saving features. It adds local video transcription for videos without subtitles, as well as optional speaker diarization.
+Clipper Plus is built on [Obsidian Web Clipper](https://github.com/obsidianmd/obsidian-clipper). It retains the original web page content and metadata extraction, templates, highlights, Reader mode and saving features, and adds local video transcription for videos without subtitles, along with optional speaker diarization.
 
 ### Demo
 
@@ -123,99 +123,57 @@ If speaker diarization is enabled and you choose to use the original subtitles d
 
 Version 0.1.4 provides a single **Chromium (Chrome / Edge)** extension build. Ordinary web clipping does not require the local engine.
 
-For the full video processing workflow, use **64-bit Windows 10 or 11 and Chrome**. Where Edge can fall back to Chrome's Native Messaging host registration, you can explicitly provide the Edge extension ID, but verify the connection on your own device. Steps 3 and 4 apply only to the Windows engine.
+For the full video processing workflow, use **64-bit Windows 10 or 11 with Chrome or Edge**.
 
 ### 1. Get Clipper Plus
 
-Choose one way to obtain the files and keep the project in a permanent, writable folder of its own.
-
 #### A. Build from source
 
-Install [Git](https://git-scm.com/downloads) and [Node.js](https://nodejs.org/en/download) with npm, then run the following commands in PowerShell. Node.js 24 is recommended as the build environment. macOS and Linux users can use the equivalent `cd` commands, but the local engine still requires Windows.
+Install Git and npm, then run the following commands in PowerShell. Node.js 24 is recommended as the build environment.
 
 ```powershell
 git clone https://github.com/KkkrisHan/Clipper-Plus.git
-Set-Location .\Clipper-Plus\extension
+Set-Location .\extension
 npm ci
 npm run build
-Set-Location ..
 ```
 
 #### B. Download from Releases
 
-Download the extension archive for your browser from [Releases](https://github.com/KkkrisHan/Clipper-Plus/releases). If you need the Windows engine, also download **Source code (zip)** from the same release. Extract the source and extension into separate permanent folders; the source folder containing `setup` and `extension` is the project root. Prebuilt extensions do not require Node.js.
+Download the extension archive from [Releases](https://github.com/KkkrisHan/Clipper-Plus/releases), along with **Source code (zip)** from the same release. Extract the source and extension into separate permanent folders.
 
-<details>
-<summary>Which extension archive should I download?</summary>
 
-Building 0.1.4 generates the following files under `extension/builds/`.
-
-| Browser | Extension archive |
-| --- | --- |
-| Chrome and Edge | `clipper-plus-0.1.4-chromium.zip` |
-
-If the release page does not provide a matching archive, build from source. The `dist.zip` from [v0.1.3](https://github.com/KkkrisHan/Clipper-Plus/releases/tag/v0.1.3) applies only to that older version.
-
-</details>
 
 ### 2. Load the browser extension
 
-When building from source, locate the corresponding directory under `extension/`. When downloading an archive, locate the extracted folder that directly contains `manifest.json`.
+When building from source, locate `dist_chromium` under `extension/`. When downloading an archive, locate the extracted folder that directly contains `manifest.json`.
 
 | Browser | How to load the extension |
 | --- | --- |
 | Chrome | Open `chrome://extensions/` and enable Developer mode. Choose "Load unpacked" and open `dist_chromium`. |
-| Edge | Open `edge://extensions/` and enable Developer mode. Choose "[Load unpacked](https://learn.microsoft.com/en-us/microsoft-edge/extensions/getting-started/extension-sideloading)" and open `dist_chromium`. |
+| Edge | Open `edge://extensions/` and enable Developer mode. Choose "Load unpacked" and open `dist_chromium`. |
 
 
-### 3. Set up the local engine
+### 3. Install dependencies and set up the local engine
 
 #### A. Run Setup directly
 
-Open PowerShell in the project root. The [Setup guide](setup/SETUP.md) describes each check, download and prompt in order. The launcher may install dependencies before asking you to confirm installation.
-
-When using Edge, first [specify the Edge extension ID](setup/SETUP.md#extension-id). When using Chrome, simply run the following command to detect it automatically.
-
-```powershell
-.\setup\start_engine.bat
-```
-
-1. Check the extension ID and confirm installation.
-2. Choose a Whisper model. Small is the default.
-3. For speaker diarization, first [prepare model access](setup/SETUP.md#speaker-access), then choose Yes at `Use speaker diarization?`. You can also enable it later.
+Double-click `.\setup\start_engine.bat` and follow the installation prompts. [What it does...](setup/SETUP.md)
 
 <details>
-<summary>B. Prepare dependencies manually (advanced)</summary>
+<summary>
+B. Prepare dependencies manually (advanced)</summary>
 
 - [ ] 64-bit Windows 10 or 11, Windows PowerShell 5.1, and the extension loaded.
 - [ ] A writable project directory with at least 3 GiB of free space, [additional space for larger models](#configuration), and internet access for the initial download.
 - [ ] Microsoft Visual C++ x64 runtime, 64-bit Python 3.11–3.13, pip, venv and pywin32.
-- [ ] FFmpeg and FFprobe on PATH. Deno 2.3.0 or newer can be prepared manually or downloaded by Setup.
-- [ ] For speaker diarization, obtain [model access](setup/SETUP.md#speaker-access).
-
-If a compatible Python is already on PATH, you can run the [read-only diagnostic](setup/SETUP.md#diagnostics) directly.
-
-```powershell
-python .\setup\main.py --check
-```
-
-Before the first installation, a missing project virtual environment is normal. After manually installing the listed dependencies, you can run the normal launcher (recommended) or use the prepared Python interpreter from the project root to enter the installation flow directly:
-
-```powershell
-python .\setup\main.py --install
-```
-
-Edge users must append `--extension-id` followed by the current extension ID. Invoking Python directly skips bootstrap checks and automatic installation of system dependencies, but still runs the interactive Setup to prepare the project environment and models, register the Native Messaging host and start the engine. This is not a fully manual engine installation.
-
+- [ ] FFmpeg and FFprobe on PATH. Deno 2.3.0 or newer.
+- [ ] Run `.\setup\start_engine.bat` to check the dependencies, then follow the prompts to configure the local engine.
 </details>
 
 ### 4. Verify the installation
 
 Once you see `[OK] Background Engine READY` and `Setup is complete.`, you can close the terminal.
-
-1. Open a short public video and click Clipper Plus.
-2. If the subtitle choice appears, click "Yes, transcribe audio" and wait for Transcript to appear in the content.
-3. Choose "Save file...", open the Markdown file, and check the timestamps and the speaker labels, if enabled and successfully generated.
 
 <br>
 
@@ -223,14 +181,8 @@ Once you see `[OK] Background Engine READY` and `Setup is complete.`, you can cl
 
 ## Usage
 
-**Save a video note**<br>
-Review the content, title and source in the popup, then choose "Add to Obsidian", "Copy to clipboard" or "Save file...".
-
-**Revisit a video**<br>
-Return to the original video page or open "Settings → History". Export your manual edits before clicking "Reprocess". Reprocessing may replace the content and properties. If an editing conflict is detected, the engine refuses to replace the result; if processing fails or is cancelled, the previous cached result is preserved. Adding speaker labels to an existing unlabeled note is a separate operation that preserves its original properties. Export any content you want to keep beforehand.
-
 **Clip an article**<br>
-Open the extension on a web page, select a template, adjust your selection or highlights, and save.
+Click the extension directly on a web page.
 
 ## Configuration
 
@@ -334,7 +286,7 @@ Back up your notes and settings, update the source and browser build together, a
 
 Remove Clipper Plus from your browser's extension management page. If the Windows engine is also installed, **back up the entire project directory to a location outside that directory first**. The uninstaller deletes that directory, including history, models, other files and `.git`.
 
-Double-click `uninstall.bat` to view the commands, then execute them with `--from-terminal` from a terminal outside the project directory. [Uninstallation and recovery instructions](setup/UNINSTALL.md)
+Double-click `uninstall.bat` to view the commands, then execute them with `--from-terminal` from a terminal outside the project directory.
 
 ---
 
