@@ -6,7 +6,7 @@
 
 Search [existing issues](https://github.com/KkkrisHan/Clipper-Plus/issues) first. For a bug, give the exact steps, expected and actual results, browser version, Windows version and Clipper Plus version. For video issues, include the subtitle choice, Whisper model and diarization setting. A short public example or a synthetic test case helps others reproduce the problem.
 
-For a feature, describe the task you want to accomplish and where the current workflow gets in the way. Remove tokens, private URLs, transcripts and personal file paths from reports and screenshots.
+For a feature, describe the task you want to accomplish and where the current workflow gets in the way. Remove tokens, private URLs, non-public transcripts and personal file paths from reports and screenshots.
 
 ## Find the relevant code
 
@@ -31,7 +31,7 @@ npm run build
 Set-Location ..
 ```
 
-For a shorter feedback loop, use `npm run test:videomind` and `npm run build:chromium` inside `extension/`. After each rebuild, [reload the extension for your browser](README.md#2-load-the-browser-extension). Chrome and Edge share `dist_chromium/`. Production builds and development watch directories are separate:
+When working on the video module, use `npm run test:videomind` and `npm run build:chromium` inside `extension/`. After each rebuild, [reload the extension for your browser](README.md#2-load-the-browser-extension). Chrome and Edge share `dist_chromium/`. Production builds and development watch directories are separate:
 
 | Target | Production | Watch | Output |
 | --- | --- | --- | --- |
@@ -53,7 +53,7 @@ For the standalone uninstaller tests, use a disposable Windows test environment 
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File setup\tests\uninstall.tests.ps1
 ```
 
-A successful build checks the bundles, not native registration or browser runtime behavior. For video changes, also try a short clip with and without subtitles, toggle diarization, and compare the saved Markdown with the popup. For installation or removal changes, use a disposable Windows environment. [Uninstallation](setup/UNINSTALL.md) deletes the whole project directory.
+A successful build checks the bundles, not native registration or browser runtime behavior. For video changes, also try a short clip with and without subtitles, toggle diarization, and compare the saved Markdown with the popup. For installation or removal changes, use a disposable Windows environment. The [uninstaller](README.md#uninstallation) deletes the whole project directory.
 
 ## Submit a pull request
 
