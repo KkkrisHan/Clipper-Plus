@@ -111,7 +111,15 @@ If speaker diarization is enabled and you choose to use the original subtitles d
 
 With diarization disabled, original subtitles can produce Markdown directly without downloading audio. When subtitles are absent or transcription is selected, the engine downloads audio, transcribes it with Whisper and generates Markdown. Select the diagram to view it at full size.
 
-[![With speaker diarization enabled, when original subtitles are detected, choose whether to force transcription. If transcription is forced or no subtitles are available, faster-whisper transcribes the audio before speaker diarization. If original subtitles are retained, speaker diarization runs first, followed by a timing check. When necessary, faster-whisper is used with the user's consent. Paths that can be aligned produce Markdown with the corresponding labels; declining retranscription preserves the original subtitles without labels.](assets/architecture.svg)](assets/architecture.svg)
+[![Runtime-first video workflow: read saved results and task state before retrieving subtitles, downloading audio, transcribing, identifying speakers and generating Markdown.](assets/architecture.svg)](assets/architecture.svg)
+
+**Implementation links** (GitHub's embedded SVG may not expose its internal links):
+
+Runtime: [lookupRuntime()](extension/src/videomind/popup.ts#L32) · [displayCached()](extension/src/videomind/popup.ts#L305) · [resumeTask()](extension/src/videomind/popup.ts#L654) · [displayTask()](extension/src/videomind/popup.ts#L429)
+
+Upstream: [Defuddle](https://github.com/kepano/defuddle) · [yt-dlp](https://github.com/yt-dlp/yt-dlp) · [faster-whisper](https://github.com/SYSTRAN/faster-whisper) · [pyannote-onnx-community](https://github.com/ben91lin/pyannote-onnx-community)
+
+Project functions: [readOriginalSubtitles()](extension/src/videomind/video-input.ts#L74) · [startProcessing()](extension/src/videomind/popup.ts#L558) · [check_subtitle_alignment()](setup/engine/videomind/get_result.py#L77) · [resolveSubtitleDecision()](extension/src/videomind/popup.ts#L590) · [alignment()](setup/engine/videomind/get_result.py#L208) · [get_result()](setup/engine/videomind/get_result.py#L357)
 
 <br>
 
