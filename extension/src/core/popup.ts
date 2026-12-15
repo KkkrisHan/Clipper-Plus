@@ -628,9 +628,9 @@ async function renderFields(tabId: number, { checkTemplateTriggers = true, rebui
 			}
 			if (rebuildSkeleton) buildTemplateFieldsSkeleton(currentTemplate);
 			const entry = runtime?.cached?.entry;
-			const props = entry && 'result' in entry ? entry.result.properties : {};
+			const props: Record<string, string> = entry && 'result' in entry ? entry.result.properties : {};
 			const title = (document.getElementById('note-name-field') as HTMLTextAreaElement)?.value ||
-				(entry && 'title' in entry ? entry.title : '') || ('title' in props ? props.title : '') || document.title;
+				(entry && 'title' in entry ? entry.title : '') || props.title || document.title;
 			currentVariables = { ...props, title, url: tab.url, content: entry && 'result' in entry ? entry.result.content : '' };
 			const path = document.getElementById('path-name-field') as HTMLInputElement;
 			if (path && currentTemplate) path.value = await memoizedCompileTemplate(tabId, currentTemplate.path, currentVariables, tab.url);
