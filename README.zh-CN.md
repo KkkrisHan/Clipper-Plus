@@ -9,10 +9,7 @@
 <h1 align="center">Clipper Plus</h1>
 
 <p align="center">
-  <strong>剪藏网页，把对话变成可搜索的 Markdown 笔记。</strong>
-</p>
-<p align="center">
-  将文章与视频转录稿保存为可编辑的 Markdown。使用本地 Whisper 转录，和可选的使用pyannote-onnx说话人标注，导出文件或发送到 Obsidian。
+  <strong>剪藏网页，把视频语音变成可编辑的 Markdown。</strong>
 </p>
 
 <p align="center">
@@ -24,7 +21,7 @@
 </p>
 
 <p align="center">
-  <a href="#plus-多了什么">Plus 多了什么</a> ·
+  <a href="#Clipper Plus 是什么">Clipper Plus 是什么?</a> ·
   <a href="#快速开始">快速开始</a> ·
   <a href="#工作原理">工作原理</a> ·
   <a href="#常见问题">常见问题</a>
@@ -32,9 +29,9 @@
 
 <br>
 
-## Plus 多了什么？
+## Clipper Plus 是什么？
 
-Clipper Plus 基于 [Obsidian Web Clipper](https://github.com/obsidianmd/obsidian-clipper) 开发。保留原版的网页正文与元数据提取、模板、高亮、阅读模式和可选的 Interpreter，并增加可编辑的视频转录流程；有时间信息时，还能生成带时间戳的笔记。
+Clipper Plus 基于 [Obsidian Web Clipper](https://github.com/obsidianmd/obsidian-clipper) 开发。保留原版的网页正文与元数据提取、模板、高亮、阅读模式和保存功能，并增加对无字幕视频的本地whisper转录，以及可选的pyannote-onnx识别说话人。
 
 ### 效果演示
 
