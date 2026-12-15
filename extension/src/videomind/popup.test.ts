@@ -740,6 +740,19 @@ describe('Video integration in the upstream popup', () => {
 		expect(calls).toContain('CANCEL_TASK');
 	});
 
+	it.each(['FAILED', 'CANCELLED'] as const)('restores only real source captions after %s', async outcome => {
+		originalTranscript = '**0:01** · Actual caption.';
+		originalContent = '<iframe src="https://www.youtube.com/embed/abc"></iframe><p>Video description</p>';
+		current = { task_id: 'active', kind: 'transcription', source_url: activeUrl,
+			state: 'TRANSCRIBING', stages: [runningStage('transcribe', 50)], message: '', error: null, result: null };
+		await open();
+		expect(editor().value).toBe(originalTranscript);
+		if (outcome === 'CANCELLED') click('cancel');
+		else current = { ...current!, state: 'FAILED', error: { code: 'TRANSCRIPTION_FAILED', message: 'Failed', retryable: false } };
+		await vi.waitFor(() => expect(editor().hidden).toBe(false), { timeout: 2000 });
+		expect(editor().value).toBe(originalTranscript);
+	});
+
 	it('restores the editor and save button after a failed transcription', async () => {
 		current = { task_id: 'failed', kind: 'transcription', source_url: activeUrl,
 			state: 'TRANSCRIBING', stages: [runningStage('transcribe', 50)], message: '', error: null, result: null };
