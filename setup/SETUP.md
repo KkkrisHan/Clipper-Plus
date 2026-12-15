@@ -1,96 +1,170 @@
-# Windows Setup guide
+# Setup · Execution flow
 
-[← Getting started](../README.md#getting-started) · **English** · [简体中文](SETUP.zh-CN.md) · [Troubleshooting](../docs/TROUBLESHOOTING.md)
+[← README](../README.md) · **English** · [简体中文](SETUP.zh-CN.md)
 
-This guide follows [start_engine.bat](start_engine.bat), [bootstrap.ps1](bootstrap.ps1) and [main.py](main.py) in execution order. The prompts are in English. It reuses working components, so a repair may skip downloads or show extra questions.
+From launching `start_engine.bat` until the background engine is ready, Setup follows the sequence below. Components that pass their checks are reused directly and are downloaded, installed or repaired only when necessary. The following describes the default installation flow.
 
-[Load the Chromium extension](../README.md#2-load-the-browser-extension) in Chrome before starting Windows engine setup. Edge may use the same registration through its documented fallback lookup; verify it with your own profile. Choose a permanent, writable project folder on a local drive and finish any video jobs first. Have at least 3 GiB free, [more for larger models](../README.md#configuration), and an internet connection. For speaker labels, prepare [model access](#speaker-access).
+`start_engine.bat` → `bootstrap.ps1` → `main.py` → `Engine READY`
 
-## Extension ID
+---
 
-Open PowerShell in the folder containing `setup` and `extension`. Run the command for the browser you use. The host allows one extension ID at a time.
+## 01 · Bootstrap
 
-**Edge or a specific Chrome profile**<br>
-Copy the Clipper Plus ID from `edge://extensions/` or `chrome://extensions/` in that profile. The following command passes the ID directly and skips Chrome auto-detection.
+[bootstrap.ps1](bootstrap.ps1)
 
-```powershell
-$extensionId = Read-Host 'Paste the Clipper Plus extension ID'
-.\setup\start_engine.bat --extension-id $extensionId
-```
+### 1. Startup and initialization
 
-**Chrome with auto-detection**<br>
-Keep `chrome://extensions/` open so you can check the detected ID.
+The batch file starts Windows PowerShell 5.1 and forwards the startup arguments. Bootstrap checks the PowerShell version and 64-bit Windows environment, enables TLS 1.2, and creates `setup/.tools/downloads/`.
 
-```powershell
-.\setup\start_engine.bat
-```
+### 2. Visual C++ Runtime
 
-> [!IMPORTANT]
-> The launcher can install prerequisites and change your user PATH **before** the main installation prompt. To inspect an existing environment without installing anything, use [Diagnostics](#diagnostics).
+Check whether Microsoft Visual C++ Redistributable x64 meets the minimum version `14.44.35211.0`.
 
-### Manual prerequisite preparation (advanced)
+- **Requirements met**: Reuse the existing runtime.
+- **Missing or outdated**: Download the installer, verify Microsoft's digital signature, request administrator approval, install the runtime and check its version again.
 
-If you prefer to install system dependencies yourself, prepare 64-bit Windows, the x64 Visual C++ runtime, 64-bit Python 3.11–3.13 with pip and venv, importable pywin32, and working FFmpeg/FFprobe on PATH. From the project root, run:
+### 3. Python
 
-```powershell
-python .\setup\main.py --check
-python .\setup\main.py --install
-```
+Search for Python in the project, on PATH, and among the interpreters registered with the Python launcher, in that order. Verify that it is 64-bit Python 3.11–3.13 and that pip and a temporary virtual environment work correctly.
 
-The first command diagnoses the environment; a missing project venv is normal on first use. The second command enters step 5 below, bypassing bootstrap's system-dependency checks and installers. Append `--extension-id` with the current extension ID for Edge or a specified Chrome profile. The Python flow still creates or repairs the project venv, prepares Deno and models, registers the host and starts the engine. It does not provide a separate fully manual installer.
+If no usable interpreter is found, download Python 3.13.17, verify its SHA-256 checksum, and install it in `setup/.tools/python-3.13.17/` without adding it to PATH. Verify the installation again.
 
-```mermaid
-flowchart LR
-    A["Windows prerequisites"] --> B["Extension ID and model"]
-    B --> C["Engine and downloads"]
-    C --> D["Native host"]
-    D --> E["Startup and import"]
-```
+### 4. FFmpeg / FFprobe
 
-## 1–4 · Windows prerequisites
+Check whether both executables can run. If the system versions are unavailable, reuse the project-local copy if possible; otherwise verify and extract the FFmpeg 9.1 Essentials ZIP.
 
-The batch file opens Windows PowerShell 5.1, checks for 64-bit Windows and prepares `setup/.tools/downloads/`. A line starting with `[CHECK]` or `[OK]` needs no response.
+When using the project-local copy, add its `bin/` directory to the current process and current user's PATH. If an existing project-local directory is incomplete, leave it unchanged and stop.
 
-| Step | Checks and changes |
+### 5. pywin32
+
+Check whether the Python interpreter running Setup can import the required Windows interface modules. If the package is missing, install `pywin32==311`; a base interpreter uses the user-level package directory, while a virtual environment uses its own package directory.
+
+After verification, display the pywin32 version and installation location, then launch Python Setup in `--install` mode.
+
+---
+
+## 02 · Determine the installation configuration
+
+[main.py](main.py) · [environment.py](environment.py)
+
+<a id="diagnostics"></a>
+
+### 6. System checks
+
+Check Windows, Python, FFmpeg, FFprobe, whether the project directory exists and is writable, and whether at least 3 GiB of disk space is available. Stop if a mandatory requirement is not met.
+
+The separate `--check` mode only checks the system, virtual environment, dependencies and Deno, without performing the installation steps below. The default startup flow does not enter this mode.
+
+<a id="update-and-repair"></a>
+
+### 7. Detect the installation state and read the configuration
+
+Determine the installation state from Runtime, existing configuration, the virtual environment and dependency health.
+
+| State | Meaning |
 | --- | --- |
-| 1. Visual C++ | Checks for Microsoft Visual C++ Redistributable x64, version 14.44.35211.0 or newer. If missing or outdated, Setup downloads the official installer, checks its Microsoft signature and asks for administrator approval. Follow any restart notice. |
-| 2. Python | Searches the project folder, PATH and the Python launcher for 64-bit Python 3.11–3.13 with pip. Tests each candidate by creating a temporary virtual environment. If none works, Setup verifies the SHA-256 hash of the Python 3.13.17 installer and installs Python for the current user in `setup/.tools/` without adding it to PATH. |
-| 3. Media tools | Runs `ffmpeg -version` and `ffprobe -version`. If either fails, Setup reuses a local copy or verifies and extracts the FFmpeg 9.1 Essentials ZIP. Adds the project FFmpeg `bin` directory to the current process and user PATH when using that copy. |
-| 4. Windows bindings | Checks whether the Python running Setup can import the required pywin32 modules. If pywin32 is absent, Setup installs `pywin32==311`, using the user site for a base interpreter. It checks the imports again and prints the version and location. |
+| `Fresh Installation` | New installation |
+| `Existing Installation` | Existing installation |
+| `Partial Installation` | Incomplete installation |
+| `Upgrade / Repair` | Upgrade or repair required |
+| `Broken Installation` | Damaged configuration |
 
-## 5–9 · Confirm the installation
+Read the existing configuration and preserve reusable settings. If it is damaged, ask whether to back it up and recover using the default configuration; recovery is declined by default. The backup is actually created before the new configuration is written.
 
-**5. System check.** Setup verifies Windows 10/11, Python, FFmpeg, FFprobe, the project folder, write access and available space. A missing required prerequisite stops the run. This check does not replace bootstrap's x64, VC++ or pywin32 verification.
+<a id="extension-id"></a>
 
-**6. Installation state.** Look for `Clipper Plus Setup` followed by a state. A fresh install creates the environment. An existing, partial or upgrade installation reuses what it can. If the configuration is damaged, Setup may offer to back it up and recover defaults. The default **no** cancels. Enter **yes** to allow recovery. Setup verifies a backup before replacing the damaged file.
+### 8. Confirm the extension ID
 
-**7. Extension ID.** If you supplied `--extension-id`, Setup validates that ID directly. Otherwise, compare the detected ID with the Clipper Plus card in `chrome://extensions/`. Press Enter to accept a single detected match. With multiple matches, enter the ID of the loaded copy you use; if auto-detection finds none, paste the current ID. An explicitly supplied ID is syntax-validated, not proof of a working browser connection. IDs contain 32 lowercase letters from `a` through `p`. [Connection help](../docs/TROUBLESHOOTING.md#engine-connection)
+Open `chrome://extensions` or `edge://extensions`, find the **Clipper Plus** extension card, and copy the displayed **ID**.
 
-**8. Confirmation.** Check the printed Runtime and Python paths, then answer the prompt.
+<p align="center">
+  <img src="../assets/extension-id.png" alt="Clipper Plus extension ID example" width="520">
+</p>
+
+<p align="center"><sub>The ID above is only an example. Use the ID displayed in your own browser.</sub></p>
+
+Setup asks for the extension ID currently in use.  
+The ID must consist of **32 lowercase letters from `a` to `p`**.
+
+### 9. Confirm installation
+
+Display the Runtime directory and project Python virtual environment paths, then wait for installation or repair confirmation.
 
 ```text
 Apply installation or repair? Type yes or no [yes]:
 ```
 
-Press Enter or type `yes` to continue. Typing `no` stops the main installation. The prerequisites above stay in place.
+Continue if confirmed; otherwise end the main installation flow. Dependencies already installed by Bootstrap are not rolled back.
 
-**9. Whisper model.** Use ↑/↓ and Enter. If the console shows a numbered menu, type the displayed number. A fresh installation selects `small`. Repairs start with the configured model. Setup [checks disk space again](environment.py) for the selected model before it prepares the environment.
+### 10. Select a Whisper model
 
-## 10–15 · Install the engine and models
+```text
+Select a Whisper model:
+   tiny      - Fastest, lower accuracy
+   base      - Recommended for most users
+ > small     - Better accuracy, slower
+   medium    - Higher resource requirements
+   large-v3  - Highest resource requirements
+Use Up/Down arrow keys to select. Press Enter to confirm.
+```
 
-**10. Python environment.** Setup asks an idle engine to stop. An active job blocks maintenance. It creates or repairs `setup/.build/venv/`, installs the [runtime dependencies](requirements.txt), [build tools](requirements-build.txt) and [engine](engine/) as needed, then checks for missing packages and conflicts.
+Use ↑ / ↓ to select a model and press Enter to confirm. A fresh installation defaults to `small`; an existing installation preselects its configured model. If the terminal does not support the arrow-key menu, select the corresponding number.
 
-If your installed yt-dlp is newer than the recommended version (currently `2026.12.06`), choose `1` to keep it (default), `2` to uninstall and reinstall the recommended version, or `3` to install that version directly.
+After selection, check the required disk space again based on the model and its local cache.
 
-**11. Deno.** Setup checks the saved path and searches for Deno 2.3.0 or newer. If needed, it downloads the official Windows release and checksum, verifies the archive and installs `runtime/tools/deno/deno.exe` for this project.
+---
 
-**12. Existing data.** Setup copies and verifies eligible legacy VideoMind history, logs, temporary files, original Markdown and cached faster-whisper models under `runtime/`. It keeps the old sources. Existing model caches may require extra disk space.
+## 03 · Prepare the runtime environment and models
 
-**13. Downloader check.** Setup verifies that yt-dlp can load yt-dlp-ejs and use the chosen Deno executable. Look for `[OK] Dependencies` followed by the three versions.
+### 11. Enter maintenance mode
 
-**14. Whisper.** Setup checks `runtime/models/hub/`, downloads missing files from Hugging Face and loads the model on the CPU in INT8 mode. Wait for `Whisper model verified.` Large downloads can take time.
+Acquire the engine startup lock to prevent other entry points from launching the engine during installation. If the engine is running, request that it stop while idle. End the installation if an active task exists or the engine cannot be stopped safely.
 
-**15. Speaker diarization.** The menu initially highlights **Yes**, including during repairs. Check the selection before pressing Enter.
+### 12. Create Runtime and the Python environment
+
+Create and check `runtime/` and its directories for cache, logs, models, temporary files, migration data, original notes and the native host.
+
+Check `setup/.build/venv/`:
+
+- **Healthy environment**: Reuse it directly.
+- **Missing or damaged environment**: Create or rebuild the virtual environment.
+- **pip or dependency problems**: Repair pip and install the [runtime dependencies](requirements.txt), [build dependencies](requirements-build.txt) and [local engine](engine/) as needed.
+
+Finally, check module imports, package versions and the result of `pip check`.
+
+### 13. Determine the yt-dlp version
+
+The recommended version is `2026.12.06`. Outdated versions or missing dependencies are handled during environment repair. If a newer version is installed, Setup asks:
+
+| Option | Action |
+| --- | --- |
+| 1 · Keep the current version | Retain the current version (default) |
+| 2 · Uninstall, then install | Uninstall and install the recommended version |
+| 3 · Install directly | Install the recommended version directly |
+
+### 14. Deno
+
+Check the Deno path saved in the configuration, then look for Deno 2.3.0 or newer in Runtime, on PATH and in common installation directories.
+
+If not found, automatically download the official release and checksum file, verify the SHA-256 checksum and executable, and install it at `runtime/tools/deno/deno.exe`.
+
+### 15. Migrate legacy data (if present)
+
+Detect legacy VideoMind data and model caches, if present. Copy history caches, logs, temporary files, original Markdown and Whisper models to `runtime/` as needed, verify the copies and record migration status. Original files are retained and completed migrations are not repeated.
+
+### 16. Verify download components
+
+Use the project virtual environment to verify that yt-dlp, yt-dlp-ejs and Deno work, then display their versions.
+
+### 17. Prepare the Whisper model
+
+Automatically download the Whisper model selected in step 10, or reuse a complete local cache. Load and verify it in CPU / INT8 mode without asking for another selection.
+
+```text
+Whisper model verified.
+```
+
+### 18. Speaker diarization
 
 ```text
 Use speaker diarization?
@@ -98,69 +172,102 @@ Use speaker diarization?
    No
 ```
 
-- **Yes** prepares [pyannote ONNX and its dependencies](load_diarization.py), checks existing files, downloads missing or damaged models into `runtime/diarization/` and tests them on the CPU. Wait for `Speaker diarization is ready.`
-- **No** disables speaker labels and skips preparation. It leaves previously installed model files in place. Enable the feature later under **Settings → General → Speaker diarization**.
+**Yes** is selected by default.
 
-### Speaker access
+- **Yes**: Check and repair pyannote ONNX and related dependencies; inspect local models, download missing or damaged files, and perform CPU model and PLDA verification.
+- **No**: Skip model preparation, disable speaker diarization and retain existing models.
 
-Downloading missing or invalid PLDA files requires access to a gated model. These files help group speech from the same voice. The token authorizes a download. Speech analysis runs locally.
+<a id="speaker-access"></a>
 
-1. Sign in to Hugging Face and accept the conditions on [pyannote/speaker-diarization-community-1](https://huggingface.co/pyannote/speaker-diarization-community-1).
-2. Use an existing authorized Hugging Face login or create a [read token](https://huggingface.co/settings/tokens) with access to that model.
-3. If you see `Hugging Face token (hidden):`, paste it in the Setup console and press Enter. Nothing appears while you type. Keep the token out of commands, screenshots and issue reports.
+**Model authorization (only when restricted models must be downloaded)**: Setup prefers existing Hugging Face credentials. If no usable credentials are available or the initial authorization is denied, it displays the model conditions and token page, then requests a read-access token through hidden input. Authorization failure stops the installation.
 
-Already validated model files need no new download. If authorization fails, rerun Setup and choose **No** to finish with Whisper alone. [Download help](../docs/TROUBLESHOOTING.md#model-downloads)
+After successful model verification, display `Speaker diarization is ready.`.
 
-## 16–21 · Connect the extension and finish
+[load_diarization.py](load_diarization.py)
 
-**16. Configuration.** Setup writes and reloads `runtime/auth.json`. It stores the extension ID, model, speaker setting, resource limits and paths. If the configuration changed while Setup was running, rerun it so the latest changes can be preserved.
+---
 
-**17. Native Messaging.** Setup builds the host with PyInstaller or reuses an up-to-date build. It limits `runtime/host/native-host.json` to the selected extension ID and registers the manifest for the current Windows user at `HKCU\Software\Google\Chrome\NativeMessagingHosts\com.videomind.host`.
+## 04 · Register and start the engine
 
-[Microsoft Edge also checks this location](https://learn.microsoft.com/en-us/microsoft-edge/extensions/developer-guide/native-messaging) if it finds no matching Edge registration. The Setup status line below says Chrome even when you supplied the ID from Edge. Setup does not write a separate Edge registration, and it cannot register both different extension IDs at once.
+### 19. Write the configuration
 
-**18. Background engine.** Setup starts the engine separately and waits for a readiness response over a Windows named pipe. Check for both messages.
+Write the extension ID, Whisper model, diarization status, resource parameters and runtime paths to `runtime/auth.json`, then read the file again to verify it.
+
+Before writing, check whether the configuration was modified during installation. When recovering a damaged configuration, create and verify a backup first. Stop writing if a conflict is detected or the backup fails.
+
+### 20. Register the Native Messaging Host
+
+Based on the native host files and source fingerprint, reuse the existing executable or rebuild it with PyInstaller.
+
+Generate `runtime/host/native-host.json` and the configuration location record, allowing only the currently specified extension ID to connect. Register the native host in the current Windows user's registry:
+
+```text
+HKCU\Software\Google\Chrome\NativeMessagingHosts\com.videomind.host
+```
+
+[windows_integration.py](windows_integration.py)
+
+### 21. Start the background engine
+
+Start or reuse the background Engine, perform a health check over the Windows named pipe, and wait for a READY response. On success, display:
 
 ```text
 [OK] Native Messaging Host registered for the current Chrome Extension.
 [OK] Background Engine READY independently of Setup.
 ```
 
-**19. Start at sign-in.** Choose `Y` to create or update a per-user Windows scheduled task. On a fresh install, `N` leaves startup on demand. The browser can start the engine through the host. If a task already exists, Setup asks whether to keep it and may request a second confirmation to remove it. The current engine stays running.
+### 22. Automatic startup at Windows sign-in
 
-**20. Optional Obsidian import.** Setup lists vaults found in Obsidian's local registry. For templates, enter the path to the official Web Clipper **Export all settings** JSON. Press Enter to skip the template file. If asked to merge, type `yes` to stage the listed vault names and templates, or accept `no` to skip. Open Clipper Plus **Settings** to apply a staged merge. Existing settings are retained. A previously staged or completed import is left alone. If staging fails with an application error, Setup reports a notice without undoing the completed engine setup.
+**Fresh installation (no existing login task)**
 
-**21. Completion.** Wait for the final message, then press a key to dismiss the batch window.
+```text
+Would you like Clipper Plus to start automatically when you sign in to Windows? [Y] Yes / [N] No:
+```
+
+- **Y**: Create a scheduled login task so the engine starts automatically whenever you sign in to Windows.
+
+  ```text
+  [OK] Clipper Plus will start when the current Windows user signs in.
+  ```
+
+- **N**: Do not create a login task. Run `start_engine.bat` each time you start up; this will not reinstall existing components.
+
+  ```text
+  Automatic startup is disabled. The Native Messaging Host can start the Engine when Chrome next requests it.
+  ```
+
+**Existing login task**
+
+If automatic startup is currently enabled, the terminal displays:
+
+```text
+Current Windows login startup: enabled.
+Keep automatic startup when you sign in? [Y]es / [N]o [yes]:
+```
+
+If it is currently disabled, the status reads `disabled.` and the default option is `[no]`.
+
+Choose **Y** to create or update the login task. Choose **N** if you want to disable it; if an existing task belongs to Clipper Plus, Setup asks:
+
+```text
+Remove the existing Clipper Plus login task? [y/N] [no]:
+```
+
+- **Y**: Remove the login task and display `[OK] Clipper Plus login startup was disabled; the current Engine remains running.`.
+- **N** (default): Retain the existing login task.
+
+Regardless of whether automatic startup is enabled, the current background engine continues running.
+
+### 23. Migrate Obsidian settings
+
+If migration has not been staged or completed, read Obsidian's local vault registry, list verified vaults, and ask for the path to the official Web Clipper settings export file.
+
+If there is content to migrate, ask whether to merge it, with merging declined by default. After confirmation, stage the vaults and templates. They are merged the next time extension Settings opens, preserving existing settings. An application error during migration does not undo the completed engine installation.
+
+### 24. Complete
 
 ```text
 Setup is complete. Closing Setup does not stop the background Engine.
 ```
 
-[Transcribe a test video and export the note](../README.md#4-verify-the-installation). A working web clip alone doesn't test the engine.
-
-## Diagnostics
-
-Use a compatible Python from the project root. The batch launcher runs the installation path, so pass `--check` directly to Python.
-
-```powershell
-python .\setup\main.py --check
-```
-
-If Python is only in the project, use the installed interpreter instead.
-
-```powershell
-.\setup\.build\venv\Scripts\python.exe .\setup\main.py --check
-```
-
-- `[MISSING]` lists an absent requirement. A fresh checkout normally has no virtual environment.
-- `[REPAIR]` flags a broken environment or package conflict. Let Setup repair it.
-- Exit code `0` covers system checks, the virtual environment and Deno. The installation state is reported separately. Even with all checks green, a partial installation can still lack configuration, models or a working browser connection.
-
-## Update and repair
-
-1. Export edited notes and back up `runtime/` plus any local changes outside the project. Let active video and model jobs finish.
-2. For a Git checkout, update the source and run `npm ci` and `npm run build` in `extension/`. For a release, use the matching source and browser ZIP. Keep the extension at a stable path when possible.
-3. Reload Clipper Plus at `chrome://extensions/` or `edge://extensions/`. If its path changed, load the new folder and check the ID again.
-4. From the project root, rerun [the command for your browser](#extension-id). Verify the ID, model, diarization setting and sign-in preference, then [test a new video](../README.md#4-verify-the-installation).
-
-For a repair without an update, skip the rebuild if the extension is intact. [Troubleshooting](../docs/TROUBLESHOOTING.md) · [Uninstallation](UNINSTALL.md)
+Setup returns an exit code, and the batch file pauses before exiting. The background engine runs independently. If any mandatory step fails, the launcher reports the error and failure exit code rather than continuing with subsequent installation steps.
