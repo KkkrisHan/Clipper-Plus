@@ -1,11 +1,10 @@
 import { request, Configuration, Task, NativeError, MarkdownEntry, CachedResultEntry, terminal, videoPropertyTypes } from './protocol';
 import type { Command, ResultPatch, SafeError, TaskStage, VideoProperty, VideoResult } from './protocol';
 import { interfaceLanguage, texts } from './i18n';
-import { isVideoUrl, hasTranscriptText, defuddleTranscript, readOriginalSubtitles, transcriptionInput } from './video-input';
+import { detectVideoPage, defuddleTranscript, readOriginalSubtitles, transcriptionInput, transcriptBlocks, originalSubtitleSpan, quotePrefix } from './video-input';
 import type { TranscriptionInput } from './video-input';
 import { getEffectiveLanguage } from '../utils/i18n';
 import type { ContentResponse } from '../utils/content-extractor';
-import { createMarkdownContent } from 'defuddle/full';
 import { initializeIcons } from '../icons/icons';
 import { createPopupProperty } from '../utils/popup-properties';
 import { adjustNoteNameHeight } from '../utils/ui-utils';
@@ -474,55 +473,6 @@ async function currentTabStillMatches(url: string, epoch: number): Promise<boole
 	return false;
 }
 
-async function detectVideoPage(tab: chrome.tabs.Tab | undefined): Promise<TranscriptionInput | null> {
-	if (!tab?.id || !tab.url || !/^https?:\/\//i.test(tab.url)) return null;
-	const url = tab.url;
-	let candidate = isVideoUrl(url);
-	if (!candidate) {
-		try {
-			const [result] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => ({
-				video: !!document.querySelector('video') ||
-					Array.from(document.querySelectorAll<HTMLMetaElement>(
-						'meta[property="og:video"],meta[property="og:video:url"],meta[property="og:video:secure_url"]',
-					)).some(meta => /^(https?:)?\/\/\S+/i.test(meta.content.trim())) ||
-					/^video(?:\.|$)/i.test(document.querySelector<HTMLMetaElement>('meta[property="og:type"]')?.content.trim() || ''),
-				frames: Array.from(document.querySelectorAll<HTMLIFrameElement>('iframe[src]'), frame => frame.src),
-			}) });
-			candidate = !!result?.result?.video || !!result?.result?.frames?.some(isVideoUrl);
-		} catch { return null; }
-	}
-	return candidate ? { url, metadata: { title: tab.title || '', url } } : null;
-}
-
-function transcriptBlocks(extracted: ContentResponse, transcriptHtml: Element | null, url: string): string[] {
-	const transcript = extracted.extractedContent?.transcript;
-	if (typeof transcript !== 'string' || !hasTranscriptText(transcript)) return [];
-	return [transcriptHtml ? createMarkdownContent(transcriptHtml.outerHTML, url) : '', transcript].filter(Boolean);
-}
-
-const quotePrefix = /^(?: {0,3}>[ \t]?)+/;
-
-function originalSubtitleSpan(body: string, transcripts: string[]): [number, number] | undefined {
-	let offset = 0;
-	const lines = body.split('\n').map(line => {
-		const prefix = quotePrefix.exec(line)?.[0] ?? '';
-		const start = offset;
-		offset += line.length + 1;
-		return { text: line.slice(prefix.length), depth: prefix.replace(/[^>]/g, '').length, start, end: offset - 1 };
-	});
-	for (const transcript of transcripts) {
-		const plain = transcript.trim();
-		if (!plain) continue;
-		const expected = plain.split('\n');
-		const matches = lines.filter((line, index) => line.text === expected[0] &&
-			expected.every((text, i) => lines[index + i]?.text === text && lines[index + i].depth === line.depth));
-		if (matches.length !== 1) continue;
-		const start = matches[0].start;
-		const end = lines[lines.indexOf(matches[0]) + expected.length - 1].end;
-		return [start, end];
-	}
-}
-
 function selectedOriginalTranscript(body: string): string | undefined {
 	const template = originalTemplateMarkdown ?? '';
 	const originalSpan = originalSubtitleSpan(template, originalTranscriptBlocks);
@@ -798,7 +748,8 @@ function attachVideoControls(): void {
 /** The upstream popup owns extraction and rendering; only video pages use the engine cache. */
 export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined,
 	getOriginalContent: () => Promise<ContentResponse | null>, onVideoReady: () => void = () => {},
-	reload: () => void = () => window.location.reload()): Promise<void> {
+	reload: () => void = () => window.location.reload(),
+	detection?: Promise<TranscriptionInput | null>): Promise<void> {
 	const epoch = nextGeneration();
 	reloadPopup = reload;
 	popupOpenedAt = performance.now();
@@ -810,7 +761,7 @@ export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined
 	measure('active_url', urlStarted);
 	if (!pageUrl || !/^https?:\/\//i.test(pageUrl) || (tab?.url && pageUrl !== tab.url)) return;
 	const detectionStarted = performance.now();
-	const candidate = await detectVideoPage(tab);
+	const candidate = await (detection ?? detectVideoPage(tab));
 	measure('page_type_detection', detectionStarted);
 	if (!candidate || !tab.id || candidate.url !== pageUrl || epoch !== generation) return;
 	const tabId = sourceTabId = tab.id;

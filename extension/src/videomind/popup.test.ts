@@ -217,9 +217,14 @@ function legacyCacheResponse(): CachedResultEntry | null {
 	} } };
 }
 async function open(clipping?: string): Promise<void> {
-	const { initializeVideoPopupIfNeeded, markOriginalPopupReady } = await import('./popup');
-	(document.getElementById('note-content-field') as HTMLTextAreaElement).value =
-		clipping ?? `# A video\n\nOriginal description\n\n## Transcript\n\n${typeof originalTranscript === 'string' ? originalTranscript : ''}`;
+	const { initializeVideoPopupIfNeeded, markOriginalPopupReady, recordOriginalTemplateMarkdown } = await import('./popup');
+	const { isVideoUrl, videoPreviewMarkdown } = await import('./video-input');
+	const originalBody = clipping ?? `# A video\n\nOriginal description\n\n## Transcript\n\n${typeof originalTranscript === 'string' ? originalTranscript : ''}`;
+	editor().value = isVideoUrl(activeUrl) ? videoPreviewMarkdown({
+		content: originalContent, originalSubtitles, extractedContent: { transcript: originalTranscript },
+	} as any, originalBody, activeUrl) : originalBody;
+	// Retain the old template fixture only for tests exercising historical edited template spans.
+	recordOriginalTemplateMarkdown(originalBody);
 	markOriginalPopupReady();
 	await initializeVideoPopupIfNeeded(activeUrl, async () => {
 		originalExtractionCalls += 1;
@@ -592,7 +597,7 @@ describe('Video integration in the upstream popup', () => {
 			state:'DIARIZING', stages:[], message:'', error:null, result:null };
 		await open('Original private note');
 		expect(errorAlert().hidden).toBe(false);
-		expect(editor().value).toBe('Original private note');
+		expect(editor().value).toBe('');
 		expect(editor().readOnly).toBe(false);
 		expect((document.getElementById('clip-btn') as HTMLButtonElement).disabled).toBe(false);
 		expect(startCalls).toBe(0);
@@ -716,7 +721,7 @@ describe('Video integration in the upstream popup', () => {
 		const cancel = document.getElementById('cancel') as HTMLButtonElement;
 		const save = document.getElementById('clip-btn') as HTMLButtonElement;
 		expect(editor.hidden).toBe(true);
-		expect(editor.value).toContain('Original description');
+		expect(editor.value).toBe('');
 		expect(document.getElementById('transcription-progress')?.parentElement?.id).toBe('note-content-container');
 		expect(progress.hidden).toBe(false);
 		expect(progressValue()).toBe('42');
@@ -728,7 +733,7 @@ describe('Video integration in the upstream popup', () => {
 		expect(document.querySelectorAll('#progress, #cancel')).toHaveLength(2);
 		click('cancel');
 		await vi.waitFor(() => expect(editor.hidden).toBe(false));
-		expect(editor.value).toContain('Original description');
+		expect(editor.value).toBe('');
 		expect(progress.hidden).toBe(true);
 		expect(save.disabled).toBe(false);
 		expect(cancel.hidden).toBe(true);

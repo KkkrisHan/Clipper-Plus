@@ -25,6 +25,7 @@ import { translatePage, getMessage, setupLanguageAndDirection } from '../utils/i
 import { formatPropertyValue } from '../utils/shared';
 import { videoExportState, initializeVideoPopupIfNeeded, isVideoTaskFailed, markOriginalPopupReady, readLatestVideoResult, recordOriginalTemplateMarkdown } from '../videomind/popup';
 import { serializeVideoNote } from '../videomind/obsidian';
+import { detectVideoPage, isVideoUrl, videoPreviewMarkdown, type TranscriptionInput } from '../videomind/video-input';
 
 interface ReaderModeResponse {
 	success: boolean;
@@ -37,6 +38,7 @@ let templates: Template[] = [];
 let currentVariables: { [key: string]: string } = {};
 let currentTabId: number | undefined;
 let lastSelectedVault: string | null = null;
+let videoDetection: { url: string; result: Promise<TranscriptionInput | null> } | undefined;
 
 const isSidePanel = window.location.pathname.includes('side-panel.html');
 const urlParams = new URLSearchParams(window.location.search);
@@ -348,11 +350,13 @@ export async function initializePopup() {
 			clearError();
 			document.querySelector('.clipper')?.removeAttribute('inert');
 		};
-		const videoInitialization = openBehavior === 'popup' && !isIframe && !isSidePanel
+		const integrateVideo = openBehavior === 'popup' && !isIframe && !isSidePanel;
+		videoDetection = integrateVideo ? { url: tab.url, result: detectVideoPage({ ...tab, title: active?.title }) } : undefined;
+		const videoInitialization = integrateVideo
 			? initializeVideoPopupIfNeeded(tab.url, getFirstExtraction, () => {
 				videoDisplayed = true;
 				revealClipper();
-			}, refreshPopup).catch(error => {
+			}, refreshPopup, videoDetection?.result).catch(error => {
 				console.error('Error resolving video popup state');
 			})
 			: Promise.resolve();
@@ -632,6 +636,8 @@ async function renderFields(tabId: number, { checkTemplateTriggers = true, rebui
 		const extractedData = await extractionPromise;
 		if (extractedData) {
 			const currentUrl = tab.url;
+			// Share the page classification with the video popup, not its native-engine requests.
+			const isVideo = isVideoUrl(currentUrl) || (videoDetection?.url === currentUrl && !!await videoDetection.result);
 
 			const initializedContent = await initializePageContent(
 				extractedData.content,
@@ -659,7 +665,8 @@ async function renderFields(tabId: number, { checkTemplateTriggers = true, rebui
 					tabId,
 					currentTemplate,
 					initializedContent.currentVariables,
-					extractedData.schemaOrgData
+					extractedData.schemaOrgData,
+					isVideo ? extractedData : undefined
 				);
 
 				updateVariablesPanel(currentTemplate, currentVariables);
@@ -770,7 +777,7 @@ function buildTemplateFieldsSkeleton(template: Template | null) {
 	}
 }
 
-async function fillTemplateFieldValues(currentTabId: number, template: Template | null, variables: { [key: string]: string }, schemaOrgData?: any) {
+async function fillTemplateFieldValues(currentTabId: number, template: Template | null, variables: { [key: string]: string }, schemaOrgData?: any, videoSource?: ContentResponse) {
 	if (!template) return;
 
 	const currentUrl = currentTabId ? (await getTabInfo(currentTabId)).url || '' : '';
@@ -821,11 +828,12 @@ async function fillTemplateFieldValues(currentTabId: number, template: Template 
 	}
 
 	if (noteContentField && !videoReady) {
-		noteContentField.value = template.noteContentFormat ? formattedContent : '';
+		noteContentField.value = videoSource ? videoPreviewMarkdown(videoSource, formattedContent, currentUrl)
+			: template.noteContentFormat ? formattedContent : '';
 		recordOriginalTemplateMarkdown(noteContentField.value);
 	}
 
-	if (!videoReady && generalSettings.interpreterEnabled) {
+	if (!videoReady && !videoSource && generalSettings.interpreterEnabled) {
 		await initializeInterpreter(template, variables, currentTabId!, currentUrl);
 
 		const promptVariables = collectPromptVariables(template);

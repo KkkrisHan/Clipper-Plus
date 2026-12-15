@@ -1,5 +1,6 @@
 import type { ContentResponse } from '../utils/content-extractor';
 import type { OriginalSubtitle } from './protocol';
+import { createMarkdownContent } from 'defuddle/full';
 
 export type TranscriptionInput = {
 	url: string; metadata: Record<string, unknown>;
@@ -119,3 +120,72 @@ export function transcriptionInput(candidate: TranscriptionInput,
 	} };
 }
 
+export async function detectVideoPage(tab: Pick<chrome.tabs.Tab, 'id' | 'url' | 'title'> | undefined): Promise<TranscriptionInput | null> {
+	if (!tab?.id || !tab.url || !/^https?:\/\//i.test(tab.url)) return null;
+	const url = tab.url;
+	let candidate = isVideoUrl(url);
+	if (!candidate) {
+		try {
+			const [result] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => ({
+				video: !!document.querySelector('video') ||
+					Array.from(document.querySelectorAll<HTMLMetaElement>(
+						'meta[property="og:video"],meta[property="og:video:url"],meta[property="og:video:secure_url"]',
+					)).some(meta => /^(https?:)?\/\/\S+/i.test(meta.content.trim())) ||
+					/^video(?:\.|$)/i.test(document.querySelector<HTMLMetaElement>('meta[property="og:type"]')?.content.trim() || ''),
+				frames: Array.from(document.querySelectorAll<HTMLIFrameElement>('iframe[src]'), frame => frame.src),
+			}) });
+			candidate = !!result?.result?.video || !!result?.result?.frames?.some(isVideoUrl);
+		} catch { return null; }
+	}
+	return candidate ? { url, metadata: { title: tab.title || '', url } } : null;
+}
+
+export function transcriptBlocks(extracted: ContentResponse, transcriptHtml: Element | null, url: string): string[] {
+	const transcript = extracted.extractedContent?.transcript;
+	const cues = readOriginalSubtitles(extracted, transcriptHtml);
+	if (!cues?.length) return [];
+	const htmlMarkdown = transcriptHtml?.querySelector('.transcript-segment')
+		? createMarkdownContent(transcriptHtml.outerHTML, url) : '';
+	const textMarkdown = typeof transcript === 'string' && hasTranscriptText(transcript) ? transcript : '';
+	const cueMarkdown = cues.filter(cue => cue.text.trim()).map(cue => {
+		if (typeof cue.start !== 'number' || !Number.isFinite(cue.start) || cue.start < 0) return cue.text.trim();
+		const seconds = Math.floor(cue.start);
+		const hours = Math.floor(seconds / 3600);
+		const minutes = Math.floor(seconds / 60) % 60;
+		const remainder = String(seconds % 60).padStart(2, '0');
+		return `**${hours ? hours + ':' + String(minutes).padStart(2, '0') : minutes}:${remainder}** · ${cue.text.trim()}`;
+	}).join('\n\n');
+	return [...new Set([htmlMarkdown, textMarkdown, cueMarkdown].filter(Boolean))];
+}
+
+export const quotePrefix = /^(?: {0,3}>[ \t]?)+/;
+
+export function originalSubtitleSpan(body: string, transcripts: string[]): [number, number] | undefined {
+	let offset = 0;
+	const lines = body.split('\n').map(line => {
+		const prefix = quotePrefix.exec(line)?.[0] ?? '';
+		const start = offset;
+		offset += line.length + 1;
+		return { text: line.slice(prefix.length), depth: prefix.replace(/[^>]/g, '').length, start, end: offset - 1 };
+	});
+	for (const transcript of transcripts) {
+		const plain = transcript.trim();
+		if (!plain) continue;
+		const expected = plain.split('\n');
+		const matches = lines.filter((line, index) => line.text === expected[0] &&
+			expected.every((text, i) => lines[index + i]?.text === text && lines[index + i].depth === line.depth));
+		if (matches.length !== 1) continue;
+		const start = matches[0].start;
+		const end = lines[lines.indexOf(matches[0]) + expected.length - 1].end;
+		return [start, end];
+	}
+}
+
+/** Video body is sourced only from actual extracted subtitles, never page HTML or description.
+ * Preserve a template's exact transcript span when present; otherwise use the source captions.
+ */
+export function videoPreviewMarkdown(extracted: ContentResponse, formattedBody: string, url: string): string {
+	const blocks = transcriptBlocks(extracted, defuddleTranscript(extracted.content), url);
+	const span = originalSubtitleSpan(formattedBody, blocks);
+	return span ? formattedBody.slice(...span) : blocks[0]?.trim() ?? '';
+}

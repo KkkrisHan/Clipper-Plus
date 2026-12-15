@@ -38,6 +38,7 @@ beforeEach(() => {
 	vi.resetModules();
 	vi.clearAllMocks();
 	state = 'ready';
+	tab.url = 'https://example.org/article';
 	success = false;
 	settings.saveBehavior = 'copyToClipboard';
 	document.documentElement.innerHTML = readFileSync('src/popup.html','utf8');
@@ -109,4 +110,29 @@ it('stops a shortcut after failed extraction', async () => {
 	await initializePopup();
 	expect(document.body.classList.contains('has-error')).toBe(true);
 	expect(stat).not.toHaveBeenCalled();
+});
+
+it.each(['ready', 'blocked', 'waiting'])('never renders video description as content (%s)', async videoState => {
+	tab.url = 'https://www.youtube.com/watch?v=8y-pS_nxf6U';
+	state = videoState;
+	extract.mockResolvedValue({ content: '<iframe src="https://www.youtube.com/embed/8y-pS_nxf6U"></iframe><p>Video description</p>',
+		description: 'Video description', extractedContent: {}, subtitleStatus: 'absent' });
+	const { initializePopup } = await import('./popup');
+	await initializePopup();
+	expect(body().value).toBe('');
+});
+
+it('renders source captions only even when the template has unrelated text', async () => {
+	tab.url = 'https://www.youtube.com/watch?v=8y-pS_nxf6U';
+	extract.mockResolvedValue({ content: '<p>Video description</p>', description: 'Video description',
+		extractedContent: { transcript: '**0:01** · Actual caption.' }, subtitleStatus: 'extracted' });
+	const { initializePopup } = await import('./popup');
+	await initializePopup();
+	expect(body().value).toBe('**0:01** · Actual caption.');
+});
+
+it('keeps ordinary webpage template content unchanged', async () => {
+	const { initializePopup } = await import('./popup');
+	await initializePopup();
+	expect(body().value).toBe('PRIVATE-NOTE');
 });
