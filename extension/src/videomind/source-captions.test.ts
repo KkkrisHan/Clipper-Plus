@@ -3,7 +3,7 @@ import Defuddle from 'defuddle';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { captureDefuddleCaptions } from './source-captions';
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 async function extract(url: string, language?: string, captureFetch = true) {
 	const capture = captureDefuddleCaptions(url);
@@ -42,11 +42,11 @@ describe('Defuddle original caption intervals', () => {
 	it.each([
 		{ label: 'valid cues', xml: '<timedtext><body><p t="1250" d="310">Same caption.</p></body></timedtext>', end: 1.56, language: 'ja' },
 		{ label: 'a fresh track at a different YouTube path', path: '/timedtext', xml: '<timedtext><body><p t="1250" d="1230">Same caption.</p></body></timedtext>', end: 2.48, language: 'ja' },
-		{ label: 'a fresh track URL identifies the previous video', path: '/timedtext', freshVideo: 'previous', xml: '<timedtext><body><p t="1250" d="1230">Same caption.</p></body></timedtext>', language: 'ja' },
-		{ label: 'the fresh response redirected to the previous video', redirectVideo: 'previous', xml: '<timedtext><body><p t="1250" d="1230">Same caption.</p></body></timedtext>', language: 'ja' },
+		{ label: 'a fresh track URL identifies the previous video', path: '/timedtext', freshVideo: 'previous', xml: '<timedtext><body><p t="1250" d="1230">Same caption.</p></body></timedtext>', end: 2.17, language: 'en' },
+		{ label: 'the fresh response redirected to the previous video', redirectVideo: 'previous', xml: '<timedtext><body><p t="1250" d="1230">Same caption.</p></body></timedtext>', end: 2.17, language: 'en' },
 		{ label: 'only the fresh track URL identifies the active video', inlineVideo: 'previous', xml: '<timedtext><body><p t="1250" d="310">Same caption.</p></body></timedtext>', end: 1.56, language: 'ja' },
-		{ label: 'the fallback track URL identifies the previous video', inlineVideo: 'previous', xml: '<timedtext><body/></timedtext>', language: 'en' },
-		{ label: 'the fresh URL contradicts the selected language', lang: '&lang=en', xml: '<timedtext><body><p t="1250" d="1230">Same caption.</p></body></timedtext>', language: 'ja' },
+		{ label: 'the fallback track URL identifies the previous video', inlineVideo: 'previous', xml: '<timedtext><body/></timedtext>', noTranscript: true },
+		{ label: 'the fresh URL contradicts the selected language', lang: '&lang=en', xml: '<timedtext><body><p t="1250" d="1230">Same caption.</p></body></timedtext>', end: 2.17, language: 'en' },
 		{ label: 'the translated URL agrees with the selected language', lang: '&lang=en&tlang=JA', xml: '<timedtext><body><p t="1250" d="310">Same caption.</p></body></timedtext>', end: 1.56, language: 'ja' },
 		{ label: 'only cue has the duration attribute first', xml: '<timedtext><body><p d="310" t="1250">Same caption.</p></body></timedtext>', end: 2.17, language: 'en' },
 		{ label: 'ignored and recognized cues in one response', xml: '<timedtext><body><p d="310" t="1250">Same caption.</p><p t="1250" d="875">Same caption.</p></body></timedtext>', end: 2.125, language: 'ja' },
@@ -61,45 +61,56 @@ describe('Defuddle original caption intervals', () => {
 		{ label: 'malformed XML with readable srv3 cues', xml: '<timedtext><body><p t="1250" d="310">Same caption.</p><broken></body></timedtext>', language: 'ja' },
 		{ label: 'malformed XML with readable legacy cues', xml: '<transcript><text start="1.25" dur="0.31">Same caption.</text><broken></transcript>', language: 'ja' },
 	])('uses the selected YouTube track when the player response arrives first ($label)', async ({
-		xml, end, language, path = '/api/timedtext', inlineVideo = 'ordered', freshVideo = 'ordered', redirectVideo, lang = '',
+		xml, end, language, noTranscript, path = '/api/timedtext', inlineVideo = 'ordered', freshVideo = 'ordered', redirectVideo, lang = '',
 	}) => {
 		const url = 'https://www.youtube.com/watch?v=ordered';
 		const inline = `https://www.youtube.com/api/timedtext?v=${inlineVideo}&track=inline`;
 		const fresh = `https://www.youtube.com${path}?v=${freshVideo}&track=fresh${lang}`;
 		const player = (baseUrl: string) => ({ videoDetails: { videoId: 'ordered' },
 			captions: { playerCaptionsTracklistRenderer: { captionTracks: [{ baseUrl, languageCode: baseUrl === fresh ? 'ja' : 'en' }] } } });
+		vi.useFakeTimers();
 		let finishInline!: (response: Response) => void;
-		let finishChapters!: (response: Response) => void;
 		const inlineResponse = new Promise<Response>(resolve => { finishInline = resolve; });
-		const chapters = new Promise<Response>(resolve => { finishChapters = resolve; });
 		const bodyOrder: string[] = [];
-		const captionResponse = (source: string, body: string, onRead: () => void) => {
-			return Object.assign(new Response(body), { text: async () => {
-				bodyOrder.push(source);
-				onRead();
-				return body;
-			} });
-		};
-		const fetch = vi.fn(async (input: string) => {
+		const captionResponse = (source: string, body: string) => Object.assign(new Response(body), {
+			text: async () => { bodyOrder.push(source); return body; },
+		});
+		const fetch = vi.fn(async (input: string, init?: RequestInit) => {
 			if (input === inline) return inlineResponse;
 			if (input === fresh) {
-				const response = captionResponse(fresh, xml, () => finishInline(captionResponse(inline,
-					'<timedtext><body><p t="1250" d="920">Same caption.</p></body></timedtext>',
-					() => finishChapters(Response.json({})))));
+				const response = captionResponse(fresh, xml);
 				if (redirectVideo) Object.defineProperty(response, 'url', { value: fresh.replace(freshVideo, redirectVideo) });
 				return response;
 			}
-			return input.includes('/next?') ? chapters : Response.json(player(fresh));
+			if (input.includes('/next?')) return new Promise<Response>((_, reject) =>
+				init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason), { once: true }));
+			return Response.json(player(fresh));
 		});
 		vi.stubGlobal('fetch', fetch);
 		const capture = captureDefuddleCaptions(url);
 		const doc = new DOMParser().parseFromString(`<script>var ytInitialPlayerResponse = ${JSON.stringify(player(inline))}</script>`, 'text/html');
-		const result = await new Defuddle(doc, { url, fetch: capture.fetch }).parseAsync();
-		expect(fetch.mock.calls.map(([input]) => input).filter(input => input === inline || input === fresh)).toEqual([inline, fresh]);
-		expect(bodyOrder).toEqual([fresh, inline]);
+		const transcriptContext: { signal: AbortSignal; trackUrl?: string } = { signal: new AbortController().signal };
+		const parsing = new Defuddle(doc, { url, fetch: capture.fetch, transcriptContext }).parseAsync();
+		// Drain the player branch independently. Invalid URLs never reach fetch and redirects skip text().
+		await vi.advanceTimersByTimeAsync(0);
+		const validFresh = freshVideo === 'ordered' && lang !== '&lang=en';
+		const validInline = inlineVideo === 'ordered';
+		const requested = fetch.mock.calls.map(([input]) => input).filter(input => input === inline || input === fresh);
+		expect(requested).toEqual([...(validInline ? [inline] : []), ...(validFresh ? [fresh] : [])]);
+		expect(bodyOrder).toEqual(validFresh && !redirectVideo ? [fresh] : []);
+		finishInline(captionResponse(inline, '<timedtext><body><p t="1250" d="920">Same caption.</p></body></timedtext>'));
+		const result = await parsing;
+		expect(fetch.mock.calls.find(([input]) => input.includes('/next?'))?.[1]?.signal?.aborted).toBe(true);
+		if (noTranscript) {
+			expect(result.variables?.transcript).toBeUndefined();
+			expect(transcriptContext.trackUrl).toBeUndefined();
+			return;
+		}
+		expect(transcriptContext.trackUrl).toBe(language === 'ja' ? fresh : inline);
+		if (language === 'en') expect(bodyOrder[bodyOrder.length - 1]).toBe(inline);
 		expect(result.language).toBe(language);
 		expect(result.variables?.transcript).toContain('Same caption.');
-		expect(capture.select(result.content, result.variables?.transcript, result.language))
+		expect(capture.select(result.content, result.variables?.transcript, result.language, transcriptContext.trackUrl))
 			.toEqual(end === undefined ? undefined : [{ start: 1.25, end, text: 'Same caption.' }]);
 	});
 
@@ -107,7 +118,7 @@ describe('Defuddle original caption intervals', () => {
 		'https://www.youtube.com/watch?v=current',
 		'https://www.youtube.com/shorts/current?v=previous-video',
 		'https://youtu.be/current?v=previous-video',
-	])('leaves the stale inline fallback unverified on %s', async url => {
+	])('rejects the stale inline fallback before fetching on %s', async url => {
 		const baseUrl = 'https://www.youtube.com/api/timedtext?v=previous-video';
 		const player = {
 			videoDetails: { videoId: 'previous-video' },
@@ -120,9 +131,10 @@ describe('Defuddle original caption intervals', () => {
 		const capture = captureDefuddleCaptions(url);
 		const doc = new DOMParser().parseFromString(`<script>var ytInitialPlayerResponse = ${JSON.stringify(player)}</script>`, 'text/html');
 		const result = await new Defuddle(doc, { url, fetch: capture.fetch }).parseAsync();
-		expect(result.variables?.transcript).toContain('Same caption.');
+		expect(result.variables?.transcript).toBeUndefined();
+		expect(result.content).not.toContain('Same caption.');
 		expect(capture.select(result.content, result.variables?.transcript, result.language)).toBeUndefined();
-		expect(fetch.mock.calls.filter(([input]) => input === baseUrl)).toHaveLength(1);
+		expect(fetch.mock.calls.filter(([input]) => input === baseUrl)).toHaveLength(0);
 	});
 
 	it('retains Bilibili source cues across tracking URLs and return navigation by video part and language', async () => {

@@ -130,7 +130,7 @@ function nativeTracks(url: URL, signal: AbortSignal) {
 }
 
 const previousRows = new WeakMap<Element, string | null>();
-let inFlight: { url: string; cancel: () => void; promise: Promise<Acquisition> } | undefined;
+let inFlight: { url: string; signal: AbortSignal; cancel: () => void; promise: Promise<Acquisition> } | undefined;
 
 // YouTube can keep the old engagement panel mounted through a same-document navigation.
 document.addEventListener('yt-navigate-start', () => {
@@ -141,14 +141,14 @@ document.addEventListener('yt-navigate-start', () => {
 });
 
 export function acquireSubtitles(pageUrl: string): Promise<Acquisition> {
-	if (inFlight?.url === pageUrl) return inFlight.promise;
+	if (inFlight?.url === pageUrl && !inFlight.signal.aborted) return inFlight.promise;
 	inFlight?.cancel();
 	const controller = new AbortController();
 	const cancel = () => controller.abort();
 	const promise = acquire(pageUrl, controller).finally(() => {
 		if (inFlight?.promise === promise) inFlight = undefined;
 	});
-	inFlight = { url: pageUrl, cancel, promise };
+	inFlight = { url: pageUrl, signal: controller.signal, cancel, promise };
 	return promise;
 }
 
@@ -163,12 +163,20 @@ async function acquire(pageUrl: string, controller: AbortController): Promise<Ac
 	const context: NonNullable<DefuddleOptions['transcriptContext']> = {
 		signal, stale: row => previousRows.has(row) && previousRows.get(row) === row.textContent,
 	};
-	const deadline = setTimeout(() => controller.abort(), 8000);
+	let expired = false;
+	const deadline = setTimeout(() => {
+		expired = true;
+		controller.abort();
+	}, 8000);
 	const cancel = () => controller.abort();
 	window.addEventListener('pagehide', cancel, { signal });
 	window.addEventListener('popstate', cancel, { signal });
 	const stopped = new Promise<undefined>(resolve => signal.addEventListener('abort', () => resolve(undefined), { once: true }));
 	const options = { url: pageUrl, fetch: capture.fetch, transcriptContext: context };
+	// A navigation can abort after a cue was queued. Never reparse the replacement page for the old URL.
+	const cancelled = (): Acquisition => ({
+		status: 'unknown', result: new Defuddle(document.implementation.createHTMLDocument(), options).parse(),
+	});
 	const fromNative = ({ cues, language }: NativeCaptions): Acquisition => {
 		context.native = true;
 		controller.abort();
@@ -182,6 +190,7 @@ async function acquire(pageUrl: string, controller: AbortController): Promise<Ac
 		const parsed = defuddle.parseAsync().catch(() => undefined);
 		if (!context.segments) native.watch();
 		const first = await Promise.race([native.loaded, parsed, stopped]);
+		if (signal.aborted && !expired) return cancelled();
 		if (first && 'cues' in first) return fromNative(first);
 		const result = first ?? defuddle.parse();
 		const transcript = result.variables?.transcript;
@@ -192,6 +201,7 @@ async function acquire(pageUrl: string, controller: AbortController): Promise<Ac
 		const platformAbsent = youtube ? context.absent : bilibili && capture.discovery.absent;
 		if (native.pending && !signal.aborted && (!platformAbsent || native.available)) {
 			const late = await Promise.race([native.loaded, native.untilSettled(), stopped]);
+			if (signal.aborted && !expired) return cancelled();
 			if (late) return fromNative(late);
 		}
 		const video = currentVideo(url);

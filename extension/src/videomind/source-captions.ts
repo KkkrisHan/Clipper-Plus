@@ -111,7 +111,11 @@ export function captureDefuddleCaptions(pageUrl: string, signal?: AbortSignal) {
 			// Defuddle reads caption XML via text() and its other YouTube responses via json().
 			response.text = async () => {
 				const xml = await read();
-				Object.assign(track, youtubeCues(xml));
+				const parsed = youtubeCues(xml);
+				// Defuddle uses parseFloat for legacy starts, so e.g. "12oops" would render as 0:12.
+				// Reject that source before its rendered timestamps can bypass cue validation.
+				if (parsed.cues.some(cue => cue.start === undefined)) return '';
+				Object.assign(track, parsed);
 				if (track.cues.length) {
 					const source = response.url ? new URL(response.url) : url;
 					track.unverifiedCues = !source.hostname.endsWith('.youtube.com') ||

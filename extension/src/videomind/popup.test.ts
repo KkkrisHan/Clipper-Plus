@@ -33,6 +33,7 @@ let cacheLookupFails: boolean;
 let beforeCacheReply: (() => Promise<void>) | null;
 let selectedUiLanguage: string | undefined;
 let backendUiLanguage: 'en' | 'zh-CN' | 'ja';
+let acquisition: 'absent' | 'failed' | 'unknown' | undefined;
 let originalTranscript: unknown;
 let originalContent: string;
 let originalSubtitles: OriginalSubtitle[] | undefined;
@@ -49,7 +50,7 @@ beforeEach(async () => {
 	startCalls = 0; beforeStartReply = null;
 	statusCalls = 0; delayedStatusCall = null; timedOutStatusCall = null; resolveDelayedStatus = null;
 	activeUrl = 'https://youtube.com/watch?v=abc';
-	originalTranscript = ''; originalExtractionCalls = 0;
+	acquisition = 'absent'; originalTranscript = ''; originalExtractionCalls = 0;
 	originalContent = ''; originalSubtitles = undefined;
 	openWindow.mockReset();
 	reloadPopup.mockReset();
@@ -222,7 +223,10 @@ async function open(clipping?: string): Promise<void> {
 	markOriginalPopupReady();
 	await initializeVideoPopupIfNeeded(activeUrl, async () => {
 		originalExtractionCalls += 1;
-		return { title: 'A video', author: 'Channel', description: 'Description', published: '2026-07-03',
+		const extracted = originalSubtitles?.length || (typeof originalTranscript === 'string' && originalTranscript);
+		return { ...(extracted ? { subtitleStatus: 'extracted', subtitleLanguage: 'en' }
+			: acquisition ? { subtitleStatus: acquisition } : {}),
+			title: 'A video', author: 'Channel', description: 'Description', published: '2026-07-03',
 			content: originalContent, originalSubtitles, extractedContent: { transcript: originalTranscript } } as any;
 	}, undefined, reloadPopup);
 }
@@ -862,11 +866,57 @@ describe('Video integration in the upstream popup', () => {
 		expect(document.getElementById('download-original')).toBeNull();
 	});
 
-	it('starts Whisper directly when the original YouTube extractor has no transcript', async () => {
+	it.each(['failed', 'unknown', undefined] as const)('requires consent before Whisper for status %s', async status => {
+		acquisition = status;
+		await open();
+		expect(document.getElementById('confirmation')?.hidden).toBe(false);
+		expect(document.getElementById('confirmation-title')?.textContent).toContain(
+			status === 'failed' ? 'Subtitles were found but could not be read' : 'Could not verify whether subtitles are available');
+		expect(document.getElementById('no')?.textContent).toBe('Retry');
+		expect(document.getElementById('yes')?.textContent).toBe('Yes, transcribe audio');
+		expect(startCalls).toBe(0);
+		click('yes');
+		await vi.waitFor(() => expect(calls).toContain('START_TRANSCRIPTION'));
+		expect(startCalls).toBe(1);
+		expect(requests.find(r => r.type === 'START_TRANSCRIPTION')?.payload).not.toHaveProperty('subtitleProblem');
+	});
+
+	it('reacquires after a failed read and offers the recovered original', async () => {
+		acquisition = 'failed';
+		await open();
+		click('no');
+		expect(reloadPopup).toHaveBeenCalledTimes(1);
+		close();
+		originalSubtitles = [{ start: 0, text: 'Recovered' }];
+		await open();
+		expect(originalExtractionCalls).toBe(2);
+		expect(startCalls).toBe(0);
+		expect(document.getElementById('no')?.textContent).toBe('No, use original subtitles');
+		click('yes');
+		await vi.waitFor(() => expect(calls).toContain('START_TRANSCRIPTION'));
+		expect(requests.find(r => r.type === 'START_TRANSCRIPTION')?.payload).not.toHaveProperty('original_subtitles');
+	});
+
+	it.each(['yes', 'no'])('recovers an unavailable restart source via %s', async button => {
+		current = { task_id: 'failed-source', kind: 'transcription', state: 'FAILED', source_url: activeUrl,
+			stages: [], message: '', result: null, error: { code: 'VIDEO_REPROCESS_SOURCE_UNAVAILABLE', message: '', retryable: true } };
+		await open();
+		expect(document.getElementById('confirmation')?.hidden).toBe(false);
+		expect(document.getElementById('no')?.textContent).toBe('Retry');
+		expect(startCalls).toBe(0);
+		click(button);
+		await vi.waitFor(() => expect(calls).toContain('START_TRANSCRIPTION'));
+		const payload = requests.find(r => r.type === 'START_TRANSCRIPTION')!.payload;
+		expect(payload.restart).toEqual({ failed_task_id: 'failed-source' });
+		expect(payload.force_whisper).toBe(button === 'yes' ? true : undefined);
+	});
+
+	it('starts Whisper directly when YouTube confirms subtitles are absent', async () => {
 		await open();
 		await vi.waitFor(() => expect(calls).toContain('START_TRANSCRIPTION'));
 		await vi.waitFor(() => expect((document.getElementById('note-content-field') as HTMLTextAreaElement).value).toContain('Spoken words'));
 		expect(calls).not.toContain('VIDEO_INSPECT');
+		expect(document.getElementById('confirmation')?.hidden).toBe(true);
 		expect(requests.find(r => r.type === 'START_TRANSCRIPTION')?.payload.metadata).toMatchObject({ author: 'Channel' });
 		expect(requests.find(r => r.type === 'START_TRANSCRIPTION')?.payload.metadata).toMatchObject({ description: 'Description' });
 		expect(requests.find(r => r.type === 'START_TRANSCRIPTION')?.payload.metadata).not.toHaveProperty('markdown');
@@ -889,13 +939,14 @@ describe('Video integration in the upstream popup', () => {
 		backendUiLanguage = language;
 		startError = { code, message: 'Raw backend message with sensitive data', retryable: false };
 		await open();
+		expect(calls).toContain('START_TRANSCRIPTION');
 		await vi.waitFor(() => expect(errorAlert().textContent).toBe(message));
 		expect(errorAlert().hidden).toBe(false);
 		expect(errorAlert().textContent).not.toContain(code);
 		expect(errorAlert().textContent).not.toContain(',');
 	});
 
-	it('falls back to the English message when the selected language has no translation', async () => {
+	it('uses the Japanese INVALID_URL translation instead of the raw Engine error', async () => {
 		backendUiLanguage = 'ja';
 		startError = { code: 'INVALID_URL', message: 'Raw backend message', retryable: false };
 		await open();
@@ -905,10 +956,15 @@ describe('Video integration in the upstream popup', () => {
 	});
 
 	it('does not mistake caption track metadata for extracted subtitle text', async () => {
+		acquisition = 'failed';
 		originalTranscript = { tracks: [{ language: 'en', url: 'https://example.com/caption' }] };
 		await open();
 		expect(calls).not.toContain('VIDEO_INSPECT');
-		expect(calls).toContain('START_TRANSCRIPTION');
+		expect(calls).not.toContain('START_SUBTITLE_PROCESSING');
+		expect(calls).not.toContain('START_TRANSCRIPTION');
+		expect(document.getElementById('no')?.textContent).toBe('Retry');
+		click('yes');
+		await vi.waitFor(() => expect(calls).toContain('START_TRANSCRIPTION'));
 		expect((document.getElementById('confirmation') as HTMLElement).hidden).toBe(true);
 	});
 
@@ -936,12 +992,12 @@ describe('Video integration in the upstream popup', () => {
 		expect(calls[0]).toBe('GET_TASK_STATUS');
 		expect(progressList().hidden).toBe(true);
 		expect(calls).not.toContain('VIDEO_INSPECT');
-		finishExtraction({ extractedContent: { transcript: '**0:01** · Caption text' } });
+		finishExtraction({ subtitleStatus: 'extracted', extractedContent: { transcript: '**0:01** · Caption text' } });
 		await opening;
 		expect((document.getElementById('confirmation') as HTMLElement).hidden).toBe(false);
 	});
 
-	it('waits for a successful upstream extraction before treating a missing transcript as absent', async () => {
+	it('waits for explicit upstream confirmation of absence before starting Whisper', async () => {
 		let finishExtraction!: (content: any) => void;
 		const extraction = new Promise<any>(resolve => { finishExtraction = resolve; });
 		const { initializeVideoPopupIfNeeded, markOriginalPopupReady } = await import('./popup');
@@ -950,13 +1006,14 @@ describe('Video integration in the upstream popup', () => {
 		await vi.waitFor(() => expect(calls).toContain('GET_CACHED_MARKDOWN'));
 		expect(calls[0]).toBe('GET_TASK_STATUS');
 		expect(calls).not.toContain('START_TRANSCRIPTION');
-		finishExtraction({ title: 'Video', extractedContent: {} });
+		finishExtraction({ title: 'Video', subtitleStatus: 'absent', extractedContent: {} });
 		await opening;
 		expect(calls).toContain('START_TRANSCRIPTION');
 	});
 
-	it.each(['manual', 'automatic'])('uses the original %s transcript to confirm Whisper without inspection', async _kind => {
-		originalTranscript = '**0:01** · Spoken subtitle text';
+	it.each(['Markdown', 'cue'])('offers original %s subtitles without inspection', async kind => {
+		if (kind === 'Markdown') originalTranscript = '**0:01** · Spoken subtitle text';
+		else originalSubtitles = [{ start: 1, text: 'Spoken subtitle text' }];
 		await open();
 		await vi.waitFor(() => expect((document.getElementById('confirmation') as HTMLElement).hidden).toBe(false));
 		expect(calls).not.toContain('VIDEO_INSPECT');
@@ -979,6 +1036,7 @@ describe('Video integration in the upstream popup', () => {
 		const starts = requests.filter(r => r.type === 'START_SUBTITLE_PROCESSING');
 		expect(starts).toHaveLength(1);
 		expect(starts[0].payload.original_subtitles).toEqual(originalSubtitles);
+		expect(starts[0].payload.metadata).toMatchObject({ subtitle_language: 'en', author: 'Channel' });
 		expect(starts[0].payload.metadata).not.toHaveProperty('original_transcript');
 		expect(progressList().hidden).toBe(false);
 		expect(editor().hidden).toBe(true);
@@ -987,9 +1045,10 @@ describe('Video integration in the upstream popup', () => {
 	it.each([
 		['en', 'cannot be reliably aligned', 'Yes, transcribe', 'No, give up diarization'],
 		['zh-CN', '无法可靠地与说话人区间对齐', '是，转录音频', '否，放弃说话人识别'],
+		['zh-TW', '無法可靠地與說話者區間對齊', '是，轉錄音訊', '否，放棄說話者識別'],
 		['ja', '話者の区間に正確に対応させられません', 'はい、文字起こし', 'いいえ、話者識別を行わない'],
 	])('restores the localized subtitle decision in the progress area (%s)', async (language, prompt, yesLabel, noLabel) => {
-		backendUiLanguage = language as typeof backendUiLanguage;
+		selectedUiLanguage = language;
 		current = { task_id: 'waiting', kind: 'transcription', source_url: activeUrl,
 			state: 'WAITING_FOR_SUBTITLE_DECISION', stages: [completedStage('download'), completedStage('diarization')], message: '', error: null, result: null };
 		await open();

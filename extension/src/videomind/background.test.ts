@@ -145,6 +145,31 @@ describe('Clipper Plus Native bridge', () => {
 		expect(nativeRequests).toEqual([request]);
 	});
 
+	it('maps Traditional Chinese to the supported native language on cache reads', async () => {
+		chrome.i18n.getUILanguage = () => 'zh-Hant-TW';
+		await dispatch(read);
+		expect(nativeRequests).toEqual([{ ...read, payload: { url, ui_language: 'zh-CN' } }]);
+	});
+
+	it.each([true, false])('resolves a failed restart with explicit Whisper = %s', async force => {
+		const metadata = { title: 'Clip' };
+		const source = { url, metadata, original_subtitles: [{ start: 1, text: 'Recovered' }] };
+		const readSource = vi.fn().mockResolvedValue(source);
+		chrome.tabs = { get: vi.fn().mockResolvedValue({ url }) } as unknown as typeof chrome.tabs;
+		(await import('./background')).installVideoMindBridge(readSource);
+		sendNativeMessage.mockImplementationOnce((_host, request, reply) => {
+			nativeRequests.push(request);
+			reply({ id: request.id, status: 'accepted', data: { task_id: 'new' } });
+		});
+		const payload = { url, metadata, restart: { failed_task_id: 'old' } };
+		await dispatch({ id: 'retry', type: 'START_TRANSCRIPTION', payload: { ...payload, source_tab_id: 7, force_whisper: force } });
+		await vi.waitFor(() => expect(nativeRequests).toHaveLength(2));
+		expect(nativeRequests[0].payload).toEqual(payload);
+		expect(readSource).toHaveBeenCalledTimes(force ? 0 : 1);
+		expect(nativeRequests[1]).toMatchObject({ type: 'RESOLVE_VIDEO_SOURCE' });
+		expect(nativeRequests[1].payload).toEqual({ task_id: 'new', source: force ? { url, metadata } : source });
+	});
+
 	it('accepts a restart before collecting captions and resolves only the confirmed source', async () => {
 		const url = 'https://example.com/video';
 		const readSource = vi.fn();
