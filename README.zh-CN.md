@@ -100,6 +100,10 @@ Clipper Plus 基于 [Obsidian Web Clipper](https://github.com/obsidianmd/obsidia
 - **是，转录音频**　保存说话人识别结果，使用faster-whisper进行转录以获得词级时间戳，完成后重新对齐
 - **否，放弃说话人识别**　显示原字幕
 
+<p align="center">
+  <img src="assets/align-choice.png" width="350" alt="原字幕无法与说话人区间对齐时，扩展弹窗提供转录音频和放弃说话人识别两个选项。">
+</p>
+
 <br>
 
 ### 完整的任务流程
