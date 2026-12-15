@@ -286,7 +286,7 @@ B. 手动准备依赖（进阶）</summary>
 
 在浏览器的扩展管理页面移除 Clipper Plus。如果还安装了 Windows 引擎，**请先将整个项目目录备份到该目录之外**。卸载程序会删除该目录，包括历史记录、模型、其他文件和 `.git`。
 
-双击 `uninstall.bat` 查看命令，再从项目目录之外的终端带 `--from-terminal` 参数执行。[卸载与恢复说明](setup/UNINSTALL.zh-CN.md)
+双击 `uninstall.bat` 查看命令，再从项目目录之外的终端带 `--from-terminal` 参数执行。
 
 ---
 
