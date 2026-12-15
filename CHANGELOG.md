@@ -6,11 +6,11 @@
 
 The [extension manifest](extension/src/manifest.chromium.json) identifies this checkout as 0.1.4. See [Getting started](README.md#getting-started) for build and download options.
 
-- **Transcription.** Switch Whisper models from Settings, adjust CPU threads and batch size, and use word timings to split longer speech into readable passages.
+- **Local transcription.** Switch Whisper models in Settings and adjust CPU threads and batch size. Transcription uses word-level timestamps to split longer speech into readable passages.
 - **Speaker diarization.** Label individual and overlapping voices locally. Keep original subtitles when their timing fits, or choose Whisper when it doesn't.
 - **Video notes.** Review and edit properties and text, revisit a completed clip and reprocess it. Export edited notes before replacing saved results.
-- **Installation.** [Windows Setup](setup/SETUP.md) prepares local tools and models. The [uninstaller](setup/UNINSTALL.md) checks project ownership and reports remaining file locks.
-- **Packaging.** A single Chromium (Chrome / Edge) build produces a versioned ZIP. Windows Setup registers the native host for Chrome.
+- **Installation and uninstallation.** [Windows Setup](setup/SETUP.md) prepares local tools and models. The [uninstaller](README.md#uninstallation) checks component ownership and reports remaining file locks.
+- **Extension packaging.** Only the Chromium (Chrome / Edge) build is provided, producing a versioned ZIP. Windows Setup registers the native host for Chrome.
 
 ## Earlier releases
 
