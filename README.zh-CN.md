@@ -123,99 +123,57 @@ Clipper Plus 基于 [Obsidian Web Clipper](https://github.com/obsidianmd/obsidia
 
 0.1.4 仅提供 **Chromium（Chrome / Edge）** 扩展构建。普通网页剪藏无需本地引擎。
 
-如需完整的视频处理功能，请使用 **64 位 Windows 10 或 11 和 Chrome**。在 Edge 能回退查找 Chrome 通信程序注册项的情况下，也可显式传入 Edge 扩展 ID，但请在自己的设备上验证连接。第 3、4 步仅适用于 Windows 引擎。
+如需完整的视频处理功能，请使用 **64 位 Windows 10 或 11 和 Chrome或Edge浏览器**。
 
 ### 1. 获取 Clipper Plus
 
-选一种方式获取文件，将项目放在固定、可写的独立文件夹中。
-
 #### A. 从源码构建
 
-安装 [Git](https://git-scm.com/downloads) 和带 npm 的 [Node.js](https://nodejs.org/en/download)，在 PowerShell 运行以下命令。建议使用 Node.js 24 作为构建环境。macOS 或 Linux 用户可使用对应的 `cd` 命令，但本地引擎仍须在 Windows 上运行。
+安装 Git 和 npm ，在 PowerShell 运行以下命令。建议使用 Node.js 24 作为构建环境。
 
 ```powershell
 git clone https://github.com/KkkrisHan/Clipper-Plus.git
-Set-Location .\Clipper-Plus\extension
+Set-Location .\extension
 npm ci
 npm run build
-Set-Location ..
 ```
 
 #### B. 从 Releases 下载
 
-在 [Releases](https://github.com/KkkrisHan/Clipper-Plus/releases) 下载对应浏览器的扩展压缩包。如需 Windows 引擎，再下载同一版本的 **Source code (zip)**。将源码和扩展分别解压到固定文件夹；包含 `setup` 和 `extension` 的源码文件夹就是项目根目录。使用预构建扩展无需安装 Node.js。
-
-<details>
-<summary>应该下载哪个扩展压缩包？</summary>
-
-构建 0.1.4 时，`extension/builds/` 下会生成以下文件。
-
-| 浏览器 | 扩展压缩包 |
-| --- | --- |
-| Chrome 和 Edge | `clipper-plus-0.1.4-chromium.zip` |
-
-如果发布页没有配套的压缩包，请从源码构建。[v0.1.3](https://github.com/KkkrisHan/Clipper-Plus/releases/tag/v0.1.3) 的 `dist.zip` 仅适用于该旧版本。
+在 [Releases](https://github.com/KkkrisHan/Clipper-Plus/releases) 下载扩展压缩包，再下载同一版本的 **Source code (zip)**。将源码和扩展分别解压到固定文件夹。
 
 </details>
 
 ### 2. 加载浏览器扩展
 
-从源码构建时，在 `extension/` 下找到对应目录。下载压缩包时，找到解压后直接包含 `manifest.json` 的文件夹。
+从源码构建时，在 `extension/` 下找到dist_chromium。下载压缩包时，找到解压后直接包含 `manifest.json` 的文件夹。
 
 | 浏览器 | 加载方式 |
 | --- | --- |
 | Chrome | 打开 `chrome://extensions/`，启用开发者模式。选择「加载已解压的扩展程序」，打开 `dist_chromium`。 |
-| Edge | 打开 `edge://extensions/`，启用开发人员模式。选择「[加载解压缩的扩展](https://learn.microsoft.com/en-us/microsoft-edge/extensions/getting-started/extension-sideloading)」，打开 `dist_chromium`。 |
+| Edge | 打开 `edge://extensions/`，启用开发人员模式。选择「加载解压缩的扩展」，打开 `dist_chromium`。 |
 
 
-### 3. 配置本地引擎
+### 3. 安装依赖与配置本地引擎
 
 #### A. 直接运行 Setup
 
-在项目根目录打开 PowerShell。[安装指南](setup/SETUP.zh-CN.md) 按顺序说明每次检查、下载和提问。在询问是否确认安装之前，启动脚本就可能安装依赖。
-
-使用 Edge 时，请先[指定 Edge 扩展 ID](setup/SETUP.zh-CN.md#扩展-id)。使用 Chrome 时，直接运行以下命令即可自动检测。
-
-```powershell
-.\setup\start_engine.bat
-```
-
-1. 核对扩展 ID，确认安装。
-2. 选择 Whisper 模型，默认是 Small。
-3. 如需区分说话人，先[准备模型授权](setup/SETUP.zh-CN.md#说话人模型授权)，再在 `Use speaker diarization?` 处选择 Yes。也可以稍后启用。
+双击运行.\setup\start_engine.bat，跟随指引安装。[它会...](setup/SETUP.zh-CN.md) 
 
 <details>
-<summary>B. 手动准备依赖（进阶）</summary>
+<summary>
+B. 手动准备依赖（进阶）</summary>
 
 - [ ] 64 位 Windows 10 或 11、Windows PowerShell 5.1，已加载扩展。
 - [ ] 项目目录可写，至少有 3 GiB 可用空间，较大模型需要[额外空间](#配置)，首次下载时可联网。
 - [ ] Microsoft Visual C++ x64 运行库、64 位 Python 3.11–3.13、pip、venv 和 pywin32。
-- [ ] PATH 中的 FFmpeg 和 FFprobe。Deno 2.3.0 或更新版本可自行准备，也可由 Setup 下载。
-- [ ] 如需区分说话人，已取得[模型访问权限](setup/SETUP.zh-CN.md#说话人模型授权)。
-
-如果 PATH 中已有兼容的 Python，可以直接执行[只读诊断](setup/SETUP.zh-CN.md#只读诊断)。
-
-```powershell
-python .\setup\main.py --check
-```
-
-首次安装前，提示缺少项目虚拟环境属于正常情况。手动安装清单中的依赖后，可以运行常规启动脚本（推荐），也可以从项目根目录使用已准备好的 Python 直接进入安装流程：
-
-```powershell
-python .\setup\main.py --install
-```
-
-Edge 用户需追加 `--extension-id` 和当前扩展 ID。直接调用 Python 会跳过 bootstrap 的检查与自动安装系统依赖，但仍会运行交互式 Setup，准备项目环境和模型、注册通信程序并启动引擎。这不是完全手动安装引擎。
-
+- [ ] PATH 中的 FFmpeg 和 FFprobe。Deno 2.3.0 或更新版本。
+- [ ] 运行.\setup\start_engine.bat,检查是否齐全然后跟随指引配置本地引擎
 </details>
 
 ### 4. 验证安装
 
 看到 `[OK] Background Engine READY` 和 `Setup is complete.` 后即可关闭终端。
-
-1. 打开一段简短的公开视频，点击 Clipper Plus。
-2. 如果出现字幕选择，点击「是，转录音频」，等待正文中出现 Transcript。
-3. 选择「保存文件...」，打开 Markdown 文件，检查时间戳，以及启用后实际成功生成的说话人标签。
 
 <br>
 
@@ -223,14 +181,8 @@ Edge 用户需追加 `--extension-id` 和当前扩展 ID。直接调用 Python �
 
 ## 使用方法
 
-**保存视频笔记**<br>
-在弹窗里校对正文、标题和来源，选择「添加到 Obsidian」「复制到剪贴板」或「保存文件...」。
-
-**回看视频**<br>
-回到原视频页面，或打开「设置 → 历史记录」。请先导出手动修改的内容，再点「重新处理」。重新处理可能替换正文和属性。检测到编辑冲突时，引擎会拒绝替换结果，失败或取消时则保留之前的缓存结果。为已有的无标签笔记添加说话人标注属于另一种操作，会保留原有属性。请提前导出需要保留的内容。
-
 **剪藏文章**<br>
-在网页上打开扩展，选择模板，调整选区或高亮后保存。
+在网页上直接点击扩展
 
 ## 配置
 
