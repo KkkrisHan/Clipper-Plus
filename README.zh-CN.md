@@ -12,7 +12,7 @@
   <strong>剪藏网页，把对话变成可搜索的 Markdown 笔记。</strong>
 </p>
 <p align="center">
-  将文章与视频转录稿保存为可编辑的 Markdown。基于Obsidian Web Clipper，使用本地 Whisper 转录，和可选的使用pyannote-onnx说话人标注，导出文件或发送到 Obsidian。
+  将文章与视频转录稿保存为可编辑的 Markdown。使用本地 Whisper 转录，和可选的使用pyannote-onnx说话人标注，导出文件或发送到 Obsidian。
 </p>
 
 <p align="center">
