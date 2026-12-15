@@ -20,6 +20,31 @@ type CachedResponse = {
 	edit_error?: { leaf: EditableLeaf; error: SafeError };
 };
 type TaskStatus = { task: Task | null; matches_source?: boolean };
+export type RuntimeLookup = {
+	snapshot?: TaskStatus; cached?: CachedResponse; statusError?: unknown; cacheError?: unknown;
+};
+
+function matchesPage(snapshot: TaskStatus | undefined, url: string): boolean {
+	return !!snapshot?.task && (snapshot.matches_source ?? snapshot.task.source_url === url);
+}
+
+/** The runtime is queried before source classification or extraction. */
+export async function lookupRuntime(url: string): Promise<RuntimeLookup> {
+	if (!/^https?:\/\//i.test(url)) return {};
+	let snapshot: TaskStatus;
+	try {
+		snapshot = await request<TaskStatus>('GET_TASK_STATUS', { url, structured: true });
+	} catch (statusError) { return { statusError }; }
+	if (matchesPage(snapshot, url) && snapshot.task && !terminal(snapshot.task)) return { snapshot };
+	try {
+		const cached = await request<CachedResponse>('GET_CACHED_MARKDOWN', { url, structured: true });
+		return { snapshot, cached };
+	} catch (cacheError) { return { snapshot, cacheError }; }
+}
+
+export function runtimeOwnsPage(runtime: RuntimeLookup, url: string): boolean {
+	return !!(runtime.cached?.entry || runtime.cached?.active_task || runtime.cached?.source_task || matchesPage(runtime.snapshot, url));
+}
 const awaitingSubtitleDecision = 'WAITING_FOR_SUBTITLE_DECISION';
 const awaitingSubtitleChoice = 'WAITING_FOR_SUBTITLE_CHOICE';
 const waitsForSubtitles = (current: Task | null) =>
@@ -636,14 +661,7 @@ function resumeTask(current: Task, url: string, epoch: number): void {
 }
 
 async function readCached(url: string, stillObserving: () => Promise<boolean>): Promise<CachedResponse | undefined> {
-	const read = () => request<CachedResponse>('GET_CACHED_MARKDOWN', { url, structured: true });
-	let cached = await read();
-	if (cached.entry && !cached.active_task && !originalPopupReadySignalled) {
-		await originalPopupReady;
-		if (!await stillObserving()) return;
-		// The upstream editor may take seconds to initialize. Recheck before painting saved text.
-		cached = await read();
-	}
+	const cached = await request<CachedResponse>('GET_CACHED_MARKDOWN', { url, structured: true });
 	if (await stillObserving()) return cached;
 }
 
@@ -749,7 +767,7 @@ function attachVideoControls(): void {
 export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined,
 	getOriginalContent: () => Promise<ContentResponse | null>, onVideoReady: () => void = () => {},
 	reload: () => void = () => window.location.reload(),
-	detection?: Promise<TranscriptionInput | null>): Promise<void> {
+	detection?: Promise<TranscriptionInput | null>, runtimeLookup?: Promise<RuntimeLookup>): Promise<void> {
 	const epoch = nextGeneration();
 	reloadPopup = reload;
 	popupOpenedAt = performance.now();
@@ -760,10 +778,16 @@ export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined
 	const pageUrl = activeUrl || tab?.url || '';
 	measure('active_url', urlStarted);
 	if (!pageUrl || !/^https?:\/\//i.test(pageUrl) || (tab?.url && pageUrl !== tab.url)) return;
+	const runtimeStarted = performance.now();
+	const runtime = await (runtimeLookup ?? lookupRuntime(pageUrl));
+	measure('runtime_lookup', runtimeStarted);
+	measure('T1_history_lookup_completed', popupOpenedAt);
 	const detectionStarted = performance.now();
-	const candidate = await (detection ?? detectVideoPage(tab));
+	const candidate = runtimeOwnsPage(runtime, pageUrl)
+		? { url: pageUrl, metadata: { title: tab?.title || '', url: pageUrl } }
+		: await (detection ?? detectVideoPage(tab));
 	measure('page_type_detection', detectionStarted);
-	if (!candidate || !tab.id || candidate.url !== pageUrl || epoch !== generation) return;
+	if (!candidate || !tab?.id || candidate.url !== pageUrl || epoch !== generation) return;
 	const tabId = sourceTabId = tab.id;
 	sourceUrl = pageUrl;
 	if (!await currentTabStillMatches(pageUrl, epoch)) return;
@@ -822,7 +846,7 @@ export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined
 		measure('task_progress_rendered', popupOpenedAt);
 	};
 
-	const loadVideo = async (operation: number, current: Task | null, matchesSource: boolean) => {
+	const loadVideo = async (operation: number, current: Task | null, matchesSource: boolean, initial?: RuntimeLookup) => {
 		clearError();
 		let settled = matchesSource && current?.state === 'CANCELLED' ? current : null;
 		const failed = matchesSource && current?.state === 'FAILED' ? current : null;
@@ -834,7 +858,8 @@ export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined
 			const cacheStarted = performance.now();
 			let cached: CachedResponse | undefined;
 			try {
-				cached = await readCached(pageUrl, () => currentTabStillMatches(pageUrl, operation));
+				if (initial?.cacheError) throw initial.cacheError;
+				cached = initial ? initial.cached : await readCached(pageUrl, () => currentTabStillMatches(pageUrl, operation));
 			} catch (error) {
 				if (failed && await currentTabStillMatches(pageUrl, operation)) {
 					stopFailedTask(failed);
@@ -845,7 +870,6 @@ export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined
 				setError(error, false);
 			}
 			measure('cache_lookup', cacheStarted);
-			measure('T1_history_lookup_completed', popupOpenedAt);
 			if (!await currentTabStillMatches(pageUrl, operation)) return;
 			if (!cached?.entry && cached?.unsaved) showDrafts(cached.unsaved);
 			if (cached?.active_task) {
@@ -870,7 +894,11 @@ export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined
 
 			if (settled) {
 				displayTask(settled);
+				localize();
+				element('confirmation').hidden = false;
+				updateControls();
 				onVideoReady();
+				return;
 			}
 			if (!await prepareInput(operation) || operation !== generation) {
 				if (operation === generation) await restoreEditor(operation, new NativeError('VIDEO_REPROCESS_SOURCE_UNAVAILABLE', text.failed));
@@ -882,10 +910,10 @@ export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined
 				updateControls();
 				return;
 			}
-			if (hasTranscript || pending?.subtitleProblem || settled) {
+			if (hasTranscript || pending?.subtitleProblem) {
 				localize();
 				element('confirmation').hidden = false;
-				if (!settled) setStatus(element('confirmation-title').textContent || text.confirm);
+				setStatus(element('confirmation-title').textContent || text.confirm);
 				updateControls();
 			} else await startProcessing(false, operation);
 		} catch (error) {
@@ -947,10 +975,14 @@ export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined
 	};
 
 	processVideo.onclick = () => retryTask();
-	element('yes').onclick = () => {
+	element('yes').onclick = async () => {
 		if (waitsForSubtitles(task)) void resolveSubtitleDecision(true);
 		else if (failedSource()) void retryTask(true);
-		else void startProcessing(false);
+		else if (task?.state === 'CANCELLED' && !pending) {
+			const operation = generation;
+			if (await prepareInput(operation)) void startProcessing(false, operation);
+			else await restoreEditor(operation, new NativeError('VIDEO_REPROCESS_SOURCE_UNAVAILABLE', text.failed));
+		} else void startProcessing(false);
 	};
 	element('no').onclick = () => {
 		if (waitsForSubtitles(task)) void resolveSubtitleDecision(false);
@@ -996,17 +1028,14 @@ export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined
 		}
 	};
 
-	const observe = async (retry = true): Promise<void> => {
-		let snapshot: TaskStatus;
-		const statusStarted = performance.now();
-		try {
-			snapshot = await request<TaskStatus>('GET_TASK_STATUS', { url: pageUrl, structured: true });
-			measure('task_status_lookup', statusStarted);
-		} catch (error) {
+	const observe = async (initial: RuntimeLookup, retry = true): Promise<void> => {
+		const snapshot = initial.snapshot;
+		if (!snapshot) {
+			const error = initial.statusError;
 			if (!await currentTabStillMatches(pageUrl, epoch)) return;
 			setError(error);
 			if (retry && error instanceof NativeError && error.retryable) {
-				timer = setTimeout(() => { void observe(false); }, 600);
+				timer = setTimeout(async () => { if (epoch === generation) void observe(await lookupRuntime(pageUrl), false); }, 600);
 			} else await restoreEditor(epoch, error);
 			return;
 		}
@@ -1017,8 +1046,8 @@ export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined
 			resume(current, epoch);
 			return;
 		}
-		await loadVideo(epoch, current, matchesSource);
+		await loadVideo(epoch, current, matchesSource, initial);
 	};
-	await observe();
+	await observe(runtime);
 }
 

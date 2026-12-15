@@ -782,6 +782,16 @@ describe('Video integration in the upstream popup', () => {
 		expect(document.querySelectorAll('#popup-header .popup-actions > *').length).toBe(5);
 	});
 
+	it('renders a cached result before upstream initialization, without extracting the page', async () => {
+		seedResult();
+		const extract = vi.fn(() => new Promise<never>(() => {}));
+		const { initializeVideoPopupIfNeeded } = await import('./popup');
+		await initializeVideoPopupIfNeeded(activeUrl, extract);
+		expect(editor().value).toBe(structuredEntry?.result.content);
+		expect(extract).not.toHaveBeenCalled();
+		expect(calls).toEqual(['GET_TASK_STATUS', 'GET_CACHED_MARKDOWN']);
+	});
+
 	it('queries status first and displays a cache hit without video inspection', async () => {
 		cachedEntry = { url: activeUrl, title: '缓存标题', markdown: '# 缓存标题\n\n字幕内容。 🎬', completed_at: '2026-11-09T12:00:00Z', task_id: 'cached-task' };
 		await open();
@@ -809,7 +819,7 @@ describe('Video integration in the upstream popup', () => {
 		activeUrl = 'https://' + path;
 		document.body.insertAdjacentHTML('beforeend', '<article>Ordinary article</article>');
 		await open('# Ordinary article');
-		expect(calls).toEqual([]);
+		expect(calls).toEqual(['GET_TASK_STATUS', 'GET_CACHED_MARKDOWN']);
 		expect(originalExtractionCalls).toBe(0);
 		expect(editor().value).toBe('# Ordinary article');
 		expect(document.getElementById('videomind-controls')?.hidden).toBe(true);
@@ -856,7 +866,7 @@ describe('Video integration in the upstream popup', () => {
 		document.body.insertAdjacentHTML('beforeend',
 			'<meta property="og:video" content=""><meta property="og:type" content="videogame"><iframe src="https://vimeo.com/help"></iframe>');
 		await open();
-		expect(calls).toEqual([]);
+		expect(calls).toEqual(['GET_TASK_STATUS', 'GET_CACHED_MARKDOWN']);
 	});
 
 	it('does not submit an old player when a single-page site navigates to an article', async () => {
@@ -867,7 +877,7 @@ describe('Video integration in the upstream popup', () => {
 		expect(calls).not.toContain('START_TRANSCRIPTION');
 	});
 
-	it('lets ordinary pages use the original popup without waiting for native requests', async () => {
+	it('uses the original popup after a runtime miss on ordinary pages', async () => {
 		activeUrl = 'https://example.com/article';
 		const { initializeVideoPopupIfNeeded } = await import('./popup');
 		const started = performance.now();
@@ -877,7 +887,7 @@ describe('Video integration in the upstream popup', () => {
 		});
 		expect(performance.now() - started).toBeLessThan(100);
 		await result;
-		expect(calls).toEqual([]);
+		expect(calls).toEqual(['GET_TASK_STATUS', 'GET_CACHED_MARKDOWN']);
 		expect(document.getElementById('videomind-controls')?.hasAttribute('hidden')).toBe(true);
 		expect((document.getElementById('note-content-field') as HTMLTextAreaElement).hidden).toBe(false);
 		expect((document.getElementById('transcription-progress') as HTMLElement).hidden).toBe(true);

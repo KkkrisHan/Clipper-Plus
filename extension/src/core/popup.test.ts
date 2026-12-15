@@ -10,6 +10,7 @@ const stat = vi.fn();
 const extract = vi.fn();
 const download = vi.fn();
 const latest = vi.fn();
+const runtime = vi.fn();
 const settings = { vaults:[], propertyTypes:[], openBehavior:'popup', saveBehavior:'copyToClipboard', legacyMode:true };
 let state = 'ready';
 vi.mock('../utils/browser-polyfill', () => ({ default:{
@@ -29,7 +30,8 @@ vi.mock('../managers/inspect-variables', () => ({ updateVariablesPanel:vi.fn() }
 vi.mock('../managers/template-manager', () => ({ loadTemplates:async () => [{ id:'1', name:'Note', path:'', properties:[],
 	behavior:'create', noteNameFormat:'Title', noteContentFormat:'PRIVATE-NOTE' }] }));
 vi.mock('../videomind/popup', () => ({ initializeVideoPopupIfNeeded:async () => {}, videoExportState:() => state,
-	markOriginalPopupReady:vi.fn(), recordOriginalTemplateMarkdown:vi.fn(), isVideoTaskFailed:() => false, readLatestVideoResult:latest }));
+	markOriginalPopupReady:vi.fn(), recordOriginalTemplateMarkdown:vi.fn(), isVideoTaskFailed:() => false, readLatestVideoResult:latest,
+	lookupRuntime:runtime, runtimeOwnsPage:(value:any) => !!value.cached?.entry }));
 
 const button = () => document.querySelector<HTMLButtonElement>('#clip-btn')!;
 const body = () => document.querySelector<HTMLTextAreaElement>('#note-content-field')!;
@@ -51,6 +53,7 @@ beforeEach(() => {
 	URL.revokeObjectURL = vi.fn();
 	download.mockResolvedValue(10);
 	extract.mockResolvedValue({content:'test'});
+	runtime.mockResolvedValue({ snapshot: { task: null }, cached: { entry: null } });
 	send.mockImplementation(async ({action}) => action === 'getTabInfo' ? {success:true, tab} : {success});
 	vi.spyOn(window,'close').mockImplementation(() => {});
 });
@@ -135,4 +138,18 @@ it('keeps ordinary webpage template content unchanged', async () => {
 	const { initializePopup } = await import('./popup');
 	await initializePopup();
 	expect(body().value).toBe('PRIVATE-NOTE');
+});
+
+
+it('does not start source extraction while the runtime lookup is pending or after a cache hit', async () => {
+	tab.url = 'https://www.youtube.com/watch?v=abc';
+	let finish!: (value: unknown) => void;
+	runtime.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+	const { initializePopup } = await import('./popup');
+	const opened = initializePopup();
+	await vi.waitFor(() => expect(runtime).toHaveBeenCalledWith(tab.url));
+	expect(extract).not.toHaveBeenCalled();
+	finish({ cached: { entry: { title: 'Cached', markdown: 'Transcript' } } });
+	await opened;
+	expect(extract).not.toHaveBeenCalled();
 });

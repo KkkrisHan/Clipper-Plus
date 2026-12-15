@@ -23,7 +23,7 @@ import { sanitizeFileName } from '../utils/string-utils';
 import { saveFile } from '../utils/file-utils';
 import { translatePage, getMessage, setupLanguageAndDirection } from '../utils/i18n';
 import { formatPropertyValue } from '../utils/shared';
-import { videoExportState, initializeVideoPopupIfNeeded, isVideoTaskFailed, markOriginalPopupReady, readLatestVideoResult, recordOriginalTemplateMarkdown } from '../videomind/popup';
+import { videoExportState, initializeVideoPopupIfNeeded, isVideoTaskFailed, markOriginalPopupReady, readLatestVideoResult, recordOriginalTemplateMarkdown, lookupRuntime, runtimeOwnsPage, type RuntimeLookup } from '../videomind/popup';
 import { serializeVideoNote } from '../videomind/obsidian';
 import { detectVideoPage, isVideoUrl, videoPreviewMarkdown, type TranscriptionInput } from '../videomind/video-input';
 
@@ -39,6 +39,7 @@ let currentVariables: { [key: string]: string } = {};
 let currentTabId: number | undefined;
 let lastSelectedVault: string | null = null;
 let videoDetection: { url: string; result: Promise<TranscriptionInput | null> } | undefined;
+let videoRuntime: { url: string; result: Promise<RuntimeLookup> } | undefined;
 
 const isSidePanel = window.location.pathname.includes('side-panel.html');
 const urlParams = new URLSearchParams(window.location.search);
@@ -91,11 +92,12 @@ async function getCurrentTabInfo(): Promise<{ url: string; title?: string }> {
 	
 	try {
 		const tab = await getTabInfo(currentTabId);
+		if (videoRuntime?.url === tab.url && (runtimeOwnsPage(await videoRuntime.result, tab.url) ||
+			document.getElementById('note-content-field')?.dataset.clipperPlusMarkdown === 'true')) {
+			return { url: tab.url, title: (document.getElementById('note-name-field') as HTMLTextAreaElement)?.value || document.title };
+		}
 		const extractedData = await memoizedExtractPageContent(currentTabId, !isVideoTaskFailed());
-		return { 
-			url: tab.url, 
-			title: extractedData?.title || document.title 
-		};
+		return { url: tab.url, title: extractedData?.title || document.title };
 	} catch (error) {
 		console.warn('Failed to get current tab info for stats');
 		return { url: '' };
@@ -226,7 +228,8 @@ function setupMessageListeners() {
 		if (request.action === "tabUrlChanged") {
 			if (request.tabId === currentTabId) {
 				if (currentTabId !== undefined) {
-					refreshFields(currentTabId);
+					if (videoRuntime) refreshPopup();
+					else refreshFields(currentTabId);
 				}
 			}
 		} else if (request.action === "activeTabChanged") {
@@ -287,6 +290,10 @@ export async function initializePopup() {
 		}
 		const tab = await getTabInfo(currentTabId);
 		const openBehavior: Settings['openBehavior'] = loadedSettings.openBehavior;
+		const integrateVideo = openBehavior === 'popup' && !isIframe && !isSidePanel;
+		// Runtime lookup is independent of page inspection and starts as soon as the URL is known.
+		videoRuntime = integrateVideo && isValidUrl(tab.url) && !isBlankPage(tab.url) && !isRestrictedUrl(tab.url)
+			? { url: tab.url, result: lookupRuntime(tab.url) } : undefined;
 
 		// Check if we should open in an iframe, but only if the URL is valid
 		if (isValidUrl(tab.url) && !isBlankPage(tab.url) && openBehavior === 'embedded' && !isIframe && !isSidePanel) {
@@ -340,9 +347,7 @@ export async function initializePopup() {
 			});
 			initializeIcons(settingsButton);
 		}
-		// Start cache/video discovery without delaying the upstream popup. Ordinary
-		// webpages continue through the original initialization and never wait for
-		// Native Messaging or the local speech engine.
+		// Extraction is lazy and is never started on a runtime-owned page.
 		let firstExtraction: Promise<ContentResponse | null> | undefined;
 		const getFirstExtraction = () => firstExtraction ??= memoizedExtractPageContent(tab.id);
 		let videoDisplayed = false;
@@ -350,13 +355,14 @@ export async function initializePopup() {
 			clearError();
 			document.querySelector('.clipper')?.removeAttribute('inert');
 		};
-		const integrateVideo = openBehavior === 'popup' && !isIframe && !isSidePanel;
-		videoDetection = integrateVideo ? { url: tab.url, result: detectVideoPage({ ...tab, title: active?.title }) } : undefined;
+		videoDetection = videoRuntime ? { url: tab.url, result: videoRuntime.result.then(runtime =>
+			runtimeOwnsPage(runtime, tab.url) ? { url: tab.url, metadata: { title: active?.title || '', url: tab.url } }
+				: detectVideoPage({ ...tab, title: active?.title })) } : undefined;
 		const videoInitialization = integrateVideo
 			? initializeVideoPopupIfNeeded(tab.url, getFirstExtraction, () => {
 				videoDisplayed = true;
 				revealClipper();
-			}, refreshPopup, videoDetection?.result).catch(error => {
+			}, refreshPopup, videoDetection?.result, videoRuntime?.result).catch(error => {
 				console.error('Error resolving video popup state');
 			})
 			: Promise.resolve();
@@ -398,9 +404,7 @@ export async function initializePopup() {
 					});
 				}
 
-				// A resumed task already owns subtitle discovery in the background.
-				const extracted = await refreshFields(currentTabId, {}, () => isVideoTaskFailed() || (videoDisplayed && !firstExtraction)
-					? memoizedExtractPageContent(tab.id, false) : getFirstExtraction());
+				const extracted = await refreshFields(currentTabId, {}, getFirstExtraction);
 				if (extracted) console.info('[Clipper Plus] video_init_timing', {
 					stage: 'T4_markdown_first_render', at_ms: Math.round(performance.timeOrigin + performance.now())
 				});
@@ -612,7 +616,30 @@ async function renderFields(tabId: number, { checkTemplateTriggers = true, rebui
 			return false;
 		}
 
-		// Start content extraction (don't await yet)
+		// Cache hits and existing tasks never need webpage or subtitle extraction.
+		const runtime = videoRuntime?.url === tab.url ? await videoRuntime.result : undefined;
+		const runtimeOnly = document.getElementById('note-content-field')?.dataset.clipperPlusMarkdown === 'true' ||
+			!!(runtime && (runtimeOwnsPage(runtime, tab.url) ||
+				((runtime.statusError || runtime.cacheError) && await videoDetection?.result)));
+		if (runtimeOnly) {
+			if (checkTemplateTriggers) {
+				const matched = await findMatchingTemplate(tab.url, async () => undefined);
+				if (matched) { currentTemplate = matched; updateTemplateDropdown(); }
+			}
+			if (rebuildSkeleton) buildTemplateFieldsSkeleton(currentTemplate);
+			const entry = runtime?.cached?.entry;
+			const props = entry && 'result' in entry ? entry.result.properties : {};
+			const title = (document.getElementById('note-name-field') as HTMLTextAreaElement)?.value ||
+				(entry && 'title' in entry ? entry.title : '') || ('title' in props ? props.title : '') || document.title;
+			currentVariables = { ...props, title, url: tab.url, content: entry && 'result' in entry ? entry.result.content : '' };
+			const path = document.getElementById('path-name-field') as HTMLInputElement;
+			if (path && currentTemplate) path.value = await memoizedCompileTemplate(tabId, currentTemplate.path, currentVariables, tab.url);
+			const interpreter = document.getElementById('interpreter');
+			if (interpreter) interpreter.style.display = 'none';
+			updateVariablesPanel(currentTemplate, currentVariables);
+			return true;
+		}
+		// Start extraction only after the runtime decision.
 		const extractionPromise = initialExtraction ? initialExtraction() : memoizedExtractPageContent(tabId, !isVideoTaskFailed());
 
 		// Match URL/regex triggers immediately (schema triggers will await extraction)
