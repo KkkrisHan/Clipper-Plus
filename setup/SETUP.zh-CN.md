@@ -73,15 +73,18 @@
 
 <a id="扩展-id"></a>
 
-### 8. 确定扩展 ID
+### 8. 确认扩展 ID
 
-未显式传入 ID 时，从 Chrome 的本地扩展登记信息中查找已加载的 Clipper Plus，并验证其 Manifest V3 和 Native Messaging 权限。
+打开 `chrome://extensions` 或 `edge://extensions`，找到 **Clipper Plus** 的扩展卡片，复制其中显示的 **ID**。
 
-- **一个匹配项**：将检测到的 ID 作为默认值。
-- **多个匹配项**：列出 ID 与对应目录，等待选择。
-- **无匹配项**：等待输入 ID。
+<p align="center">
+  <img src="../assets/extension-id.png" alt="Clipper Plus extension ID example" width="520">
+</p>
 
-若启动时传入 `--extension-id`，则直接使用指定值。最终校验 ID 是否为 32 个 `a`–`p` 的小写字母；显式指定 ID 不代表通信已经验证成功。
+<p align="center"><sub>上图中的 ID 仅为示例，请以你自己浏览器中显示的 ID 为准。</sub></p>
+
+Setup 会要求输入当前正在使用的扩展 ID。  
+这个 ID 应为 **32 个 `a`–`p` 的小写字母**。
 
 ### 9. 确认安装
 
