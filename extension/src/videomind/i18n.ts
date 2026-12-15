@@ -1,15 +1,26 @@
 import type { Language } from './protocol';
 
-export function interfaceLanguage(preference = ''): Language {
- const language = (preference || chrome.i18n.getUILanguage()).toLowerCase();
+export type InterfaceLanguage = Language | 'zh-TW';
+
+export function interfaceLanguage(preference = ''): InterfaceLanguage {
+ const language = (preference || chrome.i18n.getUILanguage()).replace(/_/g, '-').toLowerCase();
+ if (/^zh-(?:tw|hk|mo|hant)(?:-|$)/.test(language)) return 'zh-TW';
  if (language.startsWith('zh')) return 'zh-CN';
  if (language.startsWith('ja')) return 'ja';
  return 'en';
 }
 
+// The native engine currently accepts only en, zh-CN and ja.
+export function engineLanguage(preference = ''): Language {
+ const language = interfaceLanguage(preference);
+ return language === 'zh-TW' ? 'zh-CN' : language;
+}
+
 const en = {
  save: 'Save Markdown', cancel: 'Cancel', inspect: 'Checking video subtitles…',
  confirm: 'Subtitles are available. Do you still want to use forced transcription?',
+ subtitleFailed: 'Subtitles were found but could not be read. Transcribe the audio with Whisper or retry?',
+ subtitleUnknown: 'Could not verify whether subtitles are available. Transcribe the audio with Whisper or retry?',
  retryPrompt: 'Run transcription again?',
  unsavedDraft: 'Unsaved draft. Expand to copy', discardDraft: 'Discard draft',
  retryDeleted: 'The original clip was deleted. Start a new processing task?',
@@ -84,6 +95,8 @@ const en = {
 const zh: typeof en = {
  save: '保存 Markdown', cancel: '取消', inspect: '正在检查视频字幕…',
  confirm: '检测到可用字幕。是否仍然强制使用语音转录？', yes: '是，转录音频', no: '否，使用网页剪藏',
+ subtitleFailed: '发现字幕，但未能读取。使用 Whisper 转录音频还是重试？',
+ subtitleUnknown: '无法确认是否有可用字幕。使用 Whisper 转录音频还是重试？',
  useOriginal: '否，使用原字幕',
  retryPrompt: '再次运行转录？',
  unsavedDraft: '未保存的草稿，展开后可复制', discardDraft: '丢弃草稿',
@@ -109,7 +122,7 @@ const zh: typeof en = {
  downloading: '正在下载音频', transcribing: '正在转录音频', generating: '正在生成 Markdown',
  diarizing: '正在识别说话人', keepSpeakers: '保持原样', removeSpeakers: '去除说话人标记', reprocess: '重新处理',
  subtitleAlignmentPrompt: '原视频字幕无法可靠地与说话人区间对齐。是否使用 Whisper 转录音频以获取词级时间戳？',
- skipSubtitleDiarization: 'No, 放弃说话人识别', cancelling: '正在取消…',
+ skipSubtitleDiarization: '否，放弃说话人识别', cancelling: '正在取消…',
  stages: { download: '下载', transcribe: '转录', diarization: '说话人识别' },
  removeSpeakersPrompt: '说话人区分已关闭。你可以保持当前剪藏原样，或去除其中的说话人标记。',
  reprocessPrompt: '说话人区分已开启。重新处理成功后，保存的正文及其中的编辑都会被替换。',
@@ -153,9 +166,85 @@ const zh: typeof en = {
   VIDEO_PROCESSING_TIMEOUT: '视频处理超时。请尝试较短的视频。',
  },
 };
+const zhTW: typeof en = {
+ save: "儲存 Markdown", cancel: "取消", inspect: "正在檢查影片字幕…",
+ confirm: "偵測到可用字幕。是否仍要強制使用語音轉錄？", yes: "是，轉錄音訊", no: "否，使用網頁剪藏",
+ subtitleFailed: "發現字幕，但無法讀取。使用 Whisper 轉錄音訊，還是重試？",
+ subtitleUnknown: "無法確認是否有可用字幕。使用 Whisper 轉錄音訊，還是重試？",
+ useOriginal: "否，使用原字幕",
+ retryPrompt: "再次執行轉錄？",
+ unsavedDraft: "未儲存的草稿，展開後可複製", discardDraft: "捨棄草稿",
+ retryDeleted: "原剪藏已刪除。要開始新的處理工作嗎？",
+ retryChanged: "剪藏已變更。請檢查已儲存的內文，確認後選擇重新處理。",
+ retry: "重試",
+ confirmReprocess: "確定要重新處理嗎？", confirmYes: "是", confirmNo: "否",
+ addSpeakers: "新增說話者標籤",
+ empty: "影片 Markdown 將顯示在這裡。", ready: "就緒", saved: "已儲存至",
+ unavailable: "目前無法連線至本機引擎。請檢查 Clipper Plus 背景工作狀態並重試。一般網頁剪藏仍可使用。",
+ hostNotRegistered: "Chrome 找不到 Clipper Plus Native Messaging Host。請檢查 Host 註冊。",
+ hostFailed: "無法啟動 Clipper Plus Native Messaging Host。請檢查程式路徑與權限。",
+ nativeMessagingFailed: "Chrome 無法與 Clipper Plus Native Messaging Host 通訊。",
+ engineNotReady: "本機引擎的 IPC 尚未就緒。請檢查 Clipper Plus 背景工作。",
+ ipcFailed: "本機引擎 IPC 連線失敗。請檢查引擎日誌。",
+ protocolMismatch: "擴充功能與本機引擎的通訊協定版本不一致。請重新載入擴充功能並連線。",
+ extensionIdMismatch: "目前的擴充功能 ID 與 Native Messaging Host 註冊資訊不一致。請檢查 Clipper Plus 擴充功能註冊。",
+ backendInitializationFailed: "本機引擎無法載入設定。請檢查 Clipper Plus 引擎日誌。",
+ backgroundUnavailable: "擴充功能的背景工作執行緒沒有回應。請重新載入擴充功能後重試。",
+ cancelled: "工作已取消。",
+ failed: "工作失敗", completed: "已完成", checking: "正在檢查頁面…",
+ editFailed: "無法儲存編輯內容。請再次編輯該欄位以重試。",
+ downloading: "正在下載音訊", transcribing: "正在轉錄音訊", generating: "正在產生 Markdown",
+ diarizing: "正在識別說話者", keepSpeakers: "維持原樣", removeSpeakers: "移除說話者標籤", reprocess: "重新處理",
+ subtitleAlignmentPrompt: "原影片字幕無法可靠地與說話者區間對齊。是否使用 Whisper 轉錄音訊以取得詞級時間戳記？",
+ skipSubtitleDiarization: "否，放棄說話者識別", cancelling: "正在取消…",
+ stages: { download: "下載", transcribe: "轉錄", diarization: "說話者識別" },
+ removeSpeakersPrompt: "說話者分離已關閉。你可以維持目前剪藏原樣，或移除其中的說話者標籤。",
+ reprocessPrompt: "說話者分離已開啟。重新處理成功後，已儲存的內文及其中的編輯內容都將被取代。",
+ queued: "等待處理", busy: "正在處理另一部影片。",
+ errors: {
+  NATIVE_HOST_NOT_REGISTERED: "Chrome 找不到 Clipper Plus Native Messaging Host。",
+  NATIVE_HOST_FAILED_TO_START: "無法啟動 Clipper Plus Native Messaging Host。",
+  NATIVE_MESSAGING_FAILED: "Chrome 無法與本機引擎通訊。",
+  ENGINE_NOT_READY: "本機引擎仍在啟動或目前未執行。", IPC_CONNECTION_FAILED: "連線至本機引擎失敗。",
+  IPC_RESPONSE_TIMEOUT: "本機引擎回應逾時。",
+  SERVICE_UNAVAILABLE: "本機引擎未能就緒。", SETUP_REQUIRED: "本機引擎設定需要修復。",
+  PROTOCOL_VERSION_MISMATCH: "擴充功能與本機引擎版本不一致。", UNKNOWN_COMMAND: "擴充功能與本機引擎版本不一致。",
+  INVALID_REQUEST_SCHEMA: "本機引擎無法接受擴充功能傳送的要求。", REQUEST_ORIGIN_DENIED: "無法驗證擴充功能頁面來源。",
+  NATIVE_ORIGIN_DENIED: "目前的擴充功能與 Native Messaging Host 註冊資訊不符。",
+  EXTENSION_BACKGROUND_UNAVAILABLE: "擴充功能的背景工作執行緒沒有回應。", CACHE_READ_FAILED: "無法讀取已儲存的影片 Markdown。",
+  MARKDOWN_PERSISTENCE_FAILED: "無法安全儲存本機 Markdown 快取。", CANCELLED: "工作已取消。",
+  INVALID_URL: "請輸入有效的 HTTP 或 HTTPS 影片連結。",
+  VIDEO_DNS_RESOLUTION_FAILED: "無法解析影片伺服器的網域名稱。",
+  VIDEO_DNS_NON_PUBLIC: "影片目標沒有可存取的公開 IP 位址。",
+  VIDEO_RATE_LIMITED: "影片平台限制了要求頻率，請稍後重試。",
+  VIDEO_BOT_VERIFICATION_REQUIRED: "影片平台要求進行真人驗證，目前無法取得影片。",
+  VIDEO_AUTHENTICATION_REQUIRED: "此影片需要登入後才能存取。",
+  VIDEO_ACCESS_DENIED: "目前沒有存取此影片的權限。",
+  VIDEO_UNAVAILABLE: "此影片無法使用。",
+  VIDEO_NETWORK_ERROR: "影片服務或網路目前沒有回應。", VIDEO_FORMAT_UNAVAILABLE: "沒有可用的音訊格式。",
+  VIDEO_DOWNLOAD_FAILED: "影片下載失敗。",
+  VIDEO_DOWNLOAD_INCOMPLETE: "影片下載不完整。",
+  PROCESSING_FAILED: "影片處理失敗。",
+  YOUTUBE_JS_RUNTIME_MISSING: "處理 YouTube 影片需要可用的 JavaScript 執行階段。",
+  YOUTUBE_JS_CHALLENGE_FAILED: "YouTube 的 JavaScript 驗證未能完成。", YOUTUBE_EJS_MISSING: "缺少 YouTube 驗證元件。",
+  YOUTUBE_PO_TOKEN_REQUIRED: "此格式需要 YouTube 額外的存取權杖。", FFMPEG_UNAVAILABLE: "FFmpeg 目前無法使用。",
+  WHISPER_MODEL_FAILED: "無法載入語音辨識模型。", TRANSCRIPTION_FAILED: "語音辨識失敗。", NO_SPEECH_DETECTED: "未偵測到語音。",
+  DIARIZATION_FAILED: "無法識別說話者。請檢查說話者分離元件的安裝狀態後重試。",
+  SUBTITLE_ALIGNMENT_REQUIRED: "套用說話者標籤前需要驗證原字幕。",
+  DIARIZATION_SETTING_CHANGED: "說話者設定已變更。請重新開啟彈出視窗以查看可用選項。",
+  SPEAKER_MARKERS_UNVERIFIABLE: "編輯後已無法安全識別說話者標籤。已保留你儲存的內文。",
+  VIDEO_CACHE_CHANGED: "已儲存的剪藏已變更。請重新開啟彈出視窗以載入最新內文。",
+  VIDEO_REPROCESS_SOURCE_UNAVAILABLE: "無法讀取原始網頁剪藏。請重新載入影片後重試。已保留你儲存的內文。",
+  VIDEO_SOURCE_TIMEOUT: "讀取影片來源逾時。請保持影片分頁開啟並重試。",
+  TASK_BUSY: "正在處理另一部影片。請等待處理完成或取消工作。",
+  VIDEO_PROCESSING_TIMEOUT: "影片處理逾時。請嘗試較短的影片。",
+ },
+};
 const ja: typeof en = {
  save: 'Markdown を保存', cancel: 'キャンセル', inspect: '動画の字幕を確認しています…',
  confirm: '字幕があります。それでも音声の文字起こしを実行しますか？', yes: 'はい、文字起こし', no: 'いいえ、Web Clipper を使う',
+ subtitleFailed: '字幕は見つかりましたが、読み込めませんでした。Whisper で音声を文字起こししますか？ それとも再試行しますか？',
+ subtitleUnknown: '字幕の有無を確認できませんでした。Whisper で音声を文字起こししますか？ それとも再試行しますか？',
  useOriginal: 'いいえ、元の字幕を使う',
  retryPrompt: 'もう一度文字起こしを実行しますか？',
  unsavedDraft: '未保存の下書き。開いてコピー', discardDraft: '下書きを破棄',
@@ -225,4 +314,4 @@ const ja: typeof en = {
   VIDEO_PROCESSING_TIMEOUT: '動画の処理がタイムアウトしました。短い動画でお試しください。',
  },
 };
-export const texts = (language: Language): typeof en => language === 'zh-CN' ? zh : language === 'ja' ? ja : en;
+export const texts = (language: InterfaceLanguage): typeof en => language === 'zh-TW' ? zhTW : language === 'zh-CN' ? zh : language === 'ja' ? ja : en;

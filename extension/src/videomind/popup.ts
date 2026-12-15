@@ -27,7 +27,8 @@ const waitsForSubtitles = (current: Task | null) =>
 	current?.state === awaitingSubtitleDecision || current?.state === awaitingSubtitleChoice;
 let text = texts('en');
 let task: Task | null = null;
-let pending: TranscriptionInput | null = null;
+let pending: (TranscriptionInput & { subtitleProblem?: 'failed' | 'unknown' }) | null = null;
+const failedSource = () => task?.state === 'FAILED' && task.error?.code === 'VIDEO_REPROCESS_SOURCE_UNAVAILABLE';
 let originalTranscriptBlocks: string[] = [];
 let originalTemplateMarkdown: string | undefined;
 let startingTranscription = false;
@@ -93,14 +94,16 @@ function localize(): void {
 	element('cancel').textContent = text.cancel;
 	element('process-video').textContent = text.retry;
 	element('reprocess').textContent = text.reprocess;
-	if (task?.state === 'FAILED') return;
+	if (task?.state === 'FAILED' && !failedSource()) return;
+	const problem = failedSource() ? 'unknown' : !task || terminal(task) ? pending?.subtitleProblem : undefined;
 	const hasOriginal = task?.state === awaitingSubtitleChoice || !!pending?.original_subtitles?.length;
 	const subtitleDecision = task?.state === awaitingSubtitleDecision;
 	element('confirmation-title').textContent = subtitleDecision ? text.subtitleAlignmentPrompt
+		: problem ? (problem === 'failed' ? text.subtitleFailed : text.subtitleUnknown)
 		: !hasOriginal && (task?.state === 'CANCELLED' || !element('error').hidden)
 		? text.retryPrompt : text.confirm;
 	element('yes').textContent = text.yes;
-	element('no').textContent = subtitleDecision ? text.skipSubtitleDiarization : hasOriginal ? text.useOriginal : text.no;
+	element('no').textContent = subtitleDecision ? text.skipSubtitleDiarization : problem ? text.retry : hasOriginal ? text.useOriginal : text.no;
 	element('keep-speakers').textContent = text.keepSpeakers;
 }
 
@@ -190,7 +193,7 @@ function updateControls(loading = false): void {
 		(originalPopupSucceeded && (task?.state === 'FAILED' || task?.state === 'CANCELLED')));
 	const progressSection = element('transcription-progress');
 	const confirmation = element('confirmation');
-	if (subtitleDecision || subtitleChoice) confirmation.hidden = false;
+	if (subtitleDecision || subtitleChoice || (failedSource() && !startingTranscription)) confirmation.hidden = false;
 	else if (active || startingTranscription || task?.state === 'FAILED') confirmation.hidden = true;
 	// Subtitle prompts live in the Content area; keep it visible while one is shown.
 	progressSection.hidden = !active && confirmation.hidden;
@@ -219,7 +222,7 @@ function updateControls(loading = false): void {
 	element('action-buttons').classList.toggle('transcribing', locked);
 	element('cancel').hidden = !active;
 	element<HTMLButtonElement>('cancel').disabled = cleaningUp;
-	element('process-video').hidden = task?.state !== 'FAILED';
+	element('process-video').hidden = task?.state !== 'FAILED' || failedSource();
 	element('reprocess').hidden = !resultReady || locked || !cacheVersion;
 	element<HTMLButtonElement>('clip-btn').disabled = loading || locked || decisionOnly ||
 		(!originalPopupSucceeded && markdownField().dataset.clipperPlusMarkdown !== 'true');
@@ -424,6 +427,7 @@ function stopFailedTask(current: Task): void {
 
 function displayFailedTask(current: Task): void {
 	displayTask(current);
+	if (failedSource()) localize();
 	const error = current.error;
 	setError(error && new NativeError(error.code, error.message, error.retryable), false);
 }
@@ -554,12 +558,13 @@ function selectedOriginalTranscript(body: string): string | undefined {
 }
 
 async function runTranscription(input: TranscriptionInput, epoch: number, replaceVersion?: string,
-	retry?: { tabId: number; taskId: string; createNew?: boolean }): Promise<void> {
+	retry?: { tabId: number; taskId: string; createNew?: boolean; forceWhisper?: boolean }): Promise<void> {
 	const { url, original_subtitles } = input;
 	if (!await currentTabStillMatches(url, epoch)) return;
 	setStatus(text.queued);
 	const command = original_subtitles ? 'START_SUBTITLE_PROCESSING' : 'START_TRANSCRIPTION';
 	const accepted = await request<{ task_id: string }>(command, {
+		...(retry?.forceWhisper ? { force_whisper: true } : {}),
 		...input, ...(replaceVersion ? { replace_cache_version: replaceVersion } : {}),
 		...(retry ? { source_tab_id: retry.tabId, restart: { failed_task_id: retry.taskId, ...(retry.createNew ? { create_new: true } : {}) } } : {}),
 	});
@@ -758,23 +763,6 @@ function attachVideoControls(): void {
 	const content = markdownField();
 	content.addEventListener('input', onMarkdownEdited);
 	titleField().addEventListener('input', onTitleEdited);
-	element('yes').addEventListener('click', () => {
-		if (waitsForSubtitles(task)) void resolveSubtitleDecision(true);
-		else void startProcessing(false);
-	});
-	element('no').addEventListener('click', () => {
-		if (waitsForSubtitles(task)) {
-			void resolveSubtitleDecision(false);
-			return;
-		}
-		if (pending?.original_subtitles?.length) {
-			void startProcessing(true, generation);
-			return;
-		}
-		element('confirmation').hidden = true;
-		setStatus(text.ready);
-		updateControls();
-	});
 	element('keep-speakers').addEventListener('click', () => {
 		diarizationChange = null;
 		updateControls();
@@ -862,10 +850,14 @@ export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined
 		if (!await currentTabStillMatches(pageUrl, operation) || !ready || !extracted) return false;
 		const readyStarted = performance.now();
 		const input = transcriptionInput(candidate, extracted);
+		if (extracted.subtitleLanguage) input.metadata.subtitle_language = extracted.subtitleLanguage;
 		const transcriptHtml = defuddleTranscript(extracted.content);
 		input.original_subtitles = readOriginalSubtitles(extracted, transcriptHtml);
 		originalTranscriptBlocks = transcriptBlocks(extracted, transcriptHtml, pageUrl);
 		pending = input;
+		if (!input.original_subtitles?.length && extracted.subtitleStatus !== 'absent') {
+			pending.subtitleProblem = extracted.subtitleStatus === 'failed' ? 'failed' : 'unknown';
+		}
 		sourcePreview = true;
 		updateControls();
 		measure('transcript_detection', readyStarted);
@@ -939,20 +931,19 @@ export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined
 				updateControls();
 				return;
 			}
-			if (hasTranscript || settled) {
+			if (hasTranscript || pending?.subtitleProblem || settled) {
 				localize();
 				element('confirmation').hidden = false;
-				if (!settled) setStatus(text.confirm);
+				if (!settled) setStatus(element('confirmation-title').textContent || text.confirm);
 				updateControls();
-			}
-			if (!settled && !hasTranscript) await startProcessing(false, operation);
+			} else await startProcessing(false, operation);
 		} catch (error) {
 			await restoreEditor(operation, error);
 		}
 	};
 
 	const processVideo = element<HTMLButtonElement>('process-video');
-	processVideo.onclick = async () => {
+	const retryTask = async (forceWhisper = false) => {
 		if (task?.state !== 'FAILED' || startingTranscription) return;
 		const failed = task;
 		const operation = advanceGeneration();
@@ -962,7 +953,7 @@ export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined
 		displayTask(null);
 		try {
 			await flushEditedMarkdown();
-			await runTranscription(candidate, operation, undefined, { tabId, taskId: failed.task_id });
+			await runTranscription(candidate, operation, undefined, { tabId, taskId: failed.task_id, forceWhisper });
 		} catch (error) {
 			if (!await currentTabStillMatches(pageUrl, operation)) return;
 			if (error instanceof NativeError && ['TASK_BUSY', 'VIDEO_CACHE_CHANGED'].includes(error.code)) {
@@ -977,7 +968,7 @@ export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined
 					}
 					if (window.confirm(text.retryDeleted)) {
 						try {
-							await runTranscription(candidate, operation, undefined, { tabId, taskId: failed.task_id, createNew: true });
+							await runTranscription(candidate, operation, undefined, { tabId, taskId: failed.task_id, createNew: true, forceWhisper });
 						} catch (startFailure) {
 							displayTask(failed);
 							setError(startFailure);
@@ -1001,6 +992,24 @@ export async function initializeVideoPopupIfNeeded(activeUrl: string | undefined
 				startingTranscription = false;
 				updateControls();
 			}
+		}
+	};
+
+	processVideo.onclick = () => retryTask();
+	element('yes').onclick = () => {
+		if (waitsForSubtitles(task)) void resolveSubtitleDecision(true);
+		else if (failedSource()) void retryTask(true);
+		else void startProcessing(false);
+	};
+	element('no').onclick = () => {
+		if (waitsForSubtitles(task)) void resolveSubtitleDecision(false);
+		else if (failedSource()) void retryTask();
+		else if (pending?.subtitleProblem) reloadPopup();
+		else if (pending?.original_subtitles?.length) void startProcessing(true);
+		else {
+			element('confirmation').hidden = true;
+			setStatus(text.ready);
+			updateControls();
 		}
 	};
 

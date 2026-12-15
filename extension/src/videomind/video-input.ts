@@ -72,17 +72,19 @@ export function defuddleTranscript(contentHtml: string | undefined): Element | n
 
 export function readOriginalSubtitles(extracted: Pick<ContentResponse, 'originalSubtitles' | 'extractedContent'>,
 	transcriptHtml: Element | null): OriginalSubtitle[] | undefined {
-	if (extracted.originalSubtitles?.length) return extracted.originalSubtitles;
+	if (extracted.originalSubtitles?.some(cue => cue.text.trim())) return extracted.originalSubtitles;
 	const transcript = extracted.extractedContent?.transcript;
-	if (typeof transcript !== 'string' || !hasTranscriptText(transcript)) return;
+	const hasText = typeof transcript === 'string' && hasTranscriptText(transcript);
+	if (!hasText && !transcriptHtml?.matches('.youtube.transcript, .bilibili.transcript')) return;
 	const subtitles = Array.from(transcriptHtml?.querySelectorAll('.transcript-segment') || []).flatMap(segment => {
 		const timestamp = segment.querySelector<HTMLElement>('.timestamp[data-timestamp]');
 		const rawStart = timestamp?.dataset.timestamp;
 		const start = Number(rawStart);
 		const text = segment.textContent?.slice(timestamp?.textContent?.length || 0).replace(/^\s*·\s*/, '').trim();
-		return text ? [{ text, ...(rawStart && Number.isFinite(start) && start >= 0 ? { start } : {}) }] : [];
+		return text ? [{ text, ...(rawStart?.trim() && Number.isFinite(start) && start >= 0 ? { start } : {}) }] : [];
 	});
 	if (subtitles.length) return subtitles;
+	if (!hasText) return;
 	return transcript.split(/\r?\n/).flatMap(line => {
 		const trimmed = line.trim();
 		if (!trimmed) return [];

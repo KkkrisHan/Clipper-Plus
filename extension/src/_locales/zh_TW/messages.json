@@ -118,7 +118,7 @@
 		"message": "關閉"
 	},
 	"commandOpenClipper": {
-		"message": "Open Clipper Plus"
+		"message": "開啟 Clipper Plus"
 	},
 	"commandQuickClip": {
 		"message": "快速擷取"
@@ -1166,5 +1166,170 @@
 	},
 	"transcriptionResourcesEngineOutdated": {
 		"message": "目前執行的 Clipper Plus 引擎需要更新，才能變更轉錄資源。"
+	},
+	"whisperModel": {
+		"message": "Whisper 模型"
+	},
+	"whisperModelLoading": {
+		"message": "正在讀取目前的 Whisper 模型…"
+	},
+	"whisperModelPreparing": {
+		"message": "正在準備 Whisper 模型。若開啟 PowerShell 視窗，請在其中確認下載。"
+	},
+	"whisperModelUnavailable": {
+		"message": "無法讀取 Whisper 模型設定。請檢查本機引擎是否可用並已更新。"
+	},
+	"whisperModelInterrupted": {
+		"message": "模型準備作業已中斷。請檢查目前的模型後重試。"
+	},
+	"whisperModelCancelled": {
+		"message": "已取消下載。"
+	},
+	"whisperModelDownloadFailed": {
+		"message": "無法下載 Whisper 模型。請檢查網路及可用磁碟空間。"
+	},
+	"whisperModelLoadFailed": {
+		"message": "無法載入 Whisper 模型。請檢查模型檔案及可用記憶體。"
+	},
+	"whisperModelSaveFailed": {
+		"message": "無法儲存 Whisper 模型設定。"
+	},
+	"whisperModelChanged": {
+		"message": "目前使用的模型已變更，請重新選擇。"
+	},
+	"whisperModelBusy": {
+		"message": "已有 Whisper 模型正在準備中。"
+	},
+	"speakerDiarization": {
+		"message": "說話者分離"
+	},
+	"speakerDiarizationDescription": {
+		"message": "識別並標記影片轉錄文字中的不同說話者。"
+	},
+	"videoHistoryMarkdownCacheAvailable": {
+		"message": "Markdown 快取可用"
+	},
+	"videoHistorySavedMarkdownFileAvailable": {
+		"message": "已儲存的 Markdown 檔案可用"
+	},
+	"videoHistoryMarkdownUnavailable": {
+		"message": "Markdown 無法使用"
+	},
+	"videoHistoryMarkdownIsNotAvailable": {
+		"message": "無法取得 Markdown"
+	},
+	"videoHistoryMissingSource": {
+		"message": "快取和記錄的本機檔案皆無法使用。請開啟影片分頁，使用 Clipper Plus 重新處理。"
+	},
+	"videoHistoryCouldNotLoadMarkdown": {
+		"message": "無法載入 Markdown"
+	},
+	"videoHistoryLoadFailed": {
+		"message": "無法載入已儲存的 Markdown。"
+	},
+	"videoHistoryOpenVideoAndClipperPlus": {
+		"message": "開啟影片及 Clipper Plus"
+	},
+	"videoHistoryOpenVideo": {
+		"message": "開啟影片"
+	},
+	"videoHistoryDelete": {
+		"message": "刪除"
+	},
+	"videoHistoryLoadingHistory": {
+		"message": "正在載入歷史記錄…"
+	},
+	"videoHistoryCouldNotLoadHistory": {
+		"message": "無法載入歷史記錄。"
+	},
+	"videoHistoryOpeningVideo": {
+		"message": "正在開啟影片…"
+	},
+	"videoHistoryPopupOpened": {
+		"message": "已開啟影片分頁及 Clipper Plus 彈出視窗。"
+	},
+	"videoHistoryTabActive": {
+		"message": "影片分頁已啟用。請點擊工具列上的 Clipper Plus 按鈕開啟彈出視窗。"
+	},
+	"videoHistoryViewerOpened": {
+		"message": "Chrome 未能開啟彈出視窗。已在分頁中開啟歷史記錄檢視器。"
+	},
+	"videoHistoryOpenFailed": {
+		"message": "Chrome 無法開啟彈出視窗或歷史記錄檢視器。請在影片分頁點擊擴充功能圖示。"
+	},
+	"videoHistoryDeleteCachePrompt": {
+		"message": "是否同時刪除此筆記錄的 Markdown 快取？已下載的檔案將保留。"
+	},
+	"videoHistoryDeleteFailed": {
+		"message": "無法刪除此筆歷史記錄。"
+	},
+	"videoHistoryClearPrompt": {
+		"message": "清除 Clipper Plus 的所有歷史記錄？"
+	},
+	"videoHistoryClearWarning": {
+		"message": "再次確認將清除所有歷史記錄。是否同時刪除所有 Markdown 快取？已下載的檔案不會被刪除。"
+	},
+	"videoHistoryClearCachePrompt": {
+		"message": "是否同時刪除所有 Markdown 快取？選擇「取消」即可保留快取。"
+	},
+	"videoHistoryCouldNotClearHistory": {
+		"message": "無法清除歷史記錄。"
+	},
+	"videoHistorySearchTooLong": {
+		"message": "歷史記錄搜尋文字不得超過 256 個字元。"
+	},
+	"videoHistoryFile": {
+		"message": "已從儲存的 Markdown 檔案還原（$1）。"
+	},
+	"videoHistoryCache": {
+		"message": "已從完成的 Markdown 快取還原（$1）。"
+	},
+	"videoHistoryCount": {
+		"message": "共 $1 筆歷史記錄"
+	},
+	"videoHistoryConfirm": {
+		"message": "刪除「$1」的歷史記錄？"
+	},
+	"videoHistoryLabelHistory": {
+		"message": "歷史記錄"
+	},
+	"videoHistoryLabelRefresh": {
+		"message": "重新整理"
+	},
+	"videoHistoryLabelClearHistory": {
+		"message": "清除歷史記錄"
+	},
+	"videoHistoryLabelSearchHistory": {
+		"message": "搜尋歷史記錄"
+	},
+	"videoHistoryLabelPrevious": {
+		"message": "上一頁"
+	},
+	"videoHistoryLabelNext": {
+		"message": "下一頁"
+	},
+	"videoHistoryLabelOpenVideoTab": {
+		"message": "開啟影片分頁"
+	},
+	"backupCredentials": {
+		"message": "匯出時不包含 API 金鑰與其他憑證。請在新裝置上重新輸入。"
+	},
+	"backupRestoreCredentials": {
+		"message": "匯入的憑證將被忽略。僅保留提供者 ID 和端點皆相符的現有金鑰，其餘金鑰將被移除。"
+	},
+	"videoHistoryEmpty": {
+		"message": "沒有歷史記錄。"
+	},
+	"quickClipWaiting": {
+		"message": "快速剪藏正在等待影片處理。請完成尚未選擇的操作。"
+	},
+	"quickClipStopped": {
+		"message": "快速剪藏已停止。請檢查筆記，再點擊剪藏按鈕繼續。"
+	},
+	"obsidianHandoff": {
+		"message": "已傳送至 Obsidian。請檢查儲存庫以確認儲存結果。"
+	},
+	"obsidianUnconfirmed": {
+		"message": "無法確認是否已傳送。請先檢查 Obsidian，再決定是否重試。"
 	}
 }

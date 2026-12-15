@@ -13,8 +13,8 @@ import { debugLog } from './utils/debug';
 import { updateSidebarWidth, addResizeHandle, cleanupResizeHandlers } from './utils/iframe-resize';
 import { parseForClip } from './utils/clip-utils';
 import type { OriginalSubtitle } from './videomind/protocol';
-import { captureDefuddleCaptions } from './videomind/source-captions';
-import { defuddleTranscript, hasTranscriptText, readOriginalSubtitles, transcriptionInput } from './videomind/video-input';
+import { acquireSubtitles, type SubtitleStatus } from './videomind/subtitle-acquisition';
+import { defuddleTranscript, hasTranscriptText, isVideoUrl, readOriginalSubtitles, transcriptionInput } from './videomind/video-input';
 
 declare global {
 	interface Window {
@@ -95,6 +95,8 @@ declare global {
 		selectedHtml: string;
 		extractedContent: { [key: string]: string };
 		originalSubtitles?: OriginalSubtitle[];
+		subtitleStatus?: SubtitleStatus;
+		subtitleLanguage?: string;
 		schemaOrgData: any;
 		fullHtml: string;
 		highlights: string[];
@@ -187,9 +189,18 @@ declare global {
 		}
 
 		if (request.action === "getPageContent" || request.action === "getVideoProcessingSource") {
-			// Flatten shadow DOM before extraction (async, needs main world)
-			const flattenTimeout = new Promise<void>(resolve => setTimeout(resolve, 3000));
-			Promise.race([flattenShadowDom(document), flattenTimeout]).then(async () => {
+			const pageUrl = document.URL;
+			const video = request.includeVideoSubtitles !== false && (request.action === 'getVideoProcessingSource' ||
+				isVideoUrl(pageUrl) || !!document.querySelector('video'));
+			// The video extractors read the live player, independently of shadow DOM serialization.
+			const acquisition = video ? acquireSubtitles(pageUrl) : undefined;
+			const flatten = request.action === 'getVideoProcessingSource' ? Promise.resolve() :
+				Promise.race([flattenShadowDom(document), new Promise<void>(resolve => setTimeout(resolve, 3000))]);
+			Promise.all([acquisition, flatten]).then(async ([captions]) => {
+				if (document.URL !== pageUrl || window.obsidianClipperGeneration !== myGeneration) {
+					sendResponse(null);
+					return;
+				}
 				let selectedHtml = '';
 				const selection = window.getSelection();
 
@@ -201,48 +212,26 @@ declare global {
 					selectedHtml = serializeChildren(div);
 				}
 
-				// Use parseAsync to ensure async variables like {{transcript}} are available.
-				// If it hangs (e.g. another extension has corrupted fetch), fall back to sync parse.
-				const pageUrl = document.URL;
-				const captions = request.includeVideoSubtitles === false ? undefined : captureDefuddleCaptions(pageUrl);
-				const defuddle = new Defuddle(document, { url: pageUrl, fetch: captions?.fetch });
-				let parsedAsync = false;
-				const defuddled = captions ? await Promise.race([
-					defuddle.parseAsync(),
-					new Promise<never>((_, reject) => setTimeout(() => reject(new Error('parseAsync timeout')), 8000)),
-				]).then(result => {
-					parsedAsync = true;
-					return result;
-				}, () => defuddle.parse()) : defuddle.parse();
-				const extractedContent: { [key: string]: string } = {
-					...defuddled.variables,
+				const parsePage = async () => {
+					const defuddle = new Defuddle(document, { url: pageUrl });
+					if (request.includeVideoSubtitles === false) return defuddle.parse();
+					return Promise.race([defuddle.parseAsync(),
+						new Promise<never>((_, reject) => setTimeout(() => reject(new Error('parseAsync timeout')), 8000)),
+					]).catch(() => defuddle.parse());
 				};
-				const captionTracks = captions ? Array.from(document.querySelectorAll<HTMLTrackElement>('video track')).filter(({ readyState, track }) =>
-					readyState === HTMLTrackElement.LOADED && track.mode !== 'disabled' &&
-					['captions', 'subtitles'].includes(track.kind) && track.cues?.length) : [];
-				const showingTracks = captionTracks.filter(({ track }) => track.mode === 'showing');
-				const hiddenTracks = captionTracks.filter(({ track }) => track.mode === 'hidden');
-				let originalSubtitles: OriginalSubtitle[] = [];
-				for (const { track } of [...showingTracks, ...hiddenTracks]) {
-					const cues = Array.from(track.cues || []);
-					if (!cues.every(cue => cue instanceof VTTCue)) continue;
-					originalSubtitles = cues.flatMap(cue => {
-						const text = cue.getCueAsHTML().textContent?.trim();
-						if (!text) return [];
-						const { startTime, endTime } = cue;
-						return [{ text, ...(Number.isFinite(startTime) && startTime >= 0 ? { start: startTime } : {}),
-							...(Number.isFinite(endTime) && endTime >= Math.max(0, startTime) ? { end: endTime } : {}) }];
-					});
-					if (originalSubtitles.length) break;
-				}
-				if (captions && parsedAsync && document.URL === pageUrl) {
-					const sourceCaptions = captions.select(defuddled.content, extractedContent.transcript, defuddled.language);
-					if (!originalSubtitles.length) originalSubtitles = sourceCaptions ?? [];
-				}
+				const defuddled = captions?.result ?? await parsePage();
+				const extractedContent = { ...defuddled.variables };
+				const originalSubtitles = captions?.cues ?? [];
 				if (request.action === "getVideoProcessingSource") {
 					const source = transcriptionInput({ url: pageUrl, metadata: { title: document.title, url: pageUrl } }, defuddled);
 					const transcriptHtml = defuddleTranscript(defuddled.content);
 					source.original_subtitles = readOriginalSubtitles({ originalSubtitles, extractedContent }, transcriptHtml);
+					if (!source.original_subtitles?.length && captions?.status !== 'absent') {
+						// A restart with an empty source starts Whisper automatically in the Engine.
+						sendResponse(null);
+						return;
+					}
+					if (captions?.language) source.metadata.subtitle_language = captions.language;
 					if (source.original_subtitles?.length && hasTranscriptText(extractedContent.transcript)) {
 						source.metadata.original_transcript = (transcriptHtml && createMarkdownContent(transcriptHtml.outerHTML, pageUrl))
 							|| extractedContent.transcript;
@@ -294,6 +283,7 @@ declare global {
 					domain: getDomain(document.URL),
 					extractedContent: extractedContent,
 					...(originalSubtitles.length ? { originalSubtitles } : {}),
+					...(captions ? { subtitleStatus: captions.status, subtitleLanguage: captions.language } : {}),
 					favicon: defuddled.favicon,
 					fullHtml: cleanedHtml,
 					highlights: highlighter.getHighlights(),

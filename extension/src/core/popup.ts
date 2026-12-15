@@ -397,7 +397,8 @@ export async function initializePopup() {
 					});
 				}
 
-				const extracted = await refreshFields(currentTabId, {}, () => isVideoTaskFailed()
+				// A resumed task already owns subtitle discovery in the background.
+				const extracted = await refreshFields(currentTabId, {}, () => isVideoTaskFailed() || (videoDisplayed && !firstExtraction)
 					? memoizedExtractPageContent(tab.id, false) : getFirstExtraction());
 				if (extracted) console.info('[Clipper Plus] video_init_timing', {
 					stage: 'T4_markdown_first_render', at_ms: Math.round(performance.timeOrigin + performance.now())

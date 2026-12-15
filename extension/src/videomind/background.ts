@@ -1,6 +1,6 @@
 import { PROTOCOL_VERSION, commands } from './protocol';
 import type { SafeError } from './protocol';
-import { interfaceLanguage } from './i18n';
+import { engineLanguage } from './i18n';
 import type { TranscriptionInput } from './video-input';
 
 export function installVideoMindBridge(readVideoSource?: (tabId: number) => Promise<TranscriptionInput | null>): void {
@@ -123,7 +123,7 @@ export function installVideoMindBridge(readVideoSource?: (tabId: number) => Prom
   }
   const exceedsLimit = new TextEncoder().encode(JSON.stringify(req)).length > 900000;
   const forwarded = req.type === 'GET_CACHED_MARKDOWN'
-   ? { ...req, payload: { ...req.payload, ui_language: interfaceLanguage() } }
+   ? { ...req, payload: { ...req.payload, ui_language: engineLanguage() } }
    : req;
   const writing = req.type === 'UPDATE_CACHED_MARKDOWN' || req.type === 'UPDATE_CACHED_RESULT';
   const url = req.payload.url;
@@ -160,7 +160,7 @@ export function installVideoMindBridge(readVideoSource?: (tabId: number) => Prom
    reply(response);
   };
   const restart = async () => {
-   const { source_tab_id: tabId, ...payload } = forwarded.payload;
+   const { source_tab_id: tabId, force_whisper: forceWhisper, ...payload } = forwarded.payload;
    try {
     if (!readVideoSource || !Number.isSafeInteger(tabId) || (await chrome.tabs.get(tabId)).url !== url) {
      throw new Error('Source tab changed.');
@@ -174,7 +174,9 @@ export function installVideoMindBridge(readVideoSource?: (tabId: number) => Prom
    if (accepted?.status !== 'accepted' || typeof accepted.data?.task_id !== 'string') return;
 
    const taskId = accepted.data.task_id;
-   const source = await readVideoSource(tabId).catch(() => null);
+   const source = forceWhisper === true && payload.restart.failed_task_id
+    ? { url, metadata: payload.metadata }
+    : await readVideoSource(tabId).catch(() => null);
    const currentUrl = await chrome.tabs.get(tabId).then(tab => tab.url, () => undefined);
    const safeSource = source?.url === url && currentUrl === url ? source : null;
    const resolve = (videoSource: TranscriptionInput | null) => send({

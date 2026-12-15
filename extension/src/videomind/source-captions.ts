@@ -5,7 +5,7 @@ function seconds(value: unknown): number | undefined {
 }
 
 function readYouTubeRecords(xml: string, milliseconds: boolean): OriginalSubtitle[] {
-	// Use the same record syntax, text decoding, and format precedence as Defuddle 0.19.2.
+	// Use the same record syntax, text decoding, and format precedence as Defuddle's parseTranscriptXml.
 	const pattern = milliseconds ? /<p\s+t="(\d+)"([^>]*)>([\s\S]*?)<\/p>/g : /<text\s+start="([^"]*)"([^>]*)>([\s\S]*?)<\/text>/g;
 	const time = (value: string) => /^(?:\d+(?:\.\d*)?|\.\d+)$/.test(value) ? seconds(Number(value)) : undefined;
 	const durationAttribute = milliseconds ? 'd' : 'dur';
@@ -66,10 +66,10 @@ function bilibiliCues(json: unknown): OriginalSubtitle[] {
 // Defuddle retains up to 300 Bilibili transcripts and skips the cue fetch on a hit.
 const bilibiliCaptionCache = new Map<string, { transcript: string; cues: OriginalSubtitle[] }>();
 
-type CapturedTrack = { cues: OriginalSubtitle[]; fromPlayer?: boolean; unverifiedCues?: boolean; language?: string };
+type CapturedTrack = { cues: OriginalSubtitle[]; url?: string; fromPlayer?: boolean; unverifiedCues?: boolean; language?: string };
 
 /** Capture the cue data Defuddle already reads, without making another request. */
-export function captureDefuddleCaptions(pageUrl: string) {
+export function captureDefuddleCaptions(pageUrl: string, signal?: AbortSignal) {
 	const page = new URL(pageUrl);
 	const host = page.hostname;
 	const shortLink = /(^|\.)youtu\.be$/.test(host);
@@ -82,6 +82,8 @@ export function captureDefuddleCaptions(pageUrl: string) {
 	const part = Number.isFinite(requestedPart) && requestedPart > 0 ? requestedPart : 1;
 	const tracks: CapturedTrack[] = [];
 	const playerCaptionUrls = new Set<string>();
+	const discovery = { available: false, absent: false };
+	let emptyPlayerResponses = 0;
 	let cid: number | undefined;
 
 	const captureFetch: typeof fetch = async (input, init) => {
@@ -89,10 +91,20 @@ export function captureDefuddleCaptions(pageUrl: string) {
 		const url = new URL(requestUrl, pageUrl);
 		const youtubeRequest = youtube && url.hostname.endsWith('.youtube.com');
 		const track: CapturedTrack | undefined = youtubeRequest
-			? { cues: [], fromPlayer: playerCaptionUrls.has(requestUrl) }
+			? { cues: [], url: requestUrl, fromPlayer: playerCaptionUrls.has(requestUrl) }
 			: undefined;
 		if (track) tracks.push(track);
-		const response = await fetch(input, init);
+		if (signal?.aborted) throw signal.reason;
+		const player = bilibili && url.hostname === 'api.bilibili.com' && /^\/x\/player\/(wbi\/)?v2$/.test(url.pathname);
+		let response: Response;
+		try {
+			response = await fetch(input, signal ? { ...init, signal: init?.signal && AbortSignal.any
+				? AbortSignal.any([signal, init.signal]) : signal } : init);
+		} catch (error) {
+			// Defuddle tries the next Bilibili endpoint on HTTP errors but stops on rejection.
+			if (player && !signal?.aborted) return Response.error();
+			throw error;
+		}
 		if (!response.ok) return response;
 		if (track) {
 			const read = response.text.bind(response);
@@ -125,13 +137,27 @@ export function captureDefuddleCaptions(pageUrl: string) {
 		} else if (bilibili && /\.(hdslb|bilibili)\.com$/.test(url.hostname)) {
 			const read = response.json.bind(response);
 			response.json = async () => {
-				const json = await read();
+				const json = await read().catch((error: unknown) => {
+					if (player) return null;
+					throw error;
+				});
 				if (url.hostname === 'api.bilibili.com' && url.pathname === '/x/web-interface/view' &&
 					url.searchParams.get('bvid') === bvid && json?.code === 0 && Array.isArray(json?.data?.pages)) {
 					const pages = json.data.pages;
 					// Read the same part identity Defuddle obtains from this view response.
-					const sourceCid = (pages[part - 1] ?? pages[0])?.cid;
+					if ((json.data.bvid && json.data.bvid !== bvid) || !pages[part - 1]) return null;
+					const sourceCid = pages[part - 1].cid;
 					if (typeof sourceCid === 'number' && Number.isSafeInteger(sourceCid) && sourceCid > 0) cid = sourceCid;
+				} else if (player && json?.code === 0) {
+					if (!cid || url.searchParams.get('cid') !== String(cid) ||
+						(json.data?.cid && json.data.cid !== cid) || (json.data?.bvid && json.data.bvid !== bvid)) return null;
+					const subtitle = json.data?.subtitle;
+					const list = subtitle?.subtitles ?? subtitle?.list ?? subtitle?.tracks;
+					if (Array.isArray(list)) {
+						if (list.length) discovery.available = true;
+						// Defuddle checks three distinct player endpoints before declaring an empty list.
+						else if (!subtitle.login_required && !subtitle.need_login) discovery.absent = ++emptyPlayerResponses === 3;
+					}
 				} else {
 					const cues = bilibiliCues(json);
 					if (cues.length) tracks.push({ cues });
@@ -142,8 +168,8 @@ export function captureDefuddleCaptions(pageUrl: string) {
 		return response;
 	};
 
-	function select(content: string, transcript: string | undefined, language?: string): OriginalSubtitle[] | undefined {
-		const candidates = tracks.filter(({ cues, unverifiedCues }) => cues.length || unverifiedCues);
+	function select(content: string, transcript: string | undefined, language?: string, trackUrl?: string): OriginalSubtitle[] | undefined {
+		const candidates = tracks.filter(track => (!trackUrl || track.url === trackUrl) && (track.cues.length || track.unverifiedCues));
 		if (!transcript || (!candidates.length && !bilibili)) return;
 		const cacheKey = bvid && cid && language ? `${bvid}:${cid}:${language}` : undefined;
 		if (!candidates.length) {
@@ -195,5 +221,5 @@ export function captureDefuddleCaptions(pageUrl: string) {
 		return chosen;
 	}
 
-	return { fetch: youtube || bilibili ? captureFetch : undefined, select };
+	return { fetch: youtube || bilibili ? captureFetch : undefined, select, discovery };
 }

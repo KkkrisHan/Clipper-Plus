@@ -1,5 +1,6 @@
 import { ExtractedContent } from '../types/types';
 import type { OriginalSubtitle } from '../videomind/protocol';
+import type { SubtitleStatus } from '../videomind/subtitle-acquisition';
 import { createMarkdownContent } from 'defuddle/full';
 import { sanitizeFileName } from './string-utils';
 import { buildVariables } from './shared';
@@ -46,6 +47,8 @@ export interface ContentResponse {
 	selectedHtml: string;
 	extractedContent: ExtractedContent;
 	originalSubtitles?: OriginalSubtitle[];
+	subtitleStatus?: SubtitleStatus;
+	subtitleLanguage?: string;
 	schemaOrgData: any;
 	fullHtml: string;
 	highlights: AnyHighlightData[];
@@ -74,7 +77,7 @@ async function sendExtractRequest(tabId: number, includeVideoSubtitles: boolean)
 		throw new Error(response.error);
 	}
 
-	if (response && response.content) {
+	if (response && (response.content || response.originalSubtitles?.length)) {
 		if (response.highlights && Array.isArray(response.highlights)) {
 			response.highlights = response.highlights.map((highlight: string | AnyHighlightData) => {
 				if (typeof highlight === 'string') {

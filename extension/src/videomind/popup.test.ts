@@ -986,7 +986,7 @@ describe('Video integration in the upstream popup', () => {
 
 	it.each([
 		['en', 'cannot be reliably aligned', 'Yes, transcribe', 'No, give up diarization'],
-		['zh-CN', '无法可靠地与说话人区间对齐', '是，转录音频', 'No, 放弃说话人识别'],
+		['zh-CN', '无法可靠地与说话人区间对齐', '是，转录音频', '否，放弃说话人识别'],
 		['ja', '話者の区間に正確に対応させられません', 'はい、文字起こし', 'いいえ、話者識別を行わない'],
 	])('restores the localized subtitle decision in the progress area (%s)', async (language, prompt, yesLabel, noLabel) => {
 		backendUiLanguage = language as typeof backendUiLanguage;

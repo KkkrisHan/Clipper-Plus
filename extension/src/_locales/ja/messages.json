@@ -118,7 +118,7 @@
 		"message": "閉じる"
 	},
 	"commandOpenClipper": {
-		"message": "Open Clipper Plus"
+		"message": "Clipper Plus を開く"
 	},
 	"commandQuickClip": {
 		"message": "クイッククリップ"
@@ -1253,5 +1253,83 @@
 	},
 	"obsidianUnconfirmed": {
 		"message": "送信を確認できませんでした。再試行の前に Obsidian を確認してください。"
+	},
+	"speakerDiarization": {
+		"message": "話者分離"
+	},
+	"speakerDiarizationDescription": {
+		"message": "動画の文字起こしに含まれる異なる話者を識別し、ラベルを付けます。"
+	},
+	"diarizationInstallTitle": {
+		"message": "話者分離をインストール"
+	},
+	"diarizationInstallDescription": {
+		"message": "話者分離には追加のモデルと依存関係が必要です。今すぐインストールしますか？"
+	},
+	"diarizationUninstallTitle": {
+		"message": "話者分離をアンインストールしますか？"
+	},
+	"diarizationUninstallDescription": {
+		"message": "話者分離のモデルと依存関係を削除しますか？残しておくと、再度有効にする際にダウンロードが不要になります。"
+	},
+	"diarizationYes": {
+		"message": "はい"
+	},
+	"diarizationNo": {
+		"message": "いいえ"
+	},
+	"diarizationClose": {
+		"message": "閉じる"
+	},
+	"diarizationChecking": {
+		"message": "話者分離を確認しています…"
+	},
+	"diarizationInstalling": {
+		"message": "話者分離をインストールしています…"
+	},
+	"diarizationUninstalling": {
+		"message": "話者分離をアンインストールしています…"
+	},
+	"diarizationInterrupted": {
+		"message": "話者分離の操作を完了できませんでした。もう一度お試しください。"
+	},
+	"diarizationVideoBusy": {
+		"message": "現在の動画処理が完了してから、話者分離をアンインストールしてください。"
+	},
+	"diarizationEngineOutdated": {
+		"message": "話者分離を管理するには、実行中の Clipper Plus エンジンを更新する必要があります。"
+	},
+	"diarizationRetryUninstall": {
+		"message": "アンインストールを再試行"
+	},
+	"transcriptionBatchSize": {
+		"message": "バッチサイズ"
+	},
+	"transcriptionBatchSizeDescription": {
+		"message": "同時に文字起こしする音声区間の数。値を大きくすると高速になりますが、より多くのメモリを使用します。"
+	},
+	"transcriptionCpuThreads": {
+		"message": "CPU スレッド数"
+	},
+	"transcriptionCpuThreadsDescription": {
+		"message": "Whisper が使用する CPU スレッド数。マルチコアプロセッサでは値を大きくすると高速になります。"
+	},
+	"transcriptionResourcesSaving": {
+		"message": "保存しています…"
+	},
+	"transcriptionResourcesSaved": {
+		"message": "保存しました。"
+	},
+	"transcriptionResourcesInvalid": {
+		"message": "1～32 の整数を選択してください。"
+	},
+	"transcriptionResourcesSaveFailed": {
+		"message": "文字起こしのリソース設定を保存できませんでした。"
+	},
+	"transcriptionResourcesUnavailable": {
+		"message": "文字起こしのリソース設定を読み込めませんでした。ローカルエンジンが利用可能で最新か確認してください。"
+	},
+	"transcriptionResourcesEngineOutdated": {
+		"message": "文字起こしのリソース設定を変更するには、実行中の Clipper Plus エンジンを更新する必要があります。"
 	}
 }
