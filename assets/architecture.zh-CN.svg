@@ -1,138 +1,138 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1860 565" width="1860" height="565" role="img" aria-labelledby="title description">
-  <title id="title">Runtime 优先的视频处理流程（启用说话人分离）</title>
-  <desc id="description">先读取 Runtime，再处理视频 · 启用说话人分离. Cache hits display saved results; existing tasks restore state. Only a new task reads subtitles. With diarization enabled audio is downloaded once, original captions are checked, and a mismatch may trigger retranscription or original caption output.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 410" width="1280" height="410" role="img" aria-labelledby="title description">
+  <title id="title">从音频或原字幕到带说话人标签的 Markdown</title>
+  <desc id="description">开启说话人分离时，若有原字幕，先选择是否强制转录。选择是，或没有字幕时，先由 faster-whisper 转录，再做说话人分离。选择否则先做说话人分离，再检查原字幕时间轴。若无法对齐，经用户同意后用 faster-whisper 转录同一份音频并对齐；若拒绝则保留原字幕，不添加说话人标签。</desc>
   <defs>
-    <linearGradient id="bg" x2="1" y2="1"><stop stop-color="#211b3b"/><stop offset="1" stop-color="#100f20"/></linearGradient>
-    <marker id="tip" orient="auto" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="12" refX="9" refY="6"><path d="M0 0 10 6 0 12Z" fill="#b79dff"/></marker>
-    <marker id="yes" orient="auto" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="12" refX="9" refY="6"><path d="M0 0 10 6 0 12Z" fill="#64e4bd"/></marker>
-    <marker id="no" orient="auto" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="12" refX="9" refY="6"><path d="M0 0 10 6 0 12Z" fill="#ffc18d"/></marker>
+    <linearGradient id="bg" x2="1" y2="1">
+      <stop stop-color="#211b3b"/>
+      <stop offset="1" stop-color="#100f20"/>
+    </linearGradient>
+    <marker id="tip" orient="auto" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="12" refX="9" refY="6">
+      <path d="M0 0 10 6 0 12Z" fill="#b79dff"/>
+    </marker>
+    <marker id="yes" orient="auto" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="12" refX="9" refY="6">
+      <path d="M0 0 10 6 0 12Z" fill="#64e4bd"/>
+    </marker>
+    <marker id="no" orient="auto" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="12" refX="9" refY="6">
+      <path d="M0 0 10 6 0 12Z" fill="#ffc18d"/>
+    </marker>
     <style>
       text { font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", Arial, sans-serif; text-anchor: middle; }
       .main { font-size: 20px; font-weight: 600; fill: #f8f7ff; }
-      .sub { font-size: 15px; fill: #ccc6e2; text-decoration: underline; }
-      a:hover .sub { fill: #fff; }
+      .sub { font-size: 17px; fill: #ccc6e2; }
       .input { fill: #312754; stroke: #7864b4; }
       .step { fill: #29253f; stroke: #60597f; }
       .check { fill: #1b333a; stroke: #448878; }
       .fallback { fill: #382c36; stroke: #bc875f; }
-      .output { fill: #4b3880; stroke: #b79dff; }
-      .link, .yes, .no { fill: none; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
-      .link { stroke: #b79dff; marker-end: url(#tip); }
-      .yes { stroke: #64e4bd; marker-end: url(#yes); }
-      .no { stroke: #ffc18d; marker-end: url(#no); }
-      .label { font-size: 14px; font-weight: 600; fill: #ccc6e2; }
-      .green { font-size: 14px; font-weight: 600; fill: #64e4bd; }
-      .orange { font-size: 14px; font-weight: 600; fill: #ffc18d; }
+      .link { fill: none; stroke: #b79dff; stroke-width: 2.6; marker-end: url(#tip); }
+      .icon { fill: none; stroke: #c2abff; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
     </style>
   </defs>
-  <rect width="1860" height="565" rx="24" fill="url(#bg)"/>
-  <!-- Runtime decision: no source extraction on a hit or an existing task. -->
-  <g transform="translate(24 24)">
-    <rect width="240" height="86" rx="16" class="input"/>
-    <text class="main" x="120" y="35">读取 Runtime</text>
-    <a href="https://github.com/KkkrisHan/Clipper-Plus-Backup/blob/9420c28307fd2d3e97a1deaefc59696901035930/extension/src/videomind/popup.ts#L32" target="_blank"><text class="sub" x="120" y="61">popup.ts lookupRuntime()</text></a>
+  <rect width="1280" height="410" rx="24" fill="url(#bg)"/>
+
+  <!-- Subtitles: choose the text source before starting either processing path. -->
+  <g>
+    <g transform="translate(24 162)">
+      <rect width="130" height="86" rx="16" class="input"/>
+      <g class="icon">
+        <rect x="47" y="19" width="36" height="26" rx="5"/>
+        <path d="M53 30h8m6 0h9m-23 8h15m6 0h3"/>
+      </g>
+      <text class="main" x="65" y="60" style="font-size:17px">获取原字幕</text>
+      <a href="https://github.com/kepano/defuddle" target="_blank"><text class="sub" x="65" y="77" style="font-size:14px">Defuddle</text></a>
+    </g>
+    <path class="link" d="M154 205h31"/>
+    <g transform="translate(190 162)">
+      <rect width="200" height="86" rx="16" class="check"/>
+      <text class="main" x="100" y="38">强制转录？</text>
+      <a href="https://github.com/KkkrisHan/Clipper-Plus-Backup/blob/9420c28307fd2d3e97a1deaefc59696901035930/extension/src/videomind/popup.ts#L558" target="_blank"><text class="sub" x="100" y="65" style="font-size:15px">startProcessing()</text></a>
+    </g>
+    <path d="M390 205h31" fill="none" stroke="#ffc18d" stroke-width="2.6" marker-end="url(#no)"/>
+    <text x="406" y="191" font-size="17" font-weight="600" fill="#ffc18d">否</text>
+    <g transform="translate(426 162)">
+      <rect width="210" height="86" rx="16" class="step"/>
+      <text class="main" x="105" y="38">说话人分离</text>
+      <a href="https://github.com/ben91lin/pyannote-onnx-community" target="_blank"><text class="sub" x="105" y="65" style="font-size:14px">pyannote-onnx-community</text></a>
+    </g>
+    <path class="link" d="M636 205h31"/>
+    <g transform="translate(672 162)">
+      <rect width="200" height="86" rx="16" class="check"/>
+      <text class="main" x="100" y="38">时间轴能对齐吗？</text>
+      <a href="https://github.com/KkkrisHan/Clipper-Plus-Backup/blob/9420c28307fd2d3e97a1deaefc59696901035930/setup/engine/videomind/get_result.py#L77" target="_blank"><text class="sub" x="100" y="65" style="font-size:13px">check_subtitle_alignment()</text></a>
+    </g>
+    <path d="M872 205h41" fill="none" stroke="#64e4bd" stroke-width="2.6" marker-end="url(#yes)"/>
+    <text x="892" y="191" font-size="17" font-weight="600" fill="#64e4bd">是</text>
+    <path d="M290 248v44" fill="none" stroke="#64e4bd" stroke-width="2.6" marker-end="url(#yes)"/>
+    <text x="315" y="276" font-size="17" font-weight="600" fill="#64e4bd">是</text>
   </g>
-  <g transform="translate(400 24)">
-    <rect width="260" height="86" rx="16" class="output"/>
-    <text class="main" x="130" y="35">显示已有结果</text>
-    <a href="https://github.com/KkkrisHan/Clipper-Plus-Backup/blob/9420c28307fd2d3e97a1deaefc59696901035930/extension/src/videomind/popup.ts#L305" target="_blank"><text class="sub" x="130" y="61">popup.ts displayCached()</text></a>
+
+  <!-- Audio: no subtitles or initial forced transcription. -->
+  <g>
+    <g transform="translate(24 297)">
+      <rect width="130" height="86" rx="16" class="input"/>
+      <path class="icon" d="M47 30v6m6-12v18m6-23v28m6-21v14m6-18v22m6-17v12m6-9v6"/>
+      <text class="main" x="65" y="60" style="font-size:15px">下载音频</text>
+      <a href="https://github.com/yt-dlp/yt-dlp" target="_blank"><text class="sub" x="65" y="77" style="font-size:14px">yt-dlp</text></a>
+    </g>
+    <path class="link" d="M154 340h31"/>
+    <g transform="translate(190 297)">
+      <rect width="200" height="86" rx="16" class="step"/>
+      <text class="main" x="100" y="38">转录</text>
+      <a href="https://github.com/SYSTRAN/faster-whisper" target="_blank"><text class="sub" x="100" y="65">faster-whisper</text></a>
+    </g>
+    <path class="link" d="M390 340h31"/>
+    <g transform="translate(426 297)">
+      <rect width="210" height="86" rx="16" class="step"/>
+      <text class="main" x="105" y="38">说话人分离</text>
+      <a href="https://github.com/ben91lin/pyannote-onnx-community" target="_blank"><text class="sub" x="105" y="65" style="font-size:14px">pyannote-onnx-community</text></a>
+    </g>
+    <path class="link" d="M636 340h323q18 0 18-18v-69"/>
   </g>
-  <g transform="translate(790 24)">
-    <rect width="260" height="86" rx="16" class="output"/>
-    <text class="main" x="130" y="27">恢复任务状态</text>
-    <a href="https://github.com/KkkrisHan/Clipper-Plus-Backup/blob/9420c28307fd2d3e97a1deaefc59696901035930/extension/src/videomind/popup.ts#L654" target="_blank"><text class="sub" x="130" y="48">popup.ts resumeTask()</text></a>
-    <a href="https://github.com/KkkrisHan/Clipper-Plus-Backup/blob/9420c28307fd2d3e97a1deaefc59696901035930/extension/src/videomind/popup.ts#L429" target="_blank"><text class="sub" x="130" y="67">displayTask()</text></a>
+
+  <!-- Subtitle mismatch: reuse speaker turns and optionally transcribe the same audio. -->
+  <g>
+    <path d="M772 162v-44" fill="none" stroke="#ffc18d" stroke-width="2.6" marker-end="url(#no)"/>
+    <text x="797" y="143" font-size="17" font-weight="600" fill="#ffc18d">否</text>
+    <g transform="translate(672 27)">
+      <rect width="200" height="86" rx="16" class="fallback"/>
+      <text class="main" x="100" y="38">改用 Whisper？</text>
+      <a href="https://github.com/KkkrisHan/Clipper-Plus-Backup/blob/9420c28307fd2d3e97a1deaefc59696901035930/extension/src/videomind/popup.ts#L590" target="_blank"><text class="sub" x="100" y="65" style="font-size:13px">resolveSubtitleDecision()</text></a>
+    </g>
+    <path d="M872 70h41" fill="none" stroke="#64e4bd" stroke-width="2.6" marker-end="url(#yes)"/>
+    <text x="892" y="56" font-size="17" font-weight="600" fill="#64e4bd">是</text>
+    <g transform="translate(918 27)">
+      <rect width="210" height="86" rx="16" class="step"/>
+      <text class="main" x="105" y="38">转录</text>
+      <a href="https://github.com/SYSTRAN/faster-whisper" target="_blank"><text class="sub" x="105" y="65">faster-whisper</text></a>
+    </g>
+    <path class="link" d="M1023 113v15q0 12-12 12h-22q-12 0-12 12v5"/>
+    <path d="M672 70h-31" fill="none" stroke="#ffc18d" stroke-width="2.6" marker-end="url(#no)"/>
+    <text x="654" y="56" font-size="17" font-weight="600" fill="#ffc18d">否</text>
+    <g transform="translate(278 27)">
+      <rect width="358" height="86" rx="16" class="fallback"/>
+      <text class="main" x="179" y="38">原字幕 → Markdown</text>
+      <a href="https://github.com/KkkrisHan/Clipper-Plus-Backup/blob/9420c28307fd2d3e97a1deaefc59696901035930/setup/engine/videomind/get_result.py#L357" target="_blank"><text class="sub" x="179" y="65">get_result.py get_result()</text></a>
+    </g>
   </g>
-  <path class="yes" d="M264 67H395"/>
-  <text class="green" x="332" y="53">缓存命中</text>
-  <path class="yes" d="M144 110V133H920V115"/>
-  <text class="green" x="525" y="127">已有任务</text>
-  <path class="link" d="M144 133V295"/>
-  <text class="label" x="144" y="189">缓存未命中 · 仅新任务</text>
-  <!-- Source and download: a new task only. -->
-  <g transform="translate(24 300)">
-    <rect width="240" height="86" rx="16" class="input"/>
-    <text class="main" x="120" y="27">获取原字幕</text>
-    <a href="https://github.com/kepano/defuddle" target="_blank"><text class="sub" x="120" y="48">Defuddle</text></a>
-    <a href="https://github.com/KkkrisHan/Clipper-Plus-Backup/blob/9420c28307fd2d3e97a1deaefc59696901035930/extension/src/videomind/video-input.ts#L74" target="_blank"><text class="sub" x="120" y="67" style="font-size:12.5px">video-input.ts readOriginalSubtitles()</text></a>
+
+  <!-- Both alignment paths converge on Markdown. -->
+  <g>
+    <g transform="translate(918 162)">
+      <rect width="118" height="86" rx="16" fill="#4b3880" stroke="#b79dff"/>
+      <g fill="#d4c4ff">
+        <rect x="40" y="22" width="22" height="7" rx="3"/>
+        <rect x="66" y="22" width="12" height="7" rx="3"/>
+        <rect x="40" y="34" width="12" height="7" rx="3"/>
+        <rect x="56" y="34" width="22" height="7" rx="3"/>
+      </g>
+      <text class="main" x="59" y="60" style="font-size:18px">对齐</text>
+      <a href="https://github.com/KkkrisHan/Clipper-Plus-Backup/blob/9420c28307fd2d3e97a1deaefc59696901035930/setup/engine/videomind/get_result.py#L208" target="_blank"><text class="sub" x="59" y="77" style="font-size:14px">alignment()</text></a>
+    </g>
+    <path class="link" d="M1036 205h27"/>
+    <g transform="translate(1068 162)">
+      <rect width="188" height="86" rx="16" fill="#7048e8" stroke="#aa92ff"/>
+      <path d="M82 18h15l9 9v17H82Zm14 0v10h10M88 35h12" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <text class="main" x="94" y="60" style="font-size:17px">生成 Markdown</text>
+      <a href="https://github.com/KkkrisHan/Clipper-Plus-Backup/blob/9420c28307fd2d3e97a1deaefc59696901035930/setup/engine/videomind/get_result.py#L357" target="_blank"><text class="sub" x="94" y="77" style="font-size:14px">get_result()</text></a>
+    </g>
   </g>
-  <g transform="translate(286 300)">
-    <rect width="240" height="86" rx="16" class="check"/>
-    <text class="main" x="120" y="35">选择文本来源</text>
-    <a href="https://github.com/KkkrisHan/Clipper-Plus-Backup/blob/9420c28307fd2d3e97a1deaefc59696901035930/extension/src/videomind/popup.ts#L558" target="_blank"><text class="sub" x="120" y="61">popup.ts startProcessing()</text></a>
-  </g>
-  <g transform="translate(548 300)">
-    <rect width="240" height="86" rx="16" class="step"/>
-    <text class="main" x="120" y="35">下载音频</text>
-    <a href="https://github.com/yt-dlp/yt-dlp" target="_blank"><text class="sub" x="120" y="61">yt-dlp</text></a>
-  </g>
-  <path class="link" d="M264 343H281"/>
-  <path class="link" d="M526 343H543"/>
-  <!-- Retained original subtitles. -->
-  <g transform="translate(810 300)">
-    <rect width="240" height="86" rx="16" class="step"/>
-    <text class="main" x="120" y="35">说话人分离</text>
-    <a href="https://github.com/ben91lin/pyannote-onnx-community" target="_blank"><text class="sub" x="120" y="61">pyannote-onnx-community</text></a>
-  </g>
-  <g transform="translate(1072 300)">
-    <rect width="240" height="86" rx="16" class="check"/>
-    <text class="main" x="120" y="27">检查字幕时间轴</text>
-    <a href="https://github.com/KkkrisHan/Clipper-Plus-Backup/blob/9420c28307fd2d3e97a1deaefc59696901035930/setup/engine/videomind/get_result.py#L77" target="_blank"><text class="sub" x="120" y="48">get_result.py</text></a>
-    <a href="https://github.com/KkkrisHan/Clipper-Plus-Backup/blob/9420c28307fd2d3e97a1deaefc59696901035930/setup/engine/videomind/get_result.py#L77" target="_blank"><text class="sub" x="120" y="67">check_subtitle_alignment()</text></a>
-  </g>
-  <g transform="translate(1334 300)">
-    <rect width="240" height="86" rx="16" class="output"/>
-    <text class="main" x="120" y="35">对齐字幕</text>
-    <a href="https://github.com/KkkrisHan/Clipper-Plus-Backup/blob/9420c28307fd2d3e97a1deaefc59696901035930/setup/engine/videomind/get_result.py#L208" target="_blank"><text class="sub" x="120" y="61">get_result.py alignment()</text></a>
-  </g>
-  <g transform="translate(1596 300)">
-    <rect width="240" height="86" rx="16" class="output"/>
-    <text class="main" x="120" y="35">生成 Markdown</text>
-    <a href="https://github.com/KkkrisHan/Clipper-Plus-Backup/blob/9420c28307fd2d3e97a1deaefc59696901035930/setup/engine/videomind/get_result.py#L357" target="_blank"><text class="sub" x="120" y="61">get_result.py get_result()</text></a>
-  </g>
-  <path class="no" d="M788 343H805"/>
-  <text class="orange" x="801" y="286">保留原字幕</text>
-  <path class="link" d="M1050 343H1067"/>
-  <path class="yes" d="M1312 343H1329"/>
-  <text class="green" x="1322" y="286">是</text>
-  <path class="link" d="M1574 343H1591"/>
-  <!-- Forced transcription or missing subtitles. -->
-  <g transform="translate(810 440)">
-    <rect width="240" height="86" rx="16" class="step"/>
-    <text class="main" x="120" y="35">转录音频</text>
-    <a href="https://github.com/SYSTRAN/faster-whisper" target="_blank"><text class="sub" x="120" y="61">faster-whisper</text></a>
-  </g>
-  <g transform="translate(1072 440)">
-    <rect width="240" height="86" rx="16" class="step"/>
-    <text class="main" x="120" y="35">说话人分离</text>
-    <a href="https://github.com/ben91lin/pyannote-onnx-community" target="_blank"><text class="sub" x="120" y="61">pyannote-onnx-community</text></a>
-  </g>
-  <path class="yes" d="M668 386V483H805"/>
-  <text class="green" x="668" y="421">强制转录 / 无字幕</text>
-  <path class="link" d="M1050 483H1067"/>
-  <path class="link" d="M1312 483H1454V391"/>
-  <!-- Mismatch fallback: keep speaker turns and reuse downloaded audio. -->
-  <g transform="translate(1072 165)">
-    <rect width="240" height="86" rx="16" class="fallback"/>
-    <text class="main" x="120" y="35">重新转录？</text>
-    <a href="https://github.com/KkkrisHan/Clipper-Plus-Backup/blob/9420c28307fd2d3e97a1deaefc59696901035930/extension/src/videomind/popup.ts#L590" target="_blank"><text class="sub" x="120" y="61" style="font-size:12.5px">popup.ts resolveSubtitleDecision()</text></a>
-  </g>
-  <g transform="translate(810 165)">
-    <rect width="240" height="86" rx="16" class="fallback"/>
-    <text class="main" x="120" y="35">保留原字幕</text>
-    <a href="https://github.com/KkkrisHan/Clipper-Plus-Backup/blob/9420c28307fd2d3e97a1deaefc59696901035930/setup/engine/videomind/get_result.py#L357" target="_blank"><text class="sub" x="120" y="61">get_result.py get_result()</text></a>
-  </g>
-  <g transform="translate(1334 165)">
-    <rect width="240" height="86" rx="16" class="step"/>
-    <text class="main" x="120" y="35">重新转录音频</text>
-    <a href="https://github.com/SYSTRAN/faster-whisper" target="_blank"><text class="sub" x="120" y="61">faster-whisper</text></a>
-  </g>
-  <path class="no" d="M1192 300V256"/>
-  <text class="orange" x="1217" y="281">否</text>
-  <path class="no" d="M1072 208H1055"/>
-  <text class="orange" x="1061" y="192">否</text>
-  <path class="yes" d="M1312 208H1329"/>
-  <text class="green" x="1322" y="192">是</text>
-  <path class="link" d="M1454 251V295"/>
-    <text class="label" x="1595" y="65">先读取 Runtime，再处理视频 · 启用说话人分离</text>
 </svg>

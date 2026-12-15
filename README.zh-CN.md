@@ -111,15 +111,7 @@ Clipper Plus 基于 [Obsidian Web Clipper](https://github.com/obsidianmd/obsidia
 
 关闭说话人分离时，原字幕可直接生成 Markdown，无需下载音频；确认无字幕或选择转录时，则下载音频、使用 Whisper 转录并生成 Markdown。点击下图可查看原尺寸。
 
-[![Runtime 优先的视频处理流程：先读取缓存和任务状态，再按需获取字幕、下载音频、转录、分离说话人和生成 Markdown。](assets/architecture.zh-CN.svg)](assets/architecture.zh-CN.svg)
-
-**图中实现链接**（GitHub README 内嵌 SVG 的内部链接可能不可点击，亦可使用下方链接）：
-
-Runtime: [lookupRuntime()](extension/src/videomind/popup.ts#L32) · [displayCached()](extension/src/videomind/popup.ts#L305) · [resumeTask()](extension/src/videomind/popup.ts#L654) · [displayTask()](extension/src/videomind/popup.ts#L429)
-
-上游: [Defuddle](https://github.com/kepano/defuddle) · [yt-dlp](https://github.com/yt-dlp/yt-dlp) · [faster-whisper](https://github.com/SYSTRAN/faster-whisper) · [pyannote-onnx-community](https://github.com/ben91lin/pyannote-onnx-community)
-
-项目函数: [readOriginalSubtitles()](extension/src/videomind/video-input.ts#L74) · [startProcessing()](extension/src/videomind/popup.ts#L558) · [check_subtitle_alignment()](setup/engine/videomind/get_result.py#L77) · [resolveSubtitleDecision()](extension/src/videomind/popup.ts#L590) · [alignment()](setup/engine/videomind/get_result.py#L208) · [get_result()](setup/engine/videomind/get_result.py#L357)
+[![启用说话人分离时，检测到原字幕后可选择是否强制转录。选择强制转录或没有字幕时，先用 faster-whisper 转录，再区分说话人。保留原字幕时，先区分说话人，再检查时间轴，必要时经用户同意后改用 faster-whisper。可对齐的路径生成带相应标签的 Markdown；拒绝重新转录时保留原字幕，不添加标签。](assets/architecture.zh-CN.svg)](assets/architecture.zh-CN.svg)
 
 <br>
 
