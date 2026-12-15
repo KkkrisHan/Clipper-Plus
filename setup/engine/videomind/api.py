@@ -90,7 +90,7 @@ class Application:
         request_version = ("unspecified" if raw_version is None else raw_version
                            if type(raw_version) is int and -1 <= raw_version <= 99 else "invalid")
         # Status polling is not an event; JobManager logs actual state changes.
-        if request_type != "GET_TASK_STATUS":
+        if request_type not in {"GET_TASK_STATUS", "GET_CONFIGURATION"}:
             _log.info("request_received command=%s protocol_version=%s", request_type, request_version)
         try:
             command, payload = validate_request(request)

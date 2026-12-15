@@ -304,11 +304,13 @@ def _assemble_segments(transcribe_result, diarization_result=None, *, original_s
             segments = [{key: subtitle[key] for key in ("start", "end", "text") if key in subtitle}
                         for subtitle in transcribe_result]
         elif diarization_result is None:
-            for _ in _text_units(transcribe_result, allow_single_caption_boundary=True):
-                pass
-            segments = segment_transcript(transcribe_result)
-            for segment in segments:
-                segment.pop("speaker", None)
+            with phase("result.validate_text_units"):
+                for _ in _text_units(transcribe_result, allow_single_caption_boundary=True):
+                    pass
+            with phase("result.segment_transcript"):
+                segments = segment_transcript(transcribe_result)
+                for segment in segments:
+                    segment.pop("speaker", None)
         else:
             for group in alignment(transcribe_result, diarization_result, original_subtitles=original_subtitles):
                 if "subtitle" in group:
@@ -359,8 +361,8 @@ def get_result(url, page_metadata, video_metadata, transcribe_result, diarizatio
         segments = _assemble_segments(transcribe_result, diarization_result, original_subtitles=original_subtitles)
     with phase("result.render_transcript"):
         content, markers = render_transcript(segments)
-    with phase("result.preserve_original_subtitles"):
-        if segments and original_subtitles and diarization_result is None:
+    if segments and original_subtitles and diarization_result is None:
+        with phase("result.preserve_original_subtitles"):
             original = _original_transcript(page_metadata, original_markdown_has_subtitles, original_markdown_subtitle_span)
             if isinstance(original, str) and original.strip():
                 first_line, _, body = original.partition("\n")

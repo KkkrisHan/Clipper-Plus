@@ -136,6 +136,7 @@ class JobManager:
                             self._waiting = steps
                             self._task.update(state=wait_for or WAITING_FOR_SUBTITLE_DECISION,
                                               message="Waiting for a subtitle decision.")
+                            _log.info("task_id=%s state=%s", identifier, self._task["state"])
                             return
                     steps.close()
                     raise AppError("CANCELLED", "Task cancelled.")
@@ -236,14 +237,18 @@ class JobManager:
                     self._start_worker(identifier, waiting, self._cancel, decision)
                 self._waiting = None
                 self._task.update(state="QUEUED", message="Preparing to resume processing.")
+                _log.info("task_id=%s state=QUEUED event=resumed", identifier)
             return self.status(include_result=False)
 
     def cancel(self, identifier):
         with self._completion_lock, self._lock:
             self.status(identifier, include_result=False)
             if self._task["state"] not in TERMINAL:
+                changed = self._task["state"] != "CANCELLING"
                 self._cancel.set()
                 self._task.update(state="CANCELLING", stages=[], message="Cancelling; waiting for worker cleanup.")
+                if changed:
+                    _log.info("task_id=%s state=CANCELLING", identifier)
             if self._waiting is not None:
                 self._clear_source_timer()
                 steps, self._waiting = self._waiting, None

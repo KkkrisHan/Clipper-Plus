@@ -134,6 +134,7 @@ def _run_child(target, arguments, cancel_event, on_progress=None, timeout=90):
     ready = context.Event()
     child = context.Process(target=_child_entry, args=(send, ready, target, arguments))
     job = None
+    active_phases = {}
     started = time.monotonic()
     try:
         child.start()
@@ -159,12 +160,19 @@ def _run_child(target, arguments, cancel_event, on_progress=None, timeout=90):
                                           value["diagnostic"])
                     raise AppError(payload["code"], payload["message"], payload["retryable"])
                 if kind == "phase":
+                    stage, event, _, _ = value
+                    if event == "started":
+                        active_phases[stage] = time.monotonic()
+                    else:
+                        active_phases.pop(stage, None)
                     phase_event(*value)
                 if kind == "progress" and on_progress:
                     on_progress(*value)
             elif not child.is_alive():
                 raise AppError("VIDEO_WORKER_FAILED", "The video processing worker stopped unexpectedly.", True)
     finally:
+        for stage, phase_started in active_phases.items():
+            phase_event(stage, "interrupted", time.monotonic() - phase_started)
         try:
             if job is not None:
                 _finish_windows_job(job)
@@ -248,11 +256,12 @@ def process_video_steps(url: str, page_metadata: dict, whisper_config: dict,
                         service_config=None, *, is_diarization=False, original_subtitles=None,
                         original_markdown_has_subtitles=False, original_markdown_subtitle_span=None):
     _cancelled(cancel_event)
-    _validate_url(url)
-    if not isinstance(page_metadata, dict) or not isinstance(whisper_config, dict):
-        raise AppError("INVALID_REQUEST", "Video metadata and Whisper settings must be objects.")
-    if original_subtitles is not None:
-        validate_original_subtitles(original_subtitles)
+    with phase("workflow.validate_input"):
+        _validate_url(url)
+        if not isinstance(page_metadata, dict) or not isinstance(whisper_config, dict):
+            raise AppError("INVALID_REQUEST", "Video metadata and Whisper settings must be objects.")
+        if original_subtitles is not None:
+            validate_original_subtitles(original_subtitles)
     needs_whisper = original_subtitles is None
     have_transcribed = False
     transcribe_result = original_subtitles
@@ -263,13 +272,14 @@ def process_video_steps(url: str, page_metadata: dict, whisper_config: dict,
     try:
         try:
             if needs_whisper or is_diarization:
-                if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
-                    raise AppError("FFMPEG_UNAVAILABLE", "FFmpeg and FFprobe must be installed and available on PATH.")
-                if temp_root is not None:
-                    Path(temp_root).mkdir(parents=True, exist_ok=True)
-                directory = tempfile.mkdtemp(prefix="videomind-", dir=temp_root)
-                if shutil.disk_usage(directory).free < 256 * 1024 * 1024:
-                    raise AppError("INSUFFICIENT_DISK_SPACE", "At least 256 MB of free space is required to start processing.")
+                with phase("download.prepare_environment"):
+                    if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+                        raise AppError("FFMPEG_UNAVAILABLE", "FFmpeg and FFprobe must be installed and available on PATH.")
+                    if temp_root is not None:
+                        Path(temp_root).mkdir(parents=True, exist_ok=True)
+                    directory = tempfile.mkdtemp(prefix="videomind-", dir=temp_root)
+                    if shutil.disk_usage(directory).free < 256 * 1024 * 1024:
+                        raise AppError("INSUFFICIENT_DISK_SPACE", "At least 256 MB of free space is required to start processing.")
                 _cancelled(cancel_event)
                 on_progress("DOWNLOADING", None, "Downloading audio.")
                 with phase("download.worker"):
@@ -313,6 +323,7 @@ def process_video_steps(url: str, page_metadata: dict, whisper_config: dict,
             raise
         finally:
             if directory is not None:
-                shutil.rmtree(directory, onerror=_remove_readonly_file)
+                with phase("workflow.cleanup_temporary_audio"):
+                    shutil.rmtree(directory, onerror=_remove_readonly_file)
     except OSError as exc:
         raise _safe_error(exc, "processing") from None
