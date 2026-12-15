@@ -218,9 +218,45 @@ HKCU\Software\Google\Chrome\NativeMessagingHosts\com.videomind.host
 
 ### 22. Windows 登录时自动启动
 
-检查当前用户是否已有 Clipper Plus 登录任务，并询问是否启用自动启动。
+**首次安装（尚无登录任务）**
 
-选择启用时创建或更新登录计划任务；选择关闭时，若已有属于 Clipper Plus 的登录任务，则进一步询问是否移除。不启用自动启动并不影响当前引擎继续运行，Native Host 仍可按需启动引擎。
+```text
+Would you like Clipper Plus to start automatically when you sign in to Windows? [Y] Yes / [N] No:
+```
+
+- **Y**：创建登录计划任务，之后每次登录 Windows 时自动启动引擎。
+
+  ```text
+  [OK] Clipper Plus will start when the current Windows user signs in.
+  ```
+
+- **N**：不创建登录任务，由 Native Messaging Host 按需启动引擎。
+
+  ```text
+  Automatic startup is disabled. The Native Messaging Host can start the Engine when Chrome next requests it.
+  ```
+
+**已有登录任务**
+
+若当前自动启动已启用，终端显示：
+
+```text
+Current Windows login startup: enabled.
+Keep automatic startup when you sign in? [Y]es / [N]o [yes]:
+```
+
+若当前已禁用，则显示 `disabled.`，默认选项为 `[no]`。
+
+选择 **Y** 会创建或更新登录任务。选择 **N** 时，若已有属于 Clipper Plus 的登录任务，则进一步询问：
+
+```text
+Remove the existing Clipper Plus login task? [y/N] [no]:
+```
+
+- **Y**：移除登录任务，显示 `[OK] Clipper Plus login startup was disabled; the current Engine remains running.`。
+- **N**（默认）：保留原有登录任务。
+
+无论是否启用登录自启动，当前后台引擎均继续运行。
 
 ### 23. Obsidian 设置迁移
 
