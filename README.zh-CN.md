@@ -21,7 +21,7 @@
 </p>
 
 <p align="center">
-  <a href="#Clipper Plus 是什么">Clipper Plus 是什么?</a> ·
+  <a href="#Clipper-Plus-是什么">Clipper Plus 是什么?</a> ·
   <a href="#快速开始">快速开始</a> ·
   <a href="#工作原理">工作原理</a> ·
   <a href="#常见问题">常见问题</a>
