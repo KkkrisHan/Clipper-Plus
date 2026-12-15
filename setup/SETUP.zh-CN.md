@@ -152,11 +152,21 @@ Select a Whisper model:
 
 ### 17. 准备 Whisper 模型
 
-检查 `runtime/models/hub/` 中所选模型的缓存，复用可用文件或从 Hugging Face 下载所需文件。通过独立 Python 进程以 CPU / INT8 模式加载并验证模型。
+Setup 根据第 10 步选择的模型进行准备。以下是全新安装时的模型选择界面：
 
 ```text
-Whisper model verified.
+Select a Whisper model:
+   tiny      - Fastest, lower accuracy
+   base      - Recommended for most users
+ > small     - Better accuracy, slower
+   medium    - Higher resource requirements
+   large-v3  - Highest resource requirements
+Use Up/Down arrow keys to select. Press Enter to confirm.
 ```
+
+使用 ↑ / ↓ 选择模型，按 Enter 确认。默认选中 `small`。
+
+Setup 随后自动下载所选模型（已有缓存则复用），加载并验证，无需再次选择。
 
 ### 18. 说话人分离
 
