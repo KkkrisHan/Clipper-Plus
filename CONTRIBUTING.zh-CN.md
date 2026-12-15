@@ -53,7 +53,7 @@ Set-Location ..
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File setup\tests\uninstall.tests.ps1
 ```
 
-构建成功仅验证打包产物，不能证明原生通信注册、浏览器运行行为正常。若修改了视频功能，请分别试用有字幕和无字幕的短视频，切换说话人分离，并对照弹窗检查导出的 Markdown。涉及安装或卸载时，建议使用可丢弃的 Windows 测试环境。[卸载程序](setup/UNINSTALL.zh-CN.md)会删除整个项目目录。
+构建成功仅验证打包产物，不能证明原生通信注册、浏览器运行行为正常。若修改了视频功能，请分别试用有字幕和无字幕的短视频，切换说话人分离，并对照弹窗检查导出的 Markdown。涉及安装或卸载时，建议使用可丢弃的 Windows 测试环境。[卸载程序](README.zh-CN.md#卸载)会删除整个项目目录。
 
 ## 提交拉取请求
 
