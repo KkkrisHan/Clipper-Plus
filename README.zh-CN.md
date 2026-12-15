@@ -41,7 +41,8 @@ Clipper Plus 基于 [Obsidian Web Clipper](https://github.com/obsidianmd/obsidia
       <a href="assets/demo-video.gif"><img src="assets/demo-video.gif" width="384" alt="Clipper Plus 下载访谈音频、转录、区分说话人，最后打开可编辑的笔记。"></a>
     </td>
     <td width="52%" valign="middle">
-      <p><em>演示视频来源：<a href="https://commons.wikimedia.org/wiki/File:Interview_with_Steve_Wozniak.webm">Interview with Steve Wozniak</a>，作者 ConversationEDU，采用 <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a> 许可协议。Clipper Plus 对访谈片段进行了自动转录，并添加时间戳和说话人标签。
+      <p><em>演示视频来源：<a href="https://commons.wikimedia.org/wiki/File:Interview_with_Steve_Wozniak.webm">Interview with Steve Wozniak</a>，作者 ConversationEDU，采用 <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a> 许可协议。
+      <p>Clipper Plus 对访谈片段进行了转录和区分说话人。</p>
       <p><a href="https://commons.wikimedia.org/wiki/File:Interview_with_Steve_Wozniak.webm">原片</a>长 14 分 48 秒。<br>演示处理过程已加速。</p></em></p>
     </td>
   </tr>
