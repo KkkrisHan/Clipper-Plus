@@ -57,7 +57,7 @@ Clipper Plus 基于 [Obsidian Web Clipper](https://github.com/obsidianmd/obsidia
 
 当视频有可用字幕时，就会提供两个选项:
 
-- **否，使用原字幕**　保留字幕原文
+- **否，使用原字幕**　显示字幕原文
 - **是，转录音频**　使用 Whisper 重新转录，如上所述。 原字幕漏字时，可以试试这个选项。
 
 <p align="center">
@@ -95,7 +95,10 @@ Clipper Plus 基于 [Obsidian Web Clipper](https://github.com/obsidianmd/obsidia
 ```
 
 
-当「说话人分离」打开 且 [本地视频转录](#本地视频转录)阶段选择使用字幕原文，若时间戳无法对齐，会提示是否使用faster-whisper转录。如果同意，使用faster-whisper转录视频然后重新对齐时间戳；如果不同意，取消说话人分离，直接显示无说话人标签的字幕
+若「说话人分离」打开 且 [本地视频转录](#本地视频转录)阶段选择使用字幕原文，若时间戳无法对齐，就会提供两个选项:
+
+- **是，转录音频**　保存说话人识别结果，使用faster-whisper进行转录以获得词级时间戳，完成后重新对齐
+- **否，放弃说话人识别**　显示原字幕
 
 <br>
 
