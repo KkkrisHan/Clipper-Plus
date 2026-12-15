@@ -31,7 +31,7 @@
 
 ## Clipper Plus 是什么？
 
-Clipper Plus 基于 [Obsidian Web Clipper](https://github.com/obsidianmd/obsidian-clipper) 开发。保留原版的网页正文与元数据提取、模板、高亮、阅读模式和保存功能，并增加对无字幕视频的本地whisper转录，以及可选的pyannote-onnx识别说话人。
+Clipper Plus 基于 [Obsidian Web Clipper](https://github.com/obsidianmd/obsidian-clipper) 开发。保留原版的网页正文与元数据提取、模板、高亮、阅读模式和保存功能。并增加对无字幕视频的本地视频转录，以及可选的区分说话人。
 
 ### 效果演示
 
@@ -47,6 +47,9 @@ Clipper Plus 基于 [Obsidian Web Clipper](https://github.com/obsidianmd/obsidia
     </td>
   </tr>
 </table>
+<br>
+
+---
 
 ### 本地视频转录
 
@@ -57,46 +60,58 @@ Clipper Plus 基于 [Obsidian Web Clipper](https://github.com/obsidianmd/obsidia
 - **否，使用原字幕**　保留字幕原文
 - **是，转录音频**　使用 Whisper 重新转录，如上所述。 原字幕漏字时，可以试试这个选项。
 
-<details>
-<summary>查看字幕选择界面</summary>
-
 <p align="center">
   <img src="assets/subtitle-choice.png" width="350" alt="扩展弹窗提供转录音频和使用原字幕两个选项。">
 </p>
 
-</details>
 
 
 
 <br>
 
----
 
 ### 区分说话人
 
 打开「说话人分离」，转录视频结束后[pyannote-onnx](https://github.com/ben91lin/pyannote-onnx-community)会对视频进行说话人识别
 
-[![Obsidian 笔记中保留了视频来源和时间戳，00:00:14 处标出了同时说话的两人。](assets/example-output.png)](assets/example-output.png)
+
+
+<br>
 
 ### 时间戳对齐
 
-若打开了「说话人分离」，在获取结果前会把faster-whisper的结果和pyannote-onnx的结果的时间戳对齐，以达成下面例子的格式：
+若打开了「说话人分离」，在获取结果前会把本地视频转录的结果和区分说话人的结果进行时间戳对齐，以达成下面例子的格式：
 
-<details>
-```text
+```
 [00:01:02] [Speaker1] 成功了吗？
 [00:01:05] [Speaker2] 第三次才成功。
 ```
 
-</details>
+若未打开「说话人分离」，本地视频转录的结果将作为最终结果，格式：
 
-若打开了「说话人分离」但是转录阶段使用字幕原文，若时间戳无法对齐，会提示是否使用faster-whisper转录。如果同意，使用faster-whisper转录视频然后重新对齐时间戳；如果不同意，取消说话人分离，直接显示无说话人标签的字幕
+```
+[00:01:02] 成功了吗？
+[00:01:05] 第三次才成功。
+```
 
 
-下图展示完整的任务流程
+当「说话人分离」打开 且 本地视频转录阶段选择使用字幕原文，若时间戳无法对齐，会提示是否使用faster-whisper转录。如果同意，使用faster-whisper转录视频然后重新对齐时间戳；如果不同意，取消说话人分离，直接显示无说话人标签的字幕
+
+<br>
+
+### 完整的任务流程
 
 [![检测到原字幕后可选择是否强制转录。选择强制转录或没有字幕时，先用 faster-whisper 转录，再区分说话人。保留原字幕时，先区分说话人，再检查时间轴，必要时经用户同意后改用 faster-whisper。可对齐的路径生成带相应标签的 Markdown；拒绝重新转录时保留原字幕，不添加标签。](assets/architecture.zh-CN.svg)](assets/architecture.zh-CN.svg)
 
+<br>
+
+### 结果样例
+
+[![Obsidian 笔记中保留了视频来源和时间戳，00:00:14 处标出了同时说话的两人。](assets/example-output.png)](assets/example-output.png)
+
+<br>
+
+---
 
 ## 快速开始
 
