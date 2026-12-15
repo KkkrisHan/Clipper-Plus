@@ -1,56 +1,161 @@
-# start_engine所做
+# Setup · 执行流程
 
-[← 快速开始](../README.zh-CN.md#快速开始) · [English](SETUP.md) · **简体中文** · [故障排查](../docs/TROUBLESHOOTING.zh-CN.md)
+[← 返回首页](../README.zh-CN.md) · [English](SETUP.md) · **简体中文**
 
-本指南按 [start_engine.bat](start_engine.bat)实际执行顺序编排。安装程序使用英文，下文保留关键提示原文。
-已有组件能正常使用时，Setup 会跳过相应下载。
-<br>
+从 `start_engine.bat` 启动到后台引擎就绪，Setup 按以下顺序执行。已经通过检查的组件会直接复用，仅在需要时下载、安装或修复。下文以默认安装流程为准。
+
+`start_engine.bat` → `bootstrap.ps1` → `main.py` → `Engine READY`
+
 ---
 
-## 第 1–4 步 · Windows 依赖检查
+## 01 · Bootstrap
 
-批处理文件启动 Windows PowerShell 5.1，检查系统是否为 64 位 Windows，并准备 `setup/.tools/downloads/`。看到 `[CHECK]` 或 `[OK]` 时无需输入。
+[bootstrap.ps1](bootstrap.ps1)
 
-| 步骤 | 检查与安装 |
+### 1. 启动与初始化
+
+批处理文件启动 Windows PowerShell 5.1，传递启动参数。Bootstrap 检查 PowerShell 版本及 64 位 Windows 环境，启用 TLS 1.2，并创建 `setup/.tools/downloads/`。
+
+### 2. Visual C++ Runtime
+
+检查 Microsoft Visual C++ Redistributable x64 是否达到 `14.44.35211.0`。
+
+- **已满足**：直接使用现有运行库。
+- **缺失或版本过低**：下载安装程序，验证微软数字签名，申请管理员授权并执行安装，再次检查版本。
+
+### 3. Python
+
+依次查找项目内的 Python、PATH 中的 Python 和 Python 启动器登记的解释器。验证其为 64 位 Python 3.11–3.13，且 pip 和临时虚拟环境均可正常使用。
+
+若没有可用的解释器，则下载 Python 3.13.17，校验 SHA-256，并安装至 `setup/.tools/python-3.13.17/`，不添加至 PATH。安装后重新验证。
+
+### 4. FFmpeg / FFprobe
+
+检查两个可执行文件是否均可运行。若系统版本不可用，优先复用项目内的副本；否则校验并解压 FFmpeg 9.1 Essentials ZIP。
+
+使用项目内副本时，将其 `bin/` 加入当前进程与当前用户的 PATH。若已有项目内目录不完整，则保留该目录并停止。
+
+### 5. pywin32
+
+检查运行 Setup 的 Python 能否导入所需的 Windows 接口模块。若包缺失，则安装 `pywin32==311`；基础解释器使用用户级包目录，虚拟环境使用自身的包目录。
+
+验证通过后显示 pywin32 的版本和安装位置，并以 `--install` 模式启动 Python Setup。
+
+---
+
+## 02 · 确定安装配置
+
+[main.py](main.py) · [environment.py](environment.py)
+
+<a id="只读诊断"></a>
+
+### 6. 系统检查
+
+检查 Windows、Python、FFmpeg、FFprobe、项目目录是否存在及可写，以及磁盘是否至少剩余 3 GiB。必要条件不满足时停止。
+
+独立的 `--check` 模式仅检查系统、虚拟环境、依赖和 Deno，不执行以下安装步骤；默认启动流程不进入该模式。
+
+<a id="更新与修复"></a>
+
+### 7. 识别安装状态与读取配置
+
+根据 Runtime、现有配置、虚拟环境及依赖情况识别安装状态。
+
+| 状态 | 含义 |
 | --- | --- |
-| 1. Visual C++ | 检查 Microsoft Visual C++ Redistributable x64，版本不低于 14.44.35211.0。若版本过低或缺失，下载官方安装程序，验证微软签名，然后请求管理员授权。若提示需要重启，请按提示操作。 |
-| 2. Python | 检查 64 位 Python 3.11–3.13、pip，以及能否创建可用的临时虚拟环境。依次查找项目内的 Python、PATH 和 Python 启动器。找不到可用版本时，校验 Python 3.13.17 安装包的 SHA-256，为当前用户安装到 `setup/.tools/`，不将其加入 PATH。 |
-| 3. 音视频工具 | 检查 `ffmpeg -version` 和 `ffprobe -version` 能否正常执行。若其中一项不可用，复用本地副本，或校验并解压 FFmpeg 9.1 Essentials ZIP。使用项目内的副本时，会将其 `bin` 目录加入当前进程和用户 PATH。 |
-| 4. Windows 接口 | 检查运行 Setup 的 Python 能否导入所需的 pywin32 模块。缺失时安装 `pywin32==311`。基础解释器使用当前用户的包目录。再次验证导入，显示版本和位置。 |
+| `Fresh Installation` | 全新安装 |
+| `Existing Installation` | 已有安装 |
+| `Partial Installation` | 安装不完整 |
+| `Upgrade / Repair` | 需要升级或修复 |
+| `Broken Installation` | 配置损坏 |
 
-## 第 5–9 步 · 确认安装
+读取现有配置并保留可复用的设置；若配置损坏，询问是否备份并使用默认配置恢复，默认不恢复。实际备份在写入新配置之前完成。
 
-**5. 系统检查**。检查 Windows 10/11、Python、FFmpeg、FFprobe、项目目录、写入权限和可用空间。未满足必要条件时会停止。此处检查不能替代 bootstrap 对 64 位环境、VC++ 或 pywin32 的验证。
+<a id="扩展-id"></a>
 
-**6. 识别安装状态**。`Clipper Plus Setup` 后会显示安装状态。全新安装会创建环境，已有安装、部分安装或升级会尽量复用现有组件。如果配置损坏，Setup 可能询问是否备份并按默认值恢复。默认的 **no** 会取消操作。输入 **yes** 才会允许恢复，覆盖损坏的配置前会先验证备份。
+### 8. 确定扩展 ID
 
-**7. 核对扩展 ID**。传入 `--extension-id` 时，Setup 直接验证指定的 ID。否则请与 `chrome://extensions/` 里 Clipper Plus 卡片上的 ID 比对。只有一个匹配项时可按回车；存在多个匹配项时，请输入实际使用的扩展 ID；没有检测结果时，手动粘贴当前 ID。显式传入的 ID 仅校验格式，不能证明浏览器已成功连接。ID 由 32 个 `a` 到 `p` 的小写字母组成。[连接问题排查](../docs/TROUBLESHOOTING.zh-CN.md#连接引擎)
+未显式传入 ID 时，从 Chrome 的本地扩展登记信息中查找已加载的 Clipper Plus，并验证其 Manifest V3 和 Native Messaging 权限。
 
-**8. 确认安装或修复**。检查屏幕上的 Runtime 和 Python 环境路径，随后会看到以下提示。
+- **一个匹配项**：将检测到的 ID 作为默认值。
+- **多个匹配项**：列出 ID 与对应目录，等待选择。
+- **无匹配项**：等待输入 ID。
+
+若启动时传入 `--extension-id`，则直接使用指定值。最终校验 ID 是否为 32 个 `a`–`p` 的小写字母；显式指定 ID 不代表通信已经验证成功。
+
+### 9. 确认安装
+
+显示 Runtime 目录与项目 Python 虚拟环境路径，等待安装或修复确认。
 
 ```text
 Apply installation or repair? Type yes or no [yes]:
 ```
 
-按回车或输入 `yes` 继续。输入 `no` 停止主安装流程，此前已安装的依赖会保留。
+确认后继续；否则结束主安装流程。Bootstrap 已完成的依赖安装不会因此回退。
 
-**9. 选择 Whisper 模型**。用 ↑/↓ 选择，回车确认。如果终端显示数字菜单，按屏幕上的编号输入。全新安装默认选中 `small`，修复时预选当前模型。准备运行环境之前，Setup 会根据所选模型[再次检查磁盘空间](environment.py)。
+### 10. 选择 Whisper 模型
 
-## 第 10–15 步 · 准备引擎和模型
+```text
+Select a Whisper model:
+```
 
-**10. Python 虚拟环境**。Setup 会让空闲的引擎退出。若仍有任务运行，需等待任务结束。随后创建或修复 `setup/.build/venv/`，按需安装[运行依赖](requirements.txt)、[构建工具](requirements-build.txt)和[引擎](engine/)，并检查是否缺包或存在冲突。
+列出 `tiny`、`base`、`small`、`medium` 和 `large-v3`。全新安装默认选中 `small`，已有安装预选当前配置的模型。菜单支持方向键选择；终端条件不满足时使用数字菜单。
 
-如果已安装的 yt-dlp 比推荐版本（当前为 `2026.12.06`）更新，选 `1` 保留当前版本（默认），选 `2` 先卸载再安装推荐版本，选 `3` 直接安装推荐版本。
+选择完成后，根据模型及本地缓存情况再次检查所需磁盘空间。
 
-**11. Deno**。检查已保存的路径并查找 2.3.0 或以上版本。若缺失，下载官方 Windows 发行包和校验文件，验证后安装到项目的 `runtime/tools/deno/deno.exe`。
+---
 
-**12. 旧数据迁移**。将符合条件的旧版 VideoMind 历史记录、日志、临时文件、原始 Markdown 和已缓存的 faster-whisper 模型复制到 `runtime/` 并校验。原文件会保留。已有模型缓存可能需要额外的磁盘空间。
+## 03 · 准备运行环境与模型
 
-**13. 验证下载组件**。检查 yt-dlp 能否加载 yt-dlp-ejs 并使用所选的 Deno。成功后会显示 `[OK] Dependencies` 和三者的版本号。
+### 11. 进入维护状态
 
-**14. 准备 Whisper**。检查 `runtime/models/hub/`，从 Hugging Face 下载缺失的文件，在 CPU 上以 INT8 模式加载模型。等到出现 `Whisper model verified.` 再继续。较大的模型可能需要下载一段时间。
+获取引擎启动锁，防止安装期间其他入口启动引擎。若引擎正在运行，则请求其在空闲状态下退出；存在活动任务或无法安全停止时，结束本次安装。
 
-**15. 是否区分说话人**。菜单默认选中 **Yes**，修复时也是如此。按回车前请先核对选项。
+### 12. 创建 Runtime 与 Python 环境
+
+创建并检查 `runtime/` 及其缓存、日志、模型、临时文件、迁移数据、原始笔记和通信程序目录。
+
+检查 `setup/.build/venv/`：
+
+- **环境正常**：直接复用。
+- **环境缺失或损坏**：创建或重建虚拟环境。
+- **pip 或依赖异常**：修复 pip，按需安装 [运行依赖](requirements.txt)、[构建依赖](requirements-build.txt) 和 [本地引擎](engine/)。
+
+最后检查模块导入、包版本及 `pip check` 的结果。
+
+### 13. 确定 yt-dlp 版本
+
+推荐版本为 `2026.12.06`。旧版本或缺失的依赖通过环境修复处理；若已安装更新的版本，则额外询问：
+
+| 选项 | 执行操作 |
+| --- | --- |
+| 1 · Keep the current version | 保留现有版本（默认） |
+| 2 · Uninstall, then install | 卸载后安装推荐版本 |
+| 3 · Install directly | 直接安装推荐版本 |
+
+### 14. Deno
+
+检查配置中保存的 Deno 路径，再查找 Runtime、PATH 与常见安装目录中的 Deno 2.3.0 或以上版本。
+
+若未找到，自动下载官方发行包和校验文件，验证 SHA-256 与可执行文件后安装至 `runtime/tools/deno/deno.exe`。
+
+### 15. 迁移旧数据
+
+检测旧版 VideoMind 数据及模型缓存，按需复制历史缓存、日志、临时文件、原始 Markdown 和 Whisper 模型至 `runtime/`，校验复制结果并记录迁移状态。原始文件保留，已完成的迁移不重复执行。
+
+### 16. 验证下载组件
+
+通过项目虚拟环境验证 yt-dlp、yt-dlp-ejs 与 Deno 的实际可用性，成功后显示三者版本。
+
+### 17. 准备 Whisper 模型
+
+检查 `runtime/models/hub/` 中所选模型的缓存，复用可用文件或从 Hugging Face 下载所需文件。通过独立 Python 进程以 CPU / INT8 模式加载并验证模型。
+
+```text
+Whisper model verified.
+```
+
+### 18. 说话人分离
 
 ```text
 Use speaker diarization?
@@ -58,59 +163,66 @@ Use speaker diarization?
    No
 ```
 
-- **Yes** 会准备 [pyannote ONNX 及依赖](load_diarization.py)，检查已有文件，将缺失或损坏的模型下载到 `runtime/diarization/`，并在 CPU 上验证。完成后会出现 `Speaker diarization is ready.`。
-- **No** 会关闭说话人标注，跳过这部分安装，保留已安装的模型文件。以后可以在**设置 → 常规 → 说话人分离**中开启。
+默认选中 **Yes**。
 
-## 第 16–21 步 · 连接浏览器扩展并完成安装
+- **Yes**：检查并修复 pyannote ONNX 及相关依赖；检查本地模型，下载缺失或损坏的文件，并执行 CPU 模型与 PLDA 验证。
+- **No**：跳过模型准备，将说话人分离设为关闭，保留已有模型。
 
-**16. 写入配置**。Setup 写入并重新读取 `runtime/auth.json`，其中包括扩展 ID、模型、说话人分离开关、资源参数和路径。若安装过程中配置被其他操作更改，请重新运行 Setup 以保留最新设置。
+<a id="说话人模型授权"></a>
 
-**17. 注册 Native Messaging Host**。Setup 用 PyInstaller 构建通信程序，或复用仍然有效的版本。`runtime/host/native-host.json` 只允许指定的扩展 ID 访问。注册位置是当前用户的 `HKCU\Software\Google\Chrome\NativeMessagingHosts\com.videomind.host`。
+**模型授权（仅在需要下载受限模型时）**：Setup 优先使用已有 Hugging Face 凭据；没有可用凭据或首次授权被拒绝时，显示模型使用条件及令牌页面，并通过隐藏输入获取具有读取权限的令牌。授权失败则停止该次安装。
 
-找不到对应的 Edge 注册项时，[Microsoft Edge 也会检查这个位置](https://learn.microsoft.com/en-us/microsoft-edge/extensions/developer-guide/native-messaging)。即使传入的是 Edge 的扩展 ID，下面的安装状态仍会显示 Chrome。Setup 不会另外写入 Edge 注册项，也不能同时注册两个不同的扩展 ID。
+模型验证成功后显示 `Speaker diarization is ready.`。
 
-**18. 启动后台引擎**。引擎作为独立进程运行。Setup 通过 Windows 命名管道等待引擎就绪，请确认看到以下两行。
+[load_diarization.py](load_diarization.py)
+
+---
+
+## 04 · 注册与启动引擎
+
+### 19. 写入配置
+
+将扩展 ID、Whisper 模型、说话人分离状态、资源参数和运行路径写入 `runtime/auth.json`，再重新读取验证。
+
+写入前检查配置是否在安装期间被修改；恢复损坏配置时，先创建并验证备份。发现冲突或备份失败时停止写入。
+
+### 20. 注册 Native Messaging Host
+
+根据通信程序文件及源码指纹，决定复用现有程序或通过 PyInstaller 重新构建。
+
+生成 `runtime/host/native-host.json` 和配置位置记录，仅允许当前指定的扩展 ID 连接。随后在当前 Windows 用户的注册表中登记通信程序：
+
+```text
+HKCU\Software\Google\Chrome\NativeMessagingHosts\com.videomind.host
+```
+
+[windows_integration.py](windows_integration.py)
+
+### 21. 启动后台引擎
+
+启动或复用后台 Engine，通过 Windows 命名管道进行健康检查，等待 READY 响应。成功时显示：
 
 ```text
 [OK] Native Messaging Host registered for the current Chrome Extension.
 [OK] Background Engine READY independently of Setup.
 ```
 
-**19. 登录时自动启动**。输入 `Y` 创建或更新当前用户的 Windows 计划任务。首次安装选 `N` 时，浏览器可以在需要时通过通信程序启动引擎。已有登录任务时，Setup 会询问是否保留，移除时可能需要再次确认。当前引擎会继续运行。
+### 22. Windows 登录时自动启动
 
-**20. 可选的 Obsidian 设置导入**。Setup 从 Obsidian 本地登记信息中列出可用仓库。如需模板，请输入原版 Web Clipper 的 **Export all settings** 导出文件路径。直接回车会跳过模板文件。询问是否合并时，输入 `yes` 暂存列出的仓库名和模板，或接受默认的 `no` 跳过。下次打开 Clipper Plus **设置**时会合并暂存内容，已有设置会保留。已暂存或完成的迁移不会重复执行。如果暂存过程出现应用错误，Setup 会显示提示，但不会撤销已完成的引擎安装。
+检查当前用户是否已有 Clipper Plus 登录任务，并询问是否启用自动启动。
 
-**21. 完成**。等待最后一条消息，再按任意键关闭批处理窗口。
+选择启用时创建或更新登录计划任务；选择关闭时，若已有属于 Clipper Plus 的登录任务，则进一步询问是否移除。不启用自动启动并不影响当前引擎继续运行，Native Host 仍可按需启动引擎。
+
+### 23. Obsidian 设置迁移
+
+若尚未暂存或完成迁移，读取 Obsidian 的本地仓库登记信息，列出已验证的仓库，并询问官方 Web Clipper 设置导出文件的路径。
+
+存在可迁移内容时，询问是否合并，默认不合并。确认后暂存仓库和模板；下次打开扩展设置时执行合并，保留已有设置。迁移阶段的应用错误不会撤销已完成的引擎安装。
+
+### 24. 完成
 
 ```text
 Setup is complete. Closing Setup does not stop the background Engine.
 ```
 
-[用一段视频测试转录和导出](../README.zh-CN.md#4-验证安装)。普通网页可以剪藏，只能说明浏览器扩展已经正常加载。
-
-## 只读诊断
-
-请从项目根目录使用兼容的 Python 直接运行 `--check`。批处理启动器会进入安装流程。
-
-```powershell
-python .\setup\main.py --check
-```
-
-如果只安装了项目内的 Python，且虚拟环境已创建，可使用以下命令。
-
-```powershell
-.\setup\.build\venv\Scripts\python.exe .\setup\main.py --check
-```
-
-- `[MISSING]` 表示缺少某项依赖。刚下载源码时通常还没有项目虚拟环境。
-- `[REPAIR]` 表示环境损坏或包版本冲突，可让 Setup 尝试修复。
-- 退出码 `0` 表示系统、虚拟环境和 Deno 检查通过。安装状态另行显示。即便各项都是绿色，`Partial Installation` 仍可能意味着配置、模型或浏览器连接尚未就绪。
-
-## 更新与修复
-
-1. 导出编辑过的笔记，将 `runtime/` 和本地改动备份到项目目录之外。等待视频与模型任务结束。
-2. 使用 Git 的用户更新源码后，在 `extension/` 下运行 `npm ci` 和 `npm run build`。使用发布包的用户请配套更新同一版本的源码和扩展 ZIP。尽量保持扩展目录不变。
-3. 在 `chrome://extensions/` 或 `edge://extensions/` 重新加载 Clipper Plus。若路径已变更，请加载新文件夹并再次核对 ID。
-4. 回到项目根目录，重新运行[对应浏览器的启动命令](#扩展-id)。确认扩展 ID、模型、说话人分离和登录启动选项，然后[测试一段新视频](../README.zh-CN.md#4-验证安装)。
-
-如果只需修复引擎，且扩展文件完好，可以跳过重新构建。[故障排查](../docs/TROUBLESHOOTING.zh-CN.md) · [卸载说明](UNINSTALL.zh-CN.md)
+Setup 返回退出码，批处理文件在结束前暂停；后台引擎独立运行。任一必需步骤失败时，启动器报告错误及失败退出码，而不会继续执行后续安装步骤。
