@@ -100,9 +100,15 @@ Apply installation or repair? Type yes or no [yes]:
 
 ```text
 Select a Whisper model:
+   tiny      - Fastest, lower accuracy
+   base      - Recommended for most users
+ > small     - Better accuracy, slower
+   medium    - Higher resource requirements
+   large-v3  - Highest resource requirements
+Use Up/Down arrow keys to select. Press Enter to confirm.
 ```
 
-列出 `tiny`、`base`、`small`、`medium` 和 `large-v3`。全新安装默认选中 `small`，已有安装预选当前配置的模型。菜单支持方向键选择；终端条件不满足时使用数字菜单。
+使用 ↑ / ↓ 选择模型，按 Enter 确认。全新安装默认选中 `small`，已有安装预选当前配置的模型；终端不支持方向键菜单时，按对应编号选择。
 
 选择完成后，根据模型及本地缓存情况再次检查所需磁盘空间。
 
@@ -152,21 +158,11 @@ Select a Whisper model:
 
 ### 17. 准备 Whisper 模型
 
-Setup 根据第 10 步选择的模型进行准备。以下是全新安装时的模型选择界面：
+自动下载第 10 步所选的 Whisper 模型；若已有完整缓存则直接复用，并以 CPU / INT8 模式加载验证，无需再次选择。
 
 ```text
-Select a Whisper model:
-   tiny      - Fastest, lower accuracy
-   base      - Recommended for most users
- > small     - Better accuracy, slower
-   medium    - Higher resource requirements
-   large-v3  - Highest resource requirements
-Use Up/Down arrow keys to select. Press Enter to confirm.
+Whisper model verified.
 ```
-
-使用 ↑ / ↓ 选择模型，按 Enter 确认。默认选中 `small`。
-
-Setup 随后自动下载所选模型（已有缓存则复用），加载并验证，无需再次选择。
 
 ### 18. 说话人分离
 
