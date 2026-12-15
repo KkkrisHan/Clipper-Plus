@@ -72,7 +72,7 @@ Clipper Plus 基于 [Obsidian Web Clipper](https://github.com/obsidianmd/obsidia
 
 ### 区分说话人
 
-打开「说话人分离」，[本地视频转录](#本地视频转录)结束后[pyannote-onnx](https://github.com/ben91lin/pyannote-onnx-community)会对视频进行说话人识别
+在setup过程或设置中打开「说话人分离」，[本地视频转录](#本地视频转录)结束后[pyannote-onnx](https://github.com/ben91lin/pyannote-onnx-community)会对视频进行说话人识别
 
 
 
