@@ -72,7 +72,7 @@ Clipper Plus 基于 [Obsidian Web Clipper](https://github.com/obsidianmd/obsidia
 
 ### 区分说话人
 
-打开「说话人分离」，本地视频转录结束后[pyannote-onnx](https://github.com/ben91lin/pyannote-onnx-community)会对视频进行说话人识别
+打开「说话人分离」，[本地视频转录](#本地视频转录)结束后[pyannote-onnx](https://github.com/ben91lin/pyannote-onnx-community)会对视频进行说话人识别
 
 
 
@@ -80,14 +80,14 @@ Clipper Plus 基于 [Obsidian Web Clipper](https://github.com/obsidianmd/obsidia
 
 ### 时间戳对齐
 
-若打开了「说话人分离」，在获取结果前会把本地视频转录的结果和区分说话人的结果进行时间戳对齐，以达成下面例子的格式：
+若打开了「说话人分离」，在获取结果前会把[本地视频转录](#本地视频转录)的结果和[区分说话人](#区分说话人)的结果进行时间戳对齐，以达成下面例子的格式：
 
 ```
 [00:01:02] [Speaker1] 成功了吗？
 [00:01:05] [Speaker2] 第三次才成功。
 ```
 
-若未打开「说话人分离」，本地视频转录的结果将作为最终结果，格式：
+若未打开「说话人分离」，[本地视频转录](#本地视频转录)的结果将作为最终结果，格式：
 
 ```
 [00:01:02] 成功了吗？
@@ -95,7 +95,7 @@ Clipper Plus 基于 [Obsidian Web Clipper](https://github.com/obsidianmd/obsidia
 ```
 
 
-当「说话人分离」打开 且 本地视频转录阶段选择使用字幕原文，若时间戳无法对齐，会提示是否使用faster-whisper转录。如果同意，使用faster-whisper转录视频然后重新对齐时间戳；如果不同意，取消说话人分离，直接显示无说话人标签的字幕
+当「说话人分离」打开 且 [本地视频转录](#本地视频转录)阶段选择使用字幕原文，若时间戳无法对齐，会提示是否使用faster-whisper转录。如果同意，使用faster-whisper转录视频然后重新对齐时间戳；如果不同意，取消说话人分离，直接显示无说话人标签的字幕
 
 <br>
 
