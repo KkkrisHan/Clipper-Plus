@@ -17,6 +17,7 @@ from .downloader import _download_worker, _validate_url
 from .errors import AppError, _diagnostic_log, _log_exception, _safe_diagnostic, _safe_error
 from .get_result import _read_interval, _text_units, check_subtitle_alignment, get_result
 from .transcription import _whisper_worker
+from .observability import phase, phase_event
 
 
 class _WorkerCleanupError(AppError):
@@ -157,6 +158,8 @@ def _run_child(target, arguments, cancel_event, on_progress=None, timeout=90):
                                           value["stage"], payload["code"], value["diagnostic_type"],
                                           value["diagnostic"])
                     raise AppError(payload["code"], payload["message"], payload["retryable"])
+                if kind == "phase":
+                    phase_event(*value)
                 if kind == "progress" and on_progress:
                     on_progress(*value)
             elif not child.is_alive():
@@ -213,10 +216,12 @@ def validate_original_subtitles(subtitles):
 def _transcribe_audio(audio, whisper_config, on_progress, cancel_event):
     _cancelled(cancel_event)
     on_progress("TRANSCRIBING", None, "Loading Whisper and detecting the spoken language.")
-    result = _run_child(_whisper_worker, (audio, whisper_config), cancel_event, on_progress, timeout=28800)
+    with phase("whisper.worker"):
+        result = _run_child(_whisper_worker, (audio, whisper_config), cancel_event, on_progress, timeout=28800)
     _cancelled(cancel_event)
     try:
-        has_words = sum(1 for _ in _text_units(result, require_words=True))
+        with phase("whisper.validate_word_timestamps"):
+            has_words = sum(1 for _ in _text_units(result, require_words=True))
     except (TypeError, ValueError):
         raise AppError("TRANSCRIPTION_FAILED", "Whisper did not return valid word-level timestamps.", True) from None
     if not has_words:
@@ -267,7 +272,8 @@ def process_video_steps(url: str, page_metadata: dict, whisper_config: dict,
                     raise AppError("INSUFFICIENT_DISK_SPACE", "At least 256 MB of free space is required to start processing.")
                 _cancelled(cancel_event)
                 on_progress("DOWNLOADING", None, "Downloading audio.")
-                downloaded = _run_child(_download_worker, (url, directory, service_config or {}), cancel_event, on_progress, timeout=7200)
+                with phase("download.worker"):
+                    downloaded = _run_child(_download_worker, (url, directory, service_config or {}), cancel_event, on_progress, timeout=7200)
                 audio, video_metadata = downloaded["audio"], downloaded["metadata"]
                 _cancelled(cancel_event)
                 on_progress("DOWNLOADING", None, "Audio downloaded.", True)
@@ -292,11 +298,12 @@ def process_video_steps(url: str, page_metadata: dict, whisper_config: dict,
                     diarize_result = None
             on_progress("GENERATING_MARKDOWN", None, "Preparing the transcript.")
             markers = []
-            result = get_result(url, page_metadata, video_metadata, transcribe_result, diarize_result,
-                                original_subtitles=not have_transcribed,
-                                original_markdown_has_subtitles=original_markdown_has_subtitles,
-                                original_markdown_subtitle_span=original_markdown_subtitle_span,
-                                on_speaker_markers=markers.append)
+            with phase("result.generate"):
+                result = get_result(url, page_metadata, video_metadata, transcribe_result, diarize_result,
+                                    original_subtitles=not have_transcribed,
+                                    original_markdown_has_subtitles=original_markdown_has_subtitles,
+                                    original_markdown_subtitle_span=original_markdown_subtitle_span,
+                                    on_speaker_markers=markers.append)
             if result["content"] == TRANSCRIPT_HEADING:
                 raise AppError("NO_SPEECH_DETECTED", "No speech was detected in this video.")
             return {"result": result, "IsDiarization": bool(markers),

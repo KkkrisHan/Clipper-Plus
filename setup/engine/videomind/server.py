@@ -1,7 +1,7 @@
 import argparse
 from functools import partial
 import logging
-from logging.handlers import RotatingFileHandler
+from .observability import ChangeOnlyFileHandler
 import os
 import shutil
 import sys
@@ -34,7 +34,7 @@ def main(argv=None):
     os.environ["TORCH_HOME"] = str(paths.models / "torch")
     log_dir = paths.logs
     log_dir.mkdir(parents=True, exist_ok=True)
-    diagnostic = RotatingFileHandler(log_dir / "transcription.log", maxBytes=2_000_000,
+    diagnostic = ChangeOnlyFileHandler(log_dir / "transcription.log", maxBytes=2_000_000,
                                      backupCount=2, encoding="utf-8")
     diagnostic.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s"))
     logging.getLogger("videomind.transcription").addHandler(diagnostic)

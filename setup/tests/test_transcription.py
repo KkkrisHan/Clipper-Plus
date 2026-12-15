@@ -440,7 +440,7 @@ class PipelineTests(unittest.TestCase):
                     self.assertIs(type(word["start"]), float)
                     self.assertIs(type(word["end"]), float)
                 self.assertEqual(len(segments), 3)
-                self.assertEqual([call.args[0][1][1] for call in connection.send.call_args_list], [50, 99])
+                self.assertEqual([call.args[0][1][1] for call in connection.send.call_args_list if call.args[0][0] == "progress"], [50, 99])
 
     def test_whisper_batch_iteration_failure_is_safe(self):
         def fail():
@@ -521,7 +521,7 @@ class PipelineTests(unittest.TestCase):
 
             factory.return_value.__enter__.return_value.extract_info.side_effect = extract
             downloader._download_worker("https://example.com/v", root, {}, connection)
-            self.assertEqual([call.args[0][1][1] for call in connection.send.call_args_list], [42, None, 99, None])
+            self.assertEqual([call.args[0][1][1] for call in connection.send.call_args_list if call.args[0][0] == "progress"], [42, None, 99, None])
 
     def test_download_rejects_incomplete_and_unreadable_media(self):
         with tempfile.TemporaryDirectory() as directory:

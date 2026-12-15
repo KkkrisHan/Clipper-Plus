@@ -9,6 +9,7 @@ from unicodedata import category
 
 from .clip_text import TRANSCRIPT_HEADING, _timestamp, render_transcript
 from .transcript_segmentation import _join_text, segment_transcript
+from .observability import phase
 
 PROPERTY_KEYS = ("title", "source", "author", "published", "created", "description", "tags")
 _FRONTMATTER = re.compile(r"\A\ufeff?---[ \t]*\r?\n.*?^(?:---|\.\.\.)[ \t]*(?:\r?\n|\Z)", re.MULTILINE | re.DOTALL)
@@ -354,17 +355,21 @@ def _original_transcript(metadata, has_subtitles, subtitle_span):
 def get_result(url, page_metadata, video_metadata, transcribe_result, diarization_result=None, *,
                original_subtitles=False, original_markdown_has_subtitles=False,
                original_markdown_subtitle_span=None, on_speaker_markers=None) -> dict:
-    segments = _assemble_segments(transcribe_result, diarization_result, original_subtitles=original_subtitles)
-    content, markers = render_transcript(segments)
-    if segments and original_subtitles and diarization_result is None:
-        original = _original_transcript(page_metadata, original_markdown_has_subtitles, original_markdown_subtitle_span)
-        if isinstance(original, str) and original.strip():
-            first_line, _, body = original.partition("\n")
-            if first_line.rstrip("\r") == TRANSCRIPT_HEADING.rstrip("\n"):
-                if body.strip():
-                    content = original
-            else:
-                content = TRANSCRIPT_HEADING + "\n" + original
+    with phase("result.assemble_segments"):
+        segments = _assemble_segments(transcribe_result, diarization_result, original_subtitles=original_subtitles)
+    with phase("result.render_transcript"):
+        content, markers = render_transcript(segments)
+    with phase("result.preserve_original_subtitles"):
+        if segments and original_subtitles and diarization_result is None:
+            original = _original_transcript(page_metadata, original_markdown_has_subtitles, original_markdown_subtitle_span)
+            if isinstance(original, str) and original.strip():
+                first_line, _, body = original.partition("\n")
+                if first_line.rstrip("\r") == TRANSCRIPT_HEADING.rstrip("\n"):
+                    if body.strip():
+                        content = original
+                else:
+                    content = TRANSCRIPT_HEADING + "\n" + original
     if markers is not None and on_speaker_markers is not None:
         on_speaker_markers(markers)
-    return {"properties": _properties(str(url), page_metadata, video_metadata), "content": content}
+    with phase("result.build_properties"):
+        return {"properties": _properties(str(url), page_metadata, video_metadata), "content": content}

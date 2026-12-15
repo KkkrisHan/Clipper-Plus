@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 
 from .errors import AppError, _diagnostic_log, _safe_diagnostic, _safe_error
 from .errors import classify_download_error as classify_download_error
+from .observability import phase
 
 
 def js_runtime_options(service_config):
@@ -151,10 +152,11 @@ def _normalise_metadata(info, url):
 
 def _download_worker(url, directory, service_config, connection):
     try:
-        import av
-        from .download_network import GuardedYoutubeDL
-        options = yt_dlp_options(service_config)
-        task_root = Path(directory).resolve(strict=True)
+        with phase("download.prepare", connection=connection):
+            import av
+            from .download_network import GuardedYoutubeDL
+            options = yt_dlp_options(service_config)
+            task_root = Path(directory).resolve(strict=True)
         completed_files: list[str] = []
         last = None
 
@@ -173,17 +175,20 @@ def _download_worker(url, directory, service_config, connection):
         options.update({"format": "bestaudio/best", "outtmpl": str(task_root / "audio.%(ext)s"),
                         "progress_hooks": [progress], "restrictfilenames": True,
                         "post_hooks": [completed_files.append]})
-        with GuardedYoutubeDL(options) as downloader:
-            info = downloader.extract_info(url, download=True)
-        audio = _downloaded_audio(task_root, completed_files)
-        try:
-            with audio.open("rb") as stream, av.open(stream, mode="r", metadata_errors="ignore",
-                                                     options={"protocol_whitelist": ""}) as media:
-                if not media.streams.audio:
-                    raise AppError("VIDEO_FORMAT_UNAVAILABLE", "The downloaded media has no audio stream.")
-        except av.error.FFmpegError:
-            raise AppError("VIDEO_FORMAT_UNAVAILABLE", "The downloaded audio is unreadable or uses an unsupported format.") from None
-        return {"audio": str(audio), "metadata": _normalise_metadata(info, url)}
+        with phase("download.extract_and_download", connection=connection):
+            with GuardedYoutubeDL(options) as downloader:
+                info = downloader.extract_info(url, download=True)
+        with phase("download.validate_audio", connection=connection):
+            audio = _downloaded_audio(task_root, completed_files)
+            try:
+                with audio.open("rb") as stream, av.open(stream, mode="r", metadata_errors="ignore",
+                                                         options={"protocol_whitelist": ""}) as media:
+                    if not media.streams.audio:
+                        raise AppError("VIDEO_FORMAT_UNAVAILABLE", "The downloaded media has no audio stream.")
+            except av.error.FFmpegError:
+                raise AppError("VIDEO_FORMAT_UNAVAILABLE", "The downloaded audio is unreadable or uses an unsupported format.") from None
+        with phase("download.normalize_metadata", connection=connection):
+            return {"audio": str(audio), "metadata": _normalise_metadata(info, url)}
     except Exception as exc:
         error = _safe_error(exc, "download")
         diagnostic = error.__cause__

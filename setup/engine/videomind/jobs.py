@@ -1,6 +1,7 @@
 """One in-memory operation, owned by the independent engine process."""
 from copy import deepcopy
 import math
+import logging
 import threading
 import time
 from types import GeneratorType
@@ -9,6 +10,9 @@ from uuid import uuid4
 from .completed_store import canonical_url, markdown_fields
 from .contracts import encode_message
 from .errors import AppError
+from .observability import phase, task_id as diagnostic_task_id
+
+_log = logging.getLogger("videomind.engine")
 
 TERMINAL = {"COMPLETED", "FAILED", "CANCELLED"}
 WAITING_FOR_SUBTITLE_DECISION = "WAITING_FOR_SUBTITLE_DECISION"
@@ -46,6 +50,8 @@ class JobManager:
                           "result": None, "error": None}
             self._task["replacement"] = replacement
             identifier, cancel = self._task["task_id"], self._cancel
+            self._started_at = time.monotonic()
+            _log.info("task_id=%s kind=%s event=started state=%s", identifier, kind, self._task["state"])
             try:
                 if wait_for_source:
                     self._waiting = worker
@@ -86,6 +92,7 @@ class JobManager:
             if (task["task_id"] != identifier or self._cancel.is_set() or task["state"] in TERMINAL
                     or task["state"] in WAITING or task["state"] == "GENERATING_MARKDOWN"):
                 return
+            previous = (task["state"], task["message"], deepcopy(task["stages"]))
             stages = task["stages"]
             running = stages[-1] if stages and stages[-1]["status"] == "running" else None
             name = STAGES.get(state)
@@ -106,8 +113,14 @@ class JobManager:
             elif state != "GENERATING_MARKDOWN":
                 return
             task.update(state=state, message=message)
+            if previous != (task["state"], task["message"], stages):
+                _log.info("task_id=%s state=%s stage_status=%s progress=%s mode=%s", identifier, state,
+                          running["status"] if running else "-",
+                          running["progress"] if running else "-",
+                          running.get("mode", "-") if running else "-")
 
     def _run(self, identifier, worker, cancel, decision):
+        token = diagnostic_task_id.set(identifier)
         try:
             result = (worker if decision is not None
                       else worker(lambda *args: self._progress(identifier, *args), cancel))
@@ -140,7 +153,8 @@ class JobManager:
                 # A concurrent cancel must win before persistence or observe completion after the cache commit.
                 if persists_clip:
                     try:
-                        stored = self._on_completed(identifier, self._task["source_url"], result)
+                        with phase("result.persist_cache"):
+                            stored = self._on_completed(identifier, self._task["source_url"], result)
                     except Exception as exc:
                         self._fail(exc, cancel)
                         return
@@ -149,8 +163,17 @@ class JobManager:
                 with self._lock:
                     self._task.update(state="COMPLETED", message="Task completed.", result=public_result)
                     self._remember_completion()
+                    self._log_terminal()
         except Exception as exc:
             self._fail(exc, cancel)
+        finally:
+            diagnostic_task_id.reset(token)
+
+    def _log_terminal(self):
+        error = self._task.get("error") or {}
+        _log.info("task_id=%s event=finished state=%s elapsed_s=%.3f error_code=%s",
+                  self._task["task_id"], self._task["state"], time.monotonic() - self._started_at,
+                  error.get("code", "-"))
 
     def _fail(self, exc, cancel):
         error = exc if isinstance(exc, AppError) else AppError("PROCESSING_FAILED", "The task failed. Check the installation and try again.")
@@ -164,6 +187,7 @@ class JobManager:
             self._task.update(state="CANCELLED" if cancelled else "FAILED", message=error.message,
                               result=None, error=error.to_dict())
             self._remember_completion()
+            self._log_terminal()
 
     def _remember_completion(self):
         if self._source_key:
