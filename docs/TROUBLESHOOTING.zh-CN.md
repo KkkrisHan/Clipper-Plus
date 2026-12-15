@@ -59,7 +59,7 @@ $extensionId = Read-Host 'Paste the Clipper Plus extension ID'
 .\setup\start_engine.bat --archive-oversized-cache
 ```
 
-**卸载受阻**。以所装版本的卸载说明为准。当前仓库版本要求从项目目录之外运行屏幕上给出的命令。关闭占用文件的程序，检查 `%TEMP%\ClipperPlus-Uninstall\` 下的审计日志和可能出现的 `[RESUME]` 命令。[卸载与恢复](../setup/UNINSTALL.zh-CN.md)
+**卸载受阻**。以所装版本的卸载说明为准。当前仓库版本要求从项目目录之外运行屏幕上给出的命令。关闭占用文件的程序，检查 `%TEMP%\ClipperPlus-Uninstall\` 下的审计日志和可能出现的 `[RESUME]` 命令。[卸载](../README.zh-CN.md#卸载)
 
 ## 反馈问题
 
