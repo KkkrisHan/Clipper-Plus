@@ -55,7 +55,7 @@ Clipper Plus 基于 [Obsidian Web Clipper](https://github.com/obsidianmd/obsidia
 
 视频没有可用字幕时，[faster-whisper](https://github.com/SYSTRAN/faster-whisper) 会自动检测语言，用本机 CPU 转录音频。Whisper 生成词级时间戳，引擎再将文字整理成带时间戳的段落，方便回到原视频核对引用。
 
-当视频有可用字幕时，就会提供两个选项。已有剪藏结果则可能直接恢复。
+当视频有可用字幕时，就会提供两个选项:
 
 - **否，使用原字幕**　保留字幕原文
 - **是，转录音频**　使用 Whisper 重新转录，如上所述。 原字幕漏字时，可以试试这个选项。
