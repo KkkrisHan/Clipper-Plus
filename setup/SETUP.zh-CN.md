@@ -1,51 +1,11 @@
-# Windows 安装指南
+# start_engine所做
 
 [← 快速开始](../README.zh-CN.md#快速开始) · [English](SETUP.md) · **简体中文** · [故障排查](../docs/TROUBLESHOOTING.zh-CN.md)
 
-本指南按 [start_engine.bat](start_engine.bat)、[bootstrap.ps1](bootstrap.ps1) 和 [main.py](main.py) 的实际执行顺序编排。安装程序使用英文，下文保留关键提示原文。已有组件能正常使用时，Setup 会跳过相应下载。修复安装时还可能出现额外提问。
-
-安装 Windows 引擎前，请先在 Chrome 中[加载 Chromium 扩展](../README.zh-CN.md#2-加载浏览器扩展)。Edge 可在其支持回退查找注册项的情况下使用同一通信程序，请在自己的浏览器个人资料中验证连接。将项目放在本地磁盘上固定、可写的独立文件夹中。等正在运行的视频任务结束。至少预留 3 GiB 空间，[大模型需要更多空间](../README.zh-CN.md#配置)。首次下载需要联网。如需区分说话人，请先准备[模型授权](#说话人模型授权)。
-
-## 扩展 ID
-
-在包含 `setup` 和 `extension` 的项目根目录打开 PowerShell，按使用的浏览器选择一条启动命令。通信程序一次只允许一个扩展 ID 访问。
-
-**Edge 或指定的 Chrome 个人资料**<br>
-在当前个人资料的 `edge://extensions/` 或 `chrome://extensions/` 页面复制 Clipper Plus 的 ID。用以下命令直接传入 ID，跳过 Chrome 自动检测。
-
-```powershell
-$extensionId = Read-Host 'Paste the Clipper Plus extension ID'
-.\setup\start_engine.bat --extension-id $extensionId
-```
-
-**Chrome 自动检测**<br>
-保留 `chrome://extensions/` 页面，方便核对检测到的 ID。
-
-```powershell
-.\setup\start_engine.bat
-```
-
-> [!IMPORTANT]
-> 在主流程询问是否确认安装**之前**，启动脚本就可能安装依赖并修改用户 PATH。如果只想检查现有环境，请使用[只读诊断](#只读诊断)。
-
-### 手动准备系统依赖（进阶）
-
-如果希望自行安装系统依赖，请准备 64 位 Windows、Visual C++ x64 运行库、带 pip 和 venv 的 64 位 Python 3.11–3.13、可正常导入的 pywin32，以及 PATH 中可执行的 FFmpeg 和 FFprobe。在项目根目录运行：
-
-```powershell
-python .\setup\main.py --check
-python .\setup\main.py --install
-```
-
-第一条命令诊断环境，首次安装前缺少项目虚拟环境属于正常情况。第二条从下文第 5 步进入 Python 安装流程，跳过 bootstrap 的系统依赖检查和安装程序。Edge 或指定 Chrome 个人资料的用户需追加 `--extension-id` 和当前扩展 ID。Python 主流程仍会创建或修复虚拟环境、准备 Deno 和模型、注册通信程序并启动引擎。这并非另一套完全手动的引擎安装程序。
-
-```mermaid
-flowchart LR
-    A["Windows 依赖检查"] --> B["扩展 ID 与模型选择"]
-    B --> C["安装引擎与下载模型"]
-    C --> D["注册通信程序"]
-    D --> E["启动项与设置导入"]
-```
+本指南按 [start_engine.bat](start_engine.bat)实际执行顺序编排。安装程序使用英文，下文保留关键提示原文。
+已有组件能正常使用时，Setup 会跳过相应下载。
+<br>
+---
 
 ## 第 1–4 步 · Windows 依赖检查
 
@@ -100,16 +60,6 @@ Use speaker diarization?
 
 - **Yes** 会准备 [pyannote ONNX 及依赖](load_diarization.py)，检查已有文件，将缺失或损坏的模型下载到 `runtime/diarization/`，并在 CPU 上验证。完成后会出现 `Speaker diarization is ready.`。
 - **No** 会关闭说话人标注，跳过这部分安装，保留已安装的模型文件。以后可以在**设置 → 常规 → 说话人分离**中开启。
-
-### 说话人模型授权
-
-下载缺失或无效的 PLDA 文件时，需要获得受限模型的访问权限。这些文件用于把同一人的发言归为一组。令牌用于授权下载，声音分析在本机完成。
-
-1. 登录 Hugging Face，在 [pyannote/speaker-diarization-community-1](https://huggingface.co/pyannote/speaker-diarization-community-1) 页面接受模型使用条件。
-2. 使用已有访问权限的 Hugging Face 登录状态，或创建能读取该模型的[只读令牌](https://huggingface.co/settings/tokens)。
-3. 如果看到 `Hugging Face token (hidden):`，在 Setup 终端内粘贴令牌并按回车。输入时屏幕不会显示字符。请勿把令牌写进命令、截图或问题反馈中。
-
-本地文件已通过验证时，无需重新下载。授权失败时可以重新运行 Setup，选 **No** 先完成 Whisper 安装。[下载问题排查](../docs/TROUBLESHOOTING.zh-CN.md#模型下载)
 
 ## 第 16–21 步 · 连接浏览器扩展并完成安装
 
