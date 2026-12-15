@@ -230,7 +230,7 @@ Would you like Clipper Plus to start automatically when you sign in to Windows? 
   [OK] Clipper Plus will start when the current Windows user signs in.
   ```
 
-- **N**：不创建登录任务，由 Native Messaging Host 按需启动引擎。
+- **N**：不创建登录任务，每次启动时，运行start_engine.bat，这不会重复安装。
 
   ```text
   Automatic startup is disabled. The Native Messaging Host can start the Engine when Chrome next requests it.
