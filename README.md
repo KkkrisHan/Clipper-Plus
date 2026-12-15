@@ -3,102 +3,118 @@
 </p>
 
 <p align="center">
-  <img src="assets/clipper-plus-cover.png" width="440" alt="Clipper Plus logo: a document, paperclip and video symbol on a purple background">
+  <img src="assets/clipper-plus-cover.png" width="440" alt="Clipper Plus logo: a document, paperclip and video icon on a purple background">
 </p>
 
 <h1 align="center">Clipper Plus</h1>
 
 <p align="center">
-  <strong>Clip the web. Turn conversations into searchable Markdown.</strong>
-</p>
-<p align="center">
-  Save articles and video transcripts as editable Markdown. Use local Whisper transcription and optional speaker labels, then export a file or send it to Obsidian.
+  <strong>Clip web pages and turn video speech into editable Markdown.</strong>
 </p>
 
 <p align="center">
   <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/Version-0.1.4-7048E8?style=flat-square" alt="Version 0.1.4"></a>
-  <a href="#2-load-the-extension"><img src="https://img.shields.io/badge/Chrome%20%26%20Edge-Manifest%20V3-7048E8?style=flat-square" alt="Chrome and Edge Manifest V3"></a>
-  <a href="#2-load-the-extension"><img src="https://img.shields.io/badge/Firefox%20%26%20Safari-Builds-7048E8?style=flat-square" alt="Firefox and Safari build targets"></a>
+  <a href="#2-load-the-browser-extension"><img src="https://img.shields.io/badge/Chrome%20%26%20Edge-Manifest%20V3-7048E8?style=flat-square" alt="Chrome and Edge: Manifest V3"></a>
+  <a href="#2-load-the-browser-extension"><img src="https://img.shields.io/badge/Firefox%20%26%20Safari-Builds-7048E8?style=flat-square" alt="Firefox and Safari build targets"></a>
   <a href="#3-set-up-the-local-engine"><img src="https://img.shields.io/badge/Local%20engine-Windows%2010%2F11-7048E8?style=flat-square" alt="Local engine: Windows 10/11"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-7048E8?style=flat-square" alt="MIT license"></a>
 </p>
 
 <p align="center">
-  <a href="#whats-plus">What's Plus</a> ·
-  <a href="#getting-started">Get started</a> ·
+  <a href="#what-is-clipper-plus">What is Clipper Plus?</a> ·
+  <a href="#getting-started">Getting started</a> ·
   <a href="#how-it-works">How it works</a> ·
   <a href="#faq">FAQ</a>
 </p>
 
 <br>
 
-## What's Plus?
+## What is Clipper Plus?
 
-Clipper Plus builds on [Obsidian Web Clipper](https://github.com/obsidianmd/obsidian-clipper). The familiar web clipper retains page extraction, metadata, templates, highlights, Reader and the optional Interpreter. Clipper Plus adds an editable video transcript workflow, with timestamps when timing information is available.
+Clipper Plus is built on [Obsidian Web Clipper](https://github.com/obsidianmd/obsidian-clipper). It retains the original web page content and metadata extraction, templates, highlights, Reader mode and saving features. It adds local video transcription for videos without subtitles, as well as optional speaker diarization.
 
 ### Demo
 
 <table>
   <tr>
     <td width="48%" align="center" valign="middle">
-      <a href="assets/demo-video.gif"><img src="assets/demo-video.gif" width="384" alt="Clipper Plus downloads the interview audio, transcribes it, separates speakers and opens an editable note."></a>
+      <a href="assets/demo-video.gif"><img src="assets/demo-video.gif" width="384" alt="Clipper Plus downloads the interview audio, transcribes it, identifies speakers and finally opens an editable note."></a>
     </td>
     <td width="52%" valign="middle">
-      <p><strong>Interview with Steve Wozniak</strong></p>
-      <p>At 00:00:14, the model marks overlapping speech. Look for both speaker labels on one line in the <a href="assets/example-output.png">transcript</a>.</p>
-      <p><a href="https://commons.wikimedia.org/wiki/File:Interview_with_Steve_Wozniak.webm">Original interview</a> · 14 min 48 s<br>Demo · 16 s, sped up</p>
+      <p><em>Demo video source: <a href="https://commons.wikimedia.org/wiki/File:Interview_with_Steve_Wozniak.webm">Interview with Steve Wozniak</a> by ConversationEDU, licensed under <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>.
+      <p>Clipper Plus transcribed the interview excerpt and identified its speakers.</p>
+      <p>The <a href="https://commons.wikimedia.org/wiki/File:Interview_with_Steve_Wozniak.webm">original video</a> is 14 minutes and 48 seconds long.<br>The demo processing sequence has been sped up.</p></em></p>
     </td>
   </tr>
 </table>
+<br>
+
+---
 
 ### Local video transcription
 
-If a video has no usable subtitles, [faster-whisper](https://github.com/SYSTRAN/faster-whisper) detects the language and transcribes the audio on your CPU. Whisper produces word-level timing, which the engine groups into readable timestamped passages so you can check a quote against the recording.
+When a video has no usable subtitles, [faster-whisper](https://github.com/SYSTRAN/faster-whisper) automatically detects the language and transcribes the audio on your CPU. Whisper generates word-level timestamps, and the engine organizes the text into timestamped passages so you can check quotations against the original video.
 
-You can also transcribe a video that already has captions. Neither option requires a GPU or a cloud transcription key.
+When a video has usable subtitles, two options are available:
+
+- **No, use original subtitles**　Display the original subtitle text.
+- **Yes, transcribe audio**　Transcribe the audio again using Whisper, as described above. Try this option if the original subtitles miss words.
+
+<p align="center">
+  <img src="assets/subtitle-choice.png" width="350" alt="The extension popup offers two options: transcribe audio or use original subtitles.">
+</p>
+
+
+
+
+<br>
+
 
 ### Speaker diarization
 
-Turn on speaker diarization to follow a conversation across interruptions and changes of speaker. Labels such as `Speaker2` distinguish voices within the recording. They don't identify people by name.
+Enable speaker diarization during Setup or in Settings. After [local video transcription](#local-video-transcription), [pyannote-onnx](https://github.com/ben91lin/pyannote-onnx-community) identifies the speakers in the video.
 
-[![An Obsidian note showing the source, timestamps and overlapping speakers at 00:00:14.](assets/example-output.png)](assets/example-output.png)
 
-<details>
-<summary>Compare the same exchange with and without speaker labels</summary>
 
-Without labels
+<br>
 
-```text
-[00:01:02] Did it work?
-[00:01:05] On the third try.
+### Timestamp alignment
+
+If speaker diarization is enabled, the results of [local video transcription](#local-video-transcription) and [speaker diarization](#speaker-diarization) are aligned by timestamp before the final result is produced, as shown below:
+
 ```
-
-With labels
-
-```text
 [00:01:02] [Speaker1] Did it work?
-[00:01:05] [Speaker2] On the third try.
+[00:01:05] [Speaker2] It only worked on the third try.
 ```
 
-This example is illustrative. A combined label such as `[Speaker2&Speaker3]` marks speech the model attributes to overlapping speaker turns. Review short replies and interruptions before quoting.
+If speaker diarization is not enabled, the result of [local video transcription](#local-video-transcription) is used as the final result, in this format:
 
-</details>
+```
+[00:01:02] Did it work?
+[00:01:05] It only worked on the third try.
+```
 
-### Original subtitles or Whisper?
 
-When the extension extracts usable subtitle text, it offers two choices for a new clip. A saved result may reopen instead.
+If speaker diarization is enabled and you choose to use the original subtitles during [local video transcription](#local-video-transcription), two options are available if the timestamps cannot be aligned:
 
-- **No, use original subtitles** keeps the existing wording unless you later agree to a Whisper fallback for speaker alignment. With diarization off, the engine skips the audio download; captions lacking timing may remain untimestamped.
-- **Yes, transcribe audio** runs Whisper instead. Try this if the captions miss words or get names wrong.
-
-<details>
-<summary>See the subtitle prompt</summary>
+- **Yes, transcribe audio**　Keep the speaker identification results, transcribe with faster-whisper to obtain word-level timestamps, and align them again once transcription is complete.
+- **No, give up diarization**　Display the original subtitles.
 
 <p align="center">
-  <img src="assets/subtitle-choice.png" width="350" alt="The popup offers Yes, transcribe audio and No, use original subtitles.">
+  <img src="assets/align-choice.png" width="350" alt="When the original subtitles cannot be aligned with speaker intervals, the extension popup offers two options: transcribe audio or give up diarization.">
 </p>
 
-</details>
+<br>
+
+### Complete workflow
+
+[![When original subtitles are detected, choose whether to force transcription. If transcription is forced or no subtitles are available, faster-whisper transcribes the audio before speaker diarization. If original subtitles are retained, speaker diarization runs first, followed by a timing check. When necessary, faster-whisper is used with the user's consent. Paths that can be aligned produce Markdown with the corresponding labels; declining retranscription preserves the original subtitles without labels.](assets/architecture.svg)](assets/architecture.svg)
+
+<br>
+
+### Example output
+
+[![An Obsidian note preserves the video source and timestamps, with two overlapping speakers marked at 00:00:14.](assets/example-output.png)](assets/example-output.png)
 
 <br>
 
@@ -106,17 +122,17 @@ When the extension extracts usable subtitle text, it offers two choices for a ne
 
 ## Getting started
 
-There are three extension build targets: **Chromium (Chrome / Edge), Firefox and Safari**. Ordinary web clipping does not require the engine. Build availability is not a guarantee of identical runtime behavior on every browser.
+The extension provides three build targets: **Chromium (Chrome / Edge), Firefox and Safari**. Ordinary web clipping does not require the local engine; build availability does not guarantee identical runtime behavior across browsers.
 
-For the full video workflow, use **64-bit Windows 10 or 11 with Chrome**. Edge can use Chrome's host registration with an explicitly supplied extension ID where Edge's fallback lookup applies; verify the connection on your machine. Firefox and Safari builds do not have a supported local-engine registration procedure in 0.1.4. Steps 3 and 4 apply to the Windows engine only.
+For the full video processing workflow, use **64-bit Windows 10 or 11 and Chrome**. Where Edge can fall back to Chrome's Native Messaging host registration, you can explicitly provide the Edge extension ID, but verify the connection on your own device. Version 0.1.4 does not provide a supported local-engine registration procedure for Firefox or Safari. Steps 3 and 4 apply only to the Windows engine.
 
 ### 1. Get Clipper Plus
 
-Keep the project in a permanent, writable folder. Pick one way to get the files.
+Choose one way to obtain the files and keep the project in a permanent, writable folder of its own.
 
 #### A. Build from source
 
-Install [Git](https://git-scm.com/downloads) and [Node.js](https://nodejs.org/en/download) with npm. Run these commands in PowerShell. Use Node.js 24 for the documented build environment. On macOS or Linux, use the equivalent `cd` commands; the Windows engine still requires Windows.
+Install [Git](https://git-scm.com/downloads) and [Node.js](https://nodejs.org/en/download) with npm, then run the following commands in PowerShell. Node.js 24 is recommended as the build environment. macOS and Linux users can use the equivalent `cd` commands, but the local engine still requires Windows.
 
 ```powershell
 git clone https://github.com/KkkrisHan/Clipper-Plus.git
@@ -128,43 +144,43 @@ Set-Location ..
 
 #### B. Download from Releases
 
-Get the matching browser ZIP from [Releases](https://github.com/KkkrisHan/Clipper-Plus/releases). If you need the Windows engine, also download **Source code (zip)** from the same release. Extract the source and extension into stable folders; the source folder containing `setup` and `extension` is the project root. Prebuilt extensions don't require Node.js.
+Download the extension archive for your browser from [Releases](https://github.com/KkkrisHan/Clipper-Plus/releases). If you need the Windows engine, also download **Source code (zip)** from the same release. Extract the source and extension into separate permanent folders; the source folder containing `setup` and `extension` is the project root. Prebuilt extensions do not require Node.js.
 
 <details>
-<summary>Which ZIP should I download?</summary>
+<summary>Which extension archive should I download?</summary>
 
-The 0.1.4 build creates these archives in `extension/builds/`.
+Building 0.1.4 generates the following files under `extension/builds/`.
 
-| Browser | Archive |
+| Browser | Extension archive |
 | --- | --- |
 | Chrome and Edge | `clipper-plus-0.1.4-chromium.zip` |
 | Safari | `clipper-plus-0.1.4-safari.zip` |
 | Firefox | `clipper-plus-0.1.4-firefox.zip` |
 
-If the matching archive is missing, build from source. The `dist.zip` from [v0.1.3](https://github.com/KkkrisHan/Clipper-Plus/releases/tag/v0.1.3) belongs to that older release.
+If the release page does not provide a matching archive, build from source. The `dist.zip` from [v0.1.3](https://github.com/KkkrisHan/Clipper-Plus/releases/tag/v0.1.3) applies only to that older version.
 
 </details>
 
-### 2. Load the extension
+### 2. Load the browser extension
 
-Use the build folder under `extension/` or the extracted browser folder containing `manifest.json`.
+When building from source, locate the corresponding directory under `extension/`. When downloading an archive, locate the extracted folder that directly contains `manifest.json`.
 
 | Browser | How to load the extension |
 | --- | --- |
-| Chrome | Open `chrome://extensions/` and enable Developer mode. Choose Load unpacked and select `dist_chromium`. |
-| Edge | Open `edge://extensions/` and enable Developer mode. Choose [Load unpacked](https://learn.microsoft.com/en-us/microsoft-edge/extensions/getting-started/extension-sideloading) and select `dist_chromium`. |
-| Safari | On macOS, open Settings → Developer → [Add Temporary Extension](https://developer.apple.com/documentation/safariservices/running-your-safari-web-extension) and select `dist_safari`. |
-| Firefox | Open `about:debugging` → This Firefox → [Load Temporary Add-on](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/). Choose `manifest.json` inside `dist_firefox`. |
+| Chrome | Open `chrome://extensions/` and enable Developer mode. Choose "Load unpacked" and open `dist_chromium`. |
+| Edge | Open `edge://extensions/` and enable Developer mode. Choose "[Load unpacked](https://learn.microsoft.com/en-us/microsoft-edge/extensions/getting-started/extension-sideloading)" and open `dist_chromium`. |
+| Safari | On macOS, open "Settings → Developer → [Add Temporary Extension](https://developer.apple.com/documentation/safariservices/running-your-safari-web-extension)" and select `dist_safari`. |
+| Firefox | Open `about:debugging`, choose "This Firefox → [Load Temporary Add-on](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/)" and select `manifest.json` inside `dist_firefox`. |
 
-Firefox removes temporary extensions on restart. Safari's temporary-extension option requires a compatible Safari version and is not permanent. For Apple app packaging and signing, see the [Xcode notes](extension/xcode/README.md).
+Firefox removes temporary extensions when restarted. Safari's temporary extension option requires a compatible Safari version and cannot be used as a permanent installation method. For app packaging and signing on Apple platforms, see the [Xcode notes](extension/xcode/README.md).
 
 ### 3. Set up the local engine
 
-#### A. Run Setup
+#### A. Run Setup directly
 
-Open PowerShell in the project root. The [Setup guide](setup/SETUP.md) walks through each check, download and prompt. The launcher can install prerequisites before asking you to confirm the main installation.
+Open PowerShell in the project root. The [Setup guide](setup/SETUP.md) describes each check, download and prompt in order. The launcher may install dependencies before asking you to confirm installation.
 
-For Edge, [start with the ID from Edge](setup/SETUP.md#extension-id). For Chrome, use this command to detect the ID automatically.
+When using Edge, first [specify the Edge extension ID](setup/SETUP.md#extension-id). When using Chrome, simply run the following command to detect it automatically.
 
 ```powershell
 .\setup\start_engine.bat
@@ -172,30 +188,30 @@ For Edge, [start with the ID from Edge](setup/SETUP.md#extension-id). For Chrome
 
 1. Check the extension ID and confirm installation.
 2. Choose a Whisper model. Small is the default.
-3. For speaker labels, [prepare model access](setup/SETUP.md#speaker-access) and answer Yes at `Use speaker diarization?`. You can also enable it later.
+3. For speaker diarization, first [prepare model access](setup/SETUP.md#speaker-access), then choose Yes at `Use speaker diarization?`. You can also enable it later.
 
 <details>
-<summary>B. Prepare prerequisites manually (advanced)</summary>
+<summary>B. Prepare dependencies manually (advanced)</summary>
 
-- [ ] 64-bit Windows 10 or 11, Windows PowerShell 5.1 and the extension loaded.
-- [ ] A writable folder, at least 3 GiB free, [extra room for larger models](#configuration) and internet access for downloads.
+- [ ] 64-bit Windows 10 or 11, Windows PowerShell 5.1, and the extension loaded.
+- [ ] A writable project directory with at least 3 GiB of free space, [additional space for larger models](#configuration), and internet access for the initial download.
 - [ ] Microsoft Visual C++ x64 runtime, 64-bit Python 3.11–3.13, pip, venv and pywin32.
-- [ ] FFmpeg and FFprobe on PATH. Deno 2.3.0 or newer can be supplied, or Setup downloads it.
-- [ ] For speaker labels, access to the [gated model](setup/SETUP.md#speaker-access).
+- [ ] FFmpeg and FFprobe on PATH. Deno 2.3.0 or newer can be prepared manually or downloaded by Setup.
+- [ ] For speaker diarization, obtain [model access](setup/SETUP.md#speaker-access).
 
-With a compatible Python on PATH, run the [read-only diagnostic](setup/SETUP.md#diagnostics).
+If a compatible Python is already on PATH, you can run the [read-only diagnostic](setup/SETUP.md#diagnostics) directly.
 
 ```powershell
 python .\setup\main.py --check
 ```
 
-A missing project environment is expected before installation. After installing the listed prerequisites yourself, you can run the normal launcher (recommended), or invoke the Python installation flow directly from the project root with the prepared interpreter:
+Before the first installation, a missing project virtual environment is normal. After manually installing the listed dependencies, you can run the normal launcher (recommended) or use the prepared Python interpreter from the project root to enter the installation flow directly:
 
 ```powershell
 python .\setup\main.py --install
 ```
 
-For Edge, append `--extension-id` followed by its current ID. The direct command skips bootstrap checks and automatic prerequisite installation; it still runs the interactive Setup flow for the project environment, models, host registration and engine startup. It is not a fully manual engine installation.
+Edge users must append `--extension-id` followed by the current extension ID. Invoking Python directly skips bootstrap checks and automatic installation of system dependencies, but still runs the interactive Setup to prepare the project environment and models, register the Native Messaging host and start the engine. This is not a fully manual engine installation.
 
 </details>
 
@@ -204,8 +220,8 @@ For Edge, append `--extension-id` followed by its current ID. The direct command
 Once you see `[OK] Background Engine READY` and `Setup is complete.`, you can close the terminal.
 
 1. Open a short public video and click Clipper Plus.
-2. Choose **Yes, transcribe audio** if prompted. Wait for the Transcript section.
-3. Choose **Save file...** and open the Markdown file. Check the timestamps and, if enabled and successfully generated, the speaker labels.
+2. If the subtitle choice appears, click "Yes, transcribe audio" and wait for Transcript to appear in the content.
+3. Choose "Save file...", open the Markdown file, and check the timestamps and the speaker labels, if enabled and successfully generated.
 
 <br>
 
@@ -214,40 +230,40 @@ Once you see `[OK] Background Engine READY` and `Setup is complete.`, you can cl
 ## Usage
 
 **Save a video note**<br>
-Review the transcript, title and source. Choose Add to Obsidian, Copy to clipboard or Save file... from the popup.
+Review the content, title and source in the popup, then choose "Add to Obsidian", "Copy to clipboard" or "Save file...".
 
 **Revisit a video**<br>
-Open the video again or go to Settings → History. Export your edits before choosing Reprocess. Reprocess can replace both the transcript and its properties. The engine rejects replacement when conflicting edits are detected; a failed or cancelled rerun leaves the previous cached result intact. Adding speaker labels to an existing unlabeled clip is a separate operation that preserves existing properties. Export anything you want to keep.
+Return to the original video page or open "Settings → History". Export your manual edits before clicking "Reprocess". Reprocessing may replace the content and properties. If an editing conflict is detected, the engine refuses to replace the result; if processing fails or is cancelled, the previous cached result is preserved. Adding speaker labels to an existing unlabeled note is a separate operation that preserves its original properties. Export any content you want to keep beforehand.
 
 **Clip an article**<br>
-Open the extension, choose a template, adjust your selection or highlights and save.
+Open the extension on a web page, select a template, adjust your selection or highlights, and save.
 
 ## Configuration
 
-Open Settings → General to change the Whisper model, speaker labels or CPU usage.
+Open "Settings → General" to adjust the Whisper model, speaker diarization toggle and CPU usage.
 
 <p align="center">
-  <img src="assets/settings.png" width="560" alt="General settings with speaker diarization enabled, batch size 8, 8 CPU threads and the Small model.">
+  <img src="assets/settings.png" width="560" alt="General settings with speaker diarization enabled, batch size and CPU thread count both set to 8, and Small as the current model.">
 </p>
 
 ### Choose a Whisper model
 
-| Model | When to use it | Free space for Setup |
+| Model | Use case | Free space required for installation |
 | --- | --- | ---: |
 | Tiny | Quick previews on a slower CPU | 3,072 MiB |
-| Base | Short clips on modest hardware | 3,072 MiB |
-| Small (default) | A starting point for interviews | 3,072 MiB |
-| Medium | When smaller models miss words | 4,160 MiB |
-| Large-v3 | When you can spare more memory and time | 5,760 MiB |
+| Base | Processing short videos on lower-spec computers | 3,072 MiB |
+| Small (default) | Transcribing interviews for the first time | 3,072 MiB |
+| Medium | When smaller models frequently miss words | 4,160 MiB |
+| Large-v3 | When memory is sufficient and longer processing times are acceptable | 5,760 MiB |
 
-These minimums include the 3 GiB base allowance for a new install. Leave extra room for temporary audio and additional models.
+The table lists the minimum free space checked during a fresh installation, including the 3 GiB base allowance. Leave extra room for temporary audio and other models.
 
 <details>
-<summary>Adjust resource use or switch models</summary>
+<summary>Adjust resource usage or switch models</summary>
 
-- Batch size and CPU threads both default to 8 and accept 1–32.
-- Lower the batch size if memory is tight. Reduce threads if other apps slow down.
-- When switching models, check for a PowerShell download prompt if the model is missing. When disabling diarization, choose whether to retain its models or remove its optional components; shared dependencies are preserved.
+- Batch size and CPU thread count both default to 8, with a range of 1–32.
+- If memory is limited, lower the batch size first. If other applications slow down, reduce the thread count.
+- When switching to a model that has not been downloaded, watch for the download confirmation prompt in PowerShell. When disabling speaker diarization, you can keep the models for future use or remove the related optional components; shared dependencies are preserved.
 
 </details>
 
@@ -257,40 +273,25 @@ These minimums include the 3 GiB base allowance for a new install. Leave extra r
 
 ## How it works
 
-The browser extracts page content and available captions, then sends short Native Messaging requests to `com.videomind.host`. On Windows, the host forwards processing requests through a per-user named pipe; certain configuration and migration requests can be answered locally without starting the engine. The engine is a separate process; closing the popup or browser does not stop an already running engine task.
+The browser first extracts web page content and available subtitles, then sends short-lived Native Messaging requests to `com.videomind.host`. On Windows, the host forwards processing requests through the current user's named pipe; certain configuration and migration requests can be handled directly without starting the engine. The engine is a separate process; closing the popup or browser does not stop an already running engine task.
 
-The diagram below shows the **speaker-enabled** processing paths. yt-dlp prefers an audio-only format and falls back to a media format containing audio; PyAV checks that an audio stream is present. FFmpeg and FFprobe are runtime prerequisites. Downloaded media is temporary processing input, not a video-download or export feature. Diarization needs audio even if you keep the original subtitles.
+The engine processes only one video task at a time. You can view progress for each stage, cancel a task, or reopen the popup to check its status. Completed results are saved persistently; interrupted in-memory tasks are not resumed after the engine or Windows exits. [View the processing workflow](setup/engine/videomind/workflow.py) · [View the timing check](setup/engine/videomind/get_result.py)
 
-[![When subtitles are available, choose whether to force transcription. Forced transcription or audio without subtitles goes through faster-whisper, then speaker diarization. Subtitles go through speaker diarization and a timing check. A mismatch can trigger faster-whisper. The alignment paths produce Markdown with labels where available; declining the fallback preserves the original subtitles without labels.](assets/architecture.svg)](assets/architecture.svg)
+## Privacy and data
 
-**From audio**<br>
-The engine transcribes the audio with faster-whisper, then detects speaker turns. It matches the word timestamps to those turns and produces a labeled transcript for the Markdown note.
-
-**From subtitles**<br>
-The engine detects speaker turns first. Each subtitle must have valid start and end times and fit entirely within a single turn.
-
-- **Yes** — Align the original subtitles to the speaker turns and export Markdown.
-- **No** — If you agree, faster-whisper transcribes the same audio. The engine aligns the new word timings to the existing turns and exports Markdown. If you decline, you keep the original subtitles without labels.
-
-With diarization off, the engine skips speaker analysis and alignment. Original subtitles can be used without downloading audio. Whisper output is segmented into readable passages; speaker labels are only included when produced successfully.
-
-The engine processes one video task at a time. You can see stage progress, cancel processing and reopen the popup to check the task. Completed results are persisted; an interrupted in-memory task is not resumed after the engine or Windows exits. [Processing order](setup/engine/videomind/workflow.py) · [Timing check](setup/engine/videomind/get_result.py)
-
-## Privacy
-
-Whisper and speaker analysis run on your computer. Setup downloads dependencies and models. Video processing may contact the source site for subtitles or audio. The optional Interpreter can send content to your configured provider.
+Transcription and speaker diarization both run locally. Installation requires internet access to download dependencies and models, and video processing may contact the original site to obtain subtitles or audio. If the optional Interpreter is enabled, content may be sent to your configured provider.
 
 <details>
-<summary>Where are my transcripts, settings and models stored?</summary>
+<summary>Where are transcripts, settings and models stored?</summary>
 
-The engine stores these files under `runtime/` in the project folder.
+The engine stores data under the project's `runtime/` directory.
 
-- Completed video clips and history are in `cache/completed_markdown.json` (128 MiB store limit). History entries and cached clips can be managed separately; deleting history does not delete an exported Markdown file.
-- Engine settings are in `auth.json`.
-- Models are in `models/` and `diarization/`; logs, temporary files and local originals are kept in the corresponding runtime folders.
-- Browser preferences, templates and highlights use extension storage. They are separate from the engine cache.
+- Completed video clip results and history are stored in `cache/completed_markdown.json` (128 MiB storage limit). History and cache can be managed separately; deleting history does not delete exported Markdown files.
+- Engine settings are stored in `auth.json`.
+- Models are stored in `models/` and `diarization/`; logs, temporary files and local original notes are stored in their corresponding runtime directories.
+- Browser preferences, templates and highlights are stored by the extension itself, separately from the engine cache.
 
-Keep this folder private. Export notes you want to keep outside the project.
+These files may contain private information. Export notes you want to keep long-term to a location outside the project directory.
 
 </details>
 
@@ -303,56 +304,56 @@ Keep this folder private. Export notes you want to keep outside the project.
 <details>
 <summary>Do I need Obsidian, a GPU or an API key?</summary>
 
-No. Save a Markdown file or copy the text. Whisper runs on the CPU. The optional speaker model may need a Hugging Face token for the initial download. [Model access](setup/SETUP.md#speaker-access)
+None of them is required. You can save Markdown files or copy the content, and Whisper runs on the CPU. A Hugging Face token may be required for the initial download of the optional speaker model. [View model access instructions](setup/SETUP.md#speaker-access)
 
 </details>
 
 <details>
-<summary>Which video sites work?</summary>
+<summary>Which video websites are supported?</summary>
 
-The extension recognizes video URLs on YouTube, Bilibili, Vimeo and [other sites](extension/src/videomind/video-input.ts), and can probe video content on other pages. Recognition is not a promise of download support: yt-dlp, access restrictions, available audio and network conditions also matter.
+The extension recognizes [video URLs on sites](extension/src/videomind/video-input.ts) such as YouTube, Bilibili and Vimeo, and can also detect video content on other pages. Successful recognition does not guarantee that a download will succeed: yt-dlp support, access restrictions, audio tracks and network conditions all affect processing results.
 
 </details>
 
 <details>
 <summary>Why do I still see the old transcript after changing settings?</summary>
 
-Reopening a video can restore the saved result. To apply a new model, export your edits and choose Reprocess. If you changed diarization, the popup may offer to add or remove labels.
+When you reopen the same video, the extension may restore the saved result directly. To use a new model, export your edited draft first, then choose "Reprocess". After changing speaker diarization settings, the popup may also offer to add or remove speaker labels.
 
 </details>
 
 <details>
-<summary>Why can’t the extension connect, or why has a download stopped?</summary>
+<summary>What should I do if the extension cannot connect to the engine or a download makes no progress?</summary>
 
-Check the extension folder and ID. Look for an open Setup or PowerShell prompt. See [Troubleshooting](docs/TROUBLESHOOTING.md) for download errors, missing components and connection problems.
+Check the extension folder and ID, and see whether a Setup or PowerShell window is still waiting for input. See [Troubleshooting](docs/TROUBLESHOOTING.md) for download failures, missing components and connection problems.
 
 </details>
 
 <details>
 <summary>How do I update?</summary>
 
-Back up notes and settings. Update the source and browser build together, reload the extension, then rerun Setup with the current ID if you use the engine. [Update and repair](setup/SETUP.md#update-and-repair)
+Back up your notes and settings, update the source and browser build together, and reload the extension in your browser. If you use the local engine, run Setup again with the current ID. [Update and repair](setup/SETUP.md#update-and-repair)
 
 </details>
 
 ## Uninstallation
 
-Remove Clipper Plus from your browser's extension manager. If you also installed the Windows engine, **back up the entire project folder outside that folder first**. The uninstaller deletes it, including history, models, unrelated files and `.git`.
+Remove Clipper Plus from your browser's extension management page. If the Windows engine is also installed, **back up the entire project directory to a location outside that directory first**. The uninstaller deletes that directory, including history, models, other files and `.git`.
 
-Double-click `uninstall.bat` to display the commands. Run them with `--from-terminal` in a terminal outside the project. [Removal and recovery guide](setup/UNINSTALL.md)
+Double-click `uninstall.bat` to view the commands, then execute them with `--from-terminal` from a terminal outside the project directory. [Uninstallation and recovery instructions](setup/UNINSTALL.md)
 
 ---
 
 ## Contributing
 
-[Report a bug or request a feature](https://github.com/KkkrisHan/Clipper-Plus/issues). For build and watch commands, tests, code structure and translations, see the [contributor guide](CONTRIBUTING.md).
+[Report issues or suggest features](https://github.com/KkkrisHan/Clipper-Plus/issues). For build and development watch commands, tests, code structure and translation instructions, see the [contributor guide](CONTRIBUTING.md).
 
 ## Acknowledgements
 
-Built on [Obsidian Web Clipper](extension/VIDEOMIND_UPSTREAM.md) and [Defuddle](https://github.com/kepano/defuddle), with [Whisper](https://github.com/openai/whisper), [faster-whisper](https://github.com/SYSTRAN/faster-whisper), [yt-dlp](https://github.com/yt-dlp/yt-dlp), [FFmpeg](https://ffmpeg.org/), [pyannote ONNX](https://github.com/ben91lin/pyannote-onnx-community) and [ONNX Runtime](https://onnxruntime.ai/).
+This project is built on [Obsidian Web Clipper](extension/VIDEOMIND_UPSTREAM.md) and [Defuddle](https://github.com/kepano/defuddle), and uses [Whisper](https://github.com/openai/whisper), [faster-whisper](https://github.com/SYSTRAN/faster-whisper), [yt-dlp](https://github.com/yt-dlp/yt-dlp), [FFmpeg](https://ffmpeg.org/), [pyannote ONNX](https://github.com/ben91lin/pyannote-onnx-community) and [ONNX Runtime](https://onnxruntime.ai/).
 
-The demo and screenshot show an automatically transcribed excerpt of [*Interview with Steve Wozniak*](https://commons.wikimedia.org/wiki/File:Interview_with_Steve_Wozniak.webm) by ConversationEDU, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Clipper Plus added timestamps and speaker labels.
+The interview excerpt in the demo and screenshots comes from [*Interview with Steve Wozniak*](https://commons.wikimedia.org/wiki/File:Interview_with_Steve_Wozniak.webm) by ConversationEDU, licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Clipper Plus transcribed the excerpt with Whisper and added speaker labels.
 
 ## License
 
-[MIT](LICENSE) · [Upstream MIT license and copyright](extension/LICENSE)
+[MIT](LICENSE) · [Upstream MIT license and copyright notice](extension/LICENSE)
